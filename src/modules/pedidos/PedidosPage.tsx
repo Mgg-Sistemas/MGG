@@ -791,13 +791,7 @@ export function PedidosPage() {
           </button>
           */}
           {!soloSolicitud && (<>
-          <button
-            className="btn btn-ghost"
-            onClick={() => setReporteOpen(true)}
-            title="Reporte por renglón: pendiente por aprobar, cuentas a crédito, por indicar método de pago y por pagar (código, motivo y monto en $ o Bs)"
-          >
-            📊 Reporte por renglón
-          </button>
+          
           <button
             className="btn btn-ghost"
             onClick={() => setReporteMoldeableOpen(true)}
@@ -1158,7 +1152,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
-      {reporteMoldeableOpen && <ExportarComprasModal onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
+      {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
 
       {modal.kind === 'mercado' && (
