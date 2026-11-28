@@ -773,7 +773,7 @@ export function PedidosPage() {
                   : 'Crea solicitudes de pedido. El administrador aprueba antes de emitir la orden de compra.'}
           </p>
         </div>
-        <div className="actions">
+        <div className="actions compras-acciones-cabecera">
           {!soloSolicitud && <ReintegrosProveedor canWrite={canManageProcurement} />}
           {!soloSolicitud && <PendientesCotizar />}
           {!soloSolicitud && (
@@ -805,13 +805,7 @@ export function PedidosPage() {
           >
             📄 Reporte
           </button>
-          <button
-            className="btn btn-ghost"
-            onClick={() => setCierreOpen(true)}
-            title="Cierre diario: total de pedidos, órdenes por pagar y pagadas, filtrable por día, semana, mes o rango; en PDF, Excel y WhatsApp"
-          >
-            📆 Cierre diario
-          </button>
+          
           </>)}
           {soloSolicitud ? (
             puedeCrearSolicitud && (
@@ -1164,7 +1158,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
-      {reporteMoldeableOpen && <ExportarComprasModal onClose={() => setReporteMoldeableOpen(false)} />}
+      {reporteMoldeableOpen && <ExportarComprasModal onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
 
       {modal.kind === 'mercado' && (
