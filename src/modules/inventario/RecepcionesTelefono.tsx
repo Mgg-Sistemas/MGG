@@ -160,7 +160,6 @@ function FormRecepcion({ fila, almacen, actor, actorName, quien, onCancel, onHec
 
   async function guardar() {
     if (tieneRes) { toast('Esta orden trae res en canal: se recibe despiezada desde la PC.', 'error'); return; }
-    for (const it of items) if (leer(recibidas[it.sku] ?? '') > Number(it.cantidad)) { toast(`No se puede recibir más de lo pedido en ${it.nombre}.`, 'error'); return; }
     if (items.every((it) => leer(recibidas[it.sku] ?? '') <= 0)) { toast('Indica al menos una cantidad recibida.', 'error'); return; }
     if (hayDiferencia && !nota.trim()) { toast('Llegó distinto a lo pedido: escribe una nota explicando.', 'error'); return; }
     setGuardando(true);

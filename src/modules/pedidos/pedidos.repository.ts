@@ -1,3 +1,4 @@
+import { importeRecepcionComprada } from './recepcionExcedentes';
 import { cantidadEnUso, costoPorUnidadDeUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
 import { elegirComprobanteTesoreria, type RefAdjunto } from './comprobanteTesoreria';
 import { supabase } from '@/shared/lib/supabase';
@@ -2456,9 +2457,11 @@ export async function recibirOrdenParcial(
   // Almacén al que entra la mercancía: el elegido al recibir manda; si no, el de la OC.
   const destinoFinal = (almacenDestino && almacenDestino.trim()) || (o.almacen_destino && o.almacen_destino.trim()) || null;
   const recMap = new Map(recepciones.map((r) => [r.sku, Math.max(0, Number(r.cantidad_recibida) || 0)]));
+  if (o.items.some(it => (recMap.get(it.sku) ?? 0) !== Number(it.cantidad)) && !nota?.trim()) throw new Error('Indica el motivo de la diferencia de recepción.');
   for (const it of o.items) {
     const rec = recMap.get(it.sku) ?? 0;
-    if (rec > Number(it.cantidad)) throw new Error(`No podés recibir más de lo pedido en ${it.sku}.`);
+    if (!Number.isFinite(rec)) throw new Error('Indica una cantidad recibida válida.');
+    if (o.clase === 'servicio' && rec > Number(it.cantidad)) throw new Error('No puedes recibir más unidades de servicio que las contratadas.');
   }
   if (o.items.every((it) => (recMap.get(it.sku) ?? 0) <= 0) && (esServicioOrden(o) || !nota?.trim()))
     throw new Error('Indicá una nota explicando por qué no llegó ningún producto.');
@@ -2625,8 +2628,8 @@ export async function recibirOrdenParcial(
     };
   });
   const marcasCambiadas = itemsRec.filter((it) => marcaCambio(it.marca, it.marca_recibida)).map((it) => it.sku);
-  const recibidoTotal = Math.round(itemsRec.reduce((a, it) => a + (it.cantidad_recibida ?? 0) * Number(it.precio), 0) * 100) / 100;
-  const huboDiferencia = itemsRec.some((it) => (it.cantidad_recibida ?? 0) < Number(it.cantidad));
+  const recibidoTotal = importeRecepcionComprada(itemsRec);
+  const huboDiferencia = itemsRec.some((it) => (it.cantidad_recibida ?? 0) !== Number(it.cantidad));
   // Crédito recibido sin terminar de pagar: queda RECIBIDO pero la cuenta sigue
   // abierta (pendiente por pagar). Cuando se salde, pasará a 'recibida' y se finaliza.
   const esCredito = o.condiciones_pago === 'credito';

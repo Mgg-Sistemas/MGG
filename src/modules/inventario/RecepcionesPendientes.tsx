@@ -618,7 +618,7 @@ function RecibirModal({ orden, almacenes, actor, actorName, onClose, onSaved }: 
     { const em = errorMarcasRecepcion(items, recepciones); if (em) { setError(em); return; } }
     for (const it of items) {
       const rec = Number(recibidas[it.sku]) || 0;
-      if (rec > Number(it.cantidad)) { setError(`No podés recibir más de lo pedido en ${it.sku}.`); return; }
+      if (!Number.isFinite(rec)) { setError('Indica una cantidad válida.'); return; }
     }
     if (recepciones.every((r) => r.cantidad_recibida <= 0) && (esServicioOrden(orden) || !nota.trim())) { setError('Indicá una nota explicando por qué no llegó ningún producto.'); return; }
     if (huboDiferencia && !nota.trim()) { setError('Hay diferencias con lo pedido: indicá una nota explicando.'); return; }
@@ -743,7 +743,7 @@ function RecibirModal({ orden, almacenes, actor, actorName, onClose, onSaved }: 
                   </td>
                   <td className="mono" style={{ textAlign: 'right' }}>{usaUnidadCompra(it) ? textoCantidadCompra(it, Number(it.cantidad) || 0) : num(Number(it.cantidad) || 0)}</td>
                   <td>
-                    <input className="input mono" type="number" min={0} max={Number(it.cantidad) || undefined} step="any"
+                    <input className="input mono" type="number" min={0}  step="any"
                       value={recibidas[it.sku] ?? ''} onChange={(e) => setRecibidas((m) => ({ ...m, [it.sku]: e.target.value }))} />
                     {/* Se cuenta en la medida del proveedor; al inventario entra en la de uso. */}
                     {usaUnidadCompra(it) && (
