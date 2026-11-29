@@ -18,6 +18,8 @@ import type { Orden, Caja } from '@/shared/lib/types';
 import { listCajasActivas } from '@/modules/salidas/cajas.repository';
 import { urlAdjuntoOc } from './pedidos.repository';
 
+const MONEDAS_REINTEGRO = ['USD', 'Bs', 'USDT', 'COP', 'EUR', 'BRL'];
+
 interface Reintegro {
   id: string;
   orden_id: string;
@@ -74,6 +76,7 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
   const [monto, setMonto] = useState('');
   const [moneda, setMoneda] = useState('USD');
   const [motivo, setMotivo] = useState('');
+  const [edicion, setEdicion] = useState<{ id: string; monto: string; moneda: string; motivo: string } | null>(null);
   const [recibir, setRecibir] = useState<Reintegro | null>(null);
   const [cajas, setCajas] = useState<Caja[]>([]);
   const [cuentas, setCuentas] = useState<string[]>([]);
@@ -171,6 +174,22 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
     finally { setSaving(false); }
   }
 
+  async function guardarEdicion() {
+    if (!edicion) return;
+    setSaving(true);
+    setError('');
+    try {
+      const { error: e } = await supabase.rpc('compras_editar_reintegro', {
+        p_id: edicion.id, p_monto: Number(edicion.monto), p_moneda: edicion.moneda, p_motivo: edicion.motivo,
+      });
+      if (e) throw e;
+      setEdicion(null);
+      toast('Reintegro actualizado', 'success');
+      await cargar();
+    } catch (e) { setError(mensajeError(e, 'No se pudo actualizar el reintegro')); }
+    finally { setSaving(false); }
+  }
+
   async function confirmar() {
     if (!recibir || !caja || !cuenta || !referencia.trim() || !archivo) {
       setError('Selecciona cuenta, referencia y comprobante del ingreso'); return;
@@ -183,10 +202,14 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
       const path = recibir.orden_id + '/reintegro-' + crypto.randomUUID() + '-' + archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const { error: errorArchivo } = await supabase.storage.from('compras-oc').upload(path, archivo, { upsert: false });
       if (errorArchivo) throw errorArchivo;
-      const { error: e } = await supabase.rpc('tesoreria_recibir_reintegro', {
+      const { error: e } = await supabase.rpc('tesoreria_confirmar_reintegro', {
         p_id: recibir.id, p_caja: caja, p_cuenta: cuenta, p_referencia: referencia, p_comprobante: path,
+        p_monto: recibir.monto, p_moneda: recibir.moneda,
       });
-      if (e) throw e;
+      if (e) {
+        if (e.code === 'P4090') { await cargar(); setRecibir(null); }
+        throw e;
+      }
       const enlacesComprobante = await urlAdjuntoOc(path).then(url => [url]).catch(() => [] as string[]);
       setAvisoRecibido({
         texto: mensajeReintegroRecibido({ codigo: recibir.ordenes.oc_codigo || recibir.ordenes.codigo,
@@ -289,7 +312,7 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
         </label>
         <label>Moneda
           <select className="input" value={moneda} onChange={e => setMoneda(e.target.value)}>
-            {['USD', 'Bs', 'USDT', 'COP', 'EUR', 'BRL'].map(m => <option key={m}>{m}</option>)}
+            {MONEDAS_REINTEGRO.map(m => <option key={m}>{m}</option>)}
           </select>
         </label>
         <label>Motivo<textarea className="input" value={motivo} onChange={e => setMotivo(e.target.value)} /></label>
@@ -312,7 +335,32 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
       <ComprobantesReintegro id={r.id} ordenId={r.orden_id} archivos={r.comprobantes_compras || []} canUpload={!tesoreria && canWrite} onSaved={cargar} />
       {r.referencia && <p>Referencia {r.referencia}</p>}
       {r.comprobante_url && <button className="btn btn-ghost" onClick={() => void verComprobante(r.comprobante_url!)}>Ver comprobante de ingreso de Tesorería</button>}
-      {tesoreria && canWrite && r.estado === 'pendiente' && recibir?.id !== r.id && <button className="btn btn-primary" disabled={saving} onClick={() => {
+      {canWrite && r.estado === 'pendiente' && edicion?.id !== r.id && <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => {
+        setRecibir(null); setError('');
+        setEdicion({ id: r.id, monto: String(r.monto), moneda: r.moneda, motivo: r.motivo });
+      }}>Editar reintegro</button>}
+      {edicion?.id === r.id && <form className="card compras-ingreso-reintegro" onSubmit={e => { e.preventDefault(); void guardarEdicion(); }}>
+        <div className="card-title">Editar reintegro pendiente</div>
+        {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+        <fieldset className="form-grid" disabled={saving}>
+          <label>Importe
+            <input className="input" type="number" min="0.01" step="0.01" required value={edicion.monto} onChange={e => setEdicion({ ...edicion, monto: e.target.value })} />
+          </label>
+          <label>Moneda
+            <select className="select" value={edicion.moneda} onChange={e => setEdicion({ ...edicion, moneda: e.target.value })}>
+              {MONEDAS_REINTEGRO.map(m => <option key={m}>{m}</option>)}
+            </select>
+          </label>
+          <label>Motivo
+            <textarea className="input" required value={edicion.motivo} onChange={e => setEdicion({ ...edicion, motivo: e.target.value })} />
+          </label>
+        </fieldset>
+        <div className="compras-acciones">
+          <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
+          <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => { setEdicion(null); setError(''); }}>Cancelar</button>
+        </div>
+      </form>}
+      {tesoreria && canWrite && r.estado === 'pendiente' && !edicion && recibir?.id !== r.id && <button className="btn btn-primary" disabled={saving} onClick={() => {
         setRecibir(r); setCaja(''); setCuenta('general'); setArchivo(null); setReferencia('');
       }}>Registrar dinero recibido</button>}
       {recibir?.id === r.id && <form className="card compras-ingreso-reintegro" onSubmit={e => { e.preventDefault(); void confirmar(); }}>
