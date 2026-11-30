@@ -45,8 +45,8 @@ export interface VerificacionAlAbrir {
   entrar: () => void;
   /** No hay sesión (o no se supo a tiempo): mostrar el formulario. */
   mostrarFormulario: () => void;
-  /** Sin sesión válida: borrar restos de un token vencido. */
-  limpiarRestos: () => void;
+  /** Sin sesión válida: borrado opcional de restos. */
+  limpiarRestos?: () => void;
   esperaMaximaMs?: number;
 }
 
@@ -66,7 +66,7 @@ export function verificarSesionAlAbrir(a: VerificacionAlAbrir): () => void {
     .then(({ data }) => {
       if (!vivo) return;
       if (decidirEntradaAlLogin(data.session) === 'entrar') { a.entrar(); return; }
-      a.limpiarRestos();
+      if (a.limpiarRestos) a.limpiarRestos();
       a.mostrarFormulario();
     })
     .catch(() => { if (vivo) a.mostrarFormulario(); })

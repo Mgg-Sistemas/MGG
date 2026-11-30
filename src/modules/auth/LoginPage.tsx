@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AvisoReloj } from '@/shared/ui/AvisoReloj';
-import { signIn, signOutLocal } from './authStore';
+import { signIn } from './authStore';
 import { isSupabaseConfigured, supabase } from '@/shared/lib/supabase';
 import { verificarSesionAlAbrir } from './entradaAlLogin';
 import {
@@ -63,14 +63,27 @@ export function LoginPage() {
   // independiente y su limpieza la cancela; repetir getSession() es inofensivo.
   useEffect(() => {
     if (!isSupabaseConfigured) { setVerificando(false); return; }
-    return verificarSesionAlAbrir({
+
+    // Si se recupera la sesión o se refresca el token en segundo plano, entrar directo a la app
+    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
+      if (s?.user?.id) {
+        navigate('/app', { replace: true });
+      }
+    });
+
+    const cancelarVerif = verificarSesionAlAbrir({
       leerSesion: () => supabase.auth.getSession(),
       entrar: () => navigate('/app', { replace: true }),
       mostrarFormulario: () => setVerificando(false),
-      // Sin sesión válida: acá sí conviene limpiar restos (token vencido),
-      // porque no hay ninguna otra pestaña con sesión a la que perjudicar.
-      limpiarRestos: () => { signOutLocal().catch(() => {}); },
+      // No llamar a signOutLocal(): la sesión permanece activa al cerrar el navegador
+      // hasta que el usuario decida explícitamente cerrar sesión.
+      esperaMaximaMs: 4000,
     });
+
+    return () => {
+      sub.subscription.unsubscribe();
+      cancelarVerif();
+    };
   }, [navigate]);
 
   async function handleSubmit(e: FormEvent) {

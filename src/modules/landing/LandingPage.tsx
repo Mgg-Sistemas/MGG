@@ -1,11 +1,19 @@
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
+import { useSession } from '@/modules/auth/authStore';
 
 export function LandingPage() {
+  const { session, loading } = useSession();
+
   function scrollTo(id: string) {
     return (e: React.MouseEvent<HTMLAnchorElement>) => {
       e.preventDefault();
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     };
+  }
+
+  // Si ya tiene sesión activa (p. ej. cerró el navegador y volvió a entrar), va directo al sistema
+  if (!loading && session?.user?.id) {
+    return <Navigate to="/app" replace />;
   }
 
   return (

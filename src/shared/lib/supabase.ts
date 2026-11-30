@@ -18,8 +18,19 @@ export function getSupabase(): SupabaseClient {
      es una ruta (`#/app/...`), nunca un token. Con el valor por defecto
      supabase-js parsea ese hash en cada carga buscando un login por enlace que
      acá no existe (se entra con contraseña o WebAuthn): trabajo y bloqueos al
-     pedo en el arranque. */
-  if (!client) client = createClient(url, anonKey, { auth: { detectSessionInUrl: false } });
+     pedo en el arranque.
+     `persistSession: true` y `autoRefreshToken: true` con `localStorage` garantizan
+     que la sesión se mantenga activa al cerrar y reabrir el navegador. */
+  if (!client) {
+    client = createClient(url, anonKey, {
+      auth: {
+        detectSessionInUrl: false,
+        persistSession: true,
+        autoRefreshToken: true,
+        storage: typeof window !== 'undefined' ? window.localStorage : undefined,
+      },
+    });
+  }
   return client;
 }
 

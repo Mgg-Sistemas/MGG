@@ -38,6 +38,7 @@ export function useSession() {
       // desmontaría la vista (cerrando cualquier modal abierto). Solo
       // actualizamos cuando cambia el usuario (login/logout), no en refrescos.
       setSession((prev) => (prev?.user?.id === s?.user?.id ? prev : s));
+      setLoading(false);
     });
 
     return () => sub.subscription.unsubscribe();

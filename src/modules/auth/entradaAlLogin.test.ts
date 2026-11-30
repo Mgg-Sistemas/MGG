@@ -43,11 +43,19 @@ describe('verificarSesionAlAbrir', () => {
     return { leerSesion, entrar: vi.fn(), mostrarFormulario: vi.fn(), limpiarRestos: vi.fn() };
   }
 
-  it('sin sesión: limpia restos y muestra el formulario', async () => {
+  it('sin sesión: limpia restos si se provee callback y muestra el formulario', async () => {
     const a = acciones(sinSesion);
     verificarSesionAlAbrir(a);
     await esperarPromesas();
     expect(a.limpiarRestos).toHaveBeenCalledTimes(1);
+    expect(a.mostrarFormulario).toHaveBeenCalled();
+    expect(a.entrar).not.toHaveBeenCalled();
+  });
+
+  it('sin sesión y sin limpiarRestos: muestra el formulario sin error ni borrar credenciales', async () => {
+    const a = { leerSesion: sinSesion, entrar: vi.fn(), mostrarFormulario: vi.fn() };
+    verificarSesionAlAbrir(a);
+    await esperarPromesas();
     expect(a.mostrarFormulario).toHaveBeenCalled();
     expect(a.entrar).not.toHaveBeenCalled();
   });
