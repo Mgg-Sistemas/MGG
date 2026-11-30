@@ -3,6 +3,7 @@ import { traducirErrorAuth } from '@/shared/lib/funcionesError';
 import type { Role, Usuario } from '@/shared/lib/types';
 import { listRoles, type CustomRole } from './roles.repository';
 import { addTaxonomia, deleteTaxonomia, listTaxonomia, renameTaxonomia } from '@/shared/lib/taxonomias';
+import { renombrarDepartamentoEnDestinatarios } from '@/shared/lib/recordatorioJornada.repo';
 
 const TABLE = 'usuarios';
 
@@ -112,6 +113,9 @@ export async function renombrarDepartamento(oldNombre: string, newNombre: string
     .eq('departamento', oldClean)
     .select('id');
   if (error) throw error;
+  try {
+    await renombrarDepartamentoEnDestinatarios(oldClean, newClean, actorEmail);
+  } catch { /* best-effort: no bloquea el renombrado del departamento */ }
   return (data ?? []).length;
 }
 

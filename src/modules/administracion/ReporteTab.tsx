@@ -21,7 +21,8 @@ import { cargarTasaBcv, TASA_FALLBACK } from './administracionTasa';
 import { descargarReporteAdminPdf } from './administracionReportePdf';
 import { descargarReporteAdminExcel } from './administracionReporteExcel';
 import { reporteMovimientosTxt } from './administracionWhatsApp';
-import { WhatsAppReporteModal } from './WhatsAppReporteModal';
+import { ReporteDiarioAdminModal, type VistaWhatsappAdmin } from './ReporteDiarioAdminModal';
+import { BotonReporteDia } from '@/shared/ui/RecordatorioJornada';
 import { ExportarAdministracionModal } from './ExportarAdministracionModal';
 import { ExportarDocumentosModal } from './ExportarDocumentosModal';
 import { descargarDocumentosPdf, descargarDocumentosExcel, generarTextoWhatsappDocs } from './exportarDocumentos';
@@ -48,10 +49,22 @@ const fFechaHora = new Intl.DateTimeFormat('es-VE', {
   minute: '2-digit',
 });
 
-export function ReporteTab({ repo, empresaClave, empresas }: {
+export function ReporteTab({
+  repo,
+  empresaClave,
+  empresas,
+  avisoReporteActivo = false,
+  abrirReporteDiaSeq = 0,
+  onAccionWhatsapp,
+  onAbrirConfigAviso,
+}: {
   repo: AdminRepo;
   empresaClave: string | null;
   empresas: Empresa[];
+  avisoReporteActivo?: boolean;
+  abrirReporteDiaSeq?: number;
+  onAccionWhatsapp?: () => void;
+  onAbrirConfigAviso?: () => void;
 }) {
   const [ambito, setAmbito] = useState<'gastos' | 'documentos' | 'centros'>('centros');
   const [subVistaCentros, setSubVistaCentros] = useState<'integral' | 'documentos' | 'gastos' | 'responsables' | 'historial'>('integral');
@@ -71,8 +84,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   const [categoriaId, setCategoriaId] = useState('');
   const [agruparPor, setAgruparPor] = useState<DimensionReporte>('categoria');
   const [tasa, setTasa] = useState(TASA_FALLBACK);
-  const [wsp, setWsp] = useState<string | null>(null);
+  const [modalWspVista, setModalWspVista] = useState<VistaWhatsappAdmin | null>(null);
   const [modalExportar, setModalExportar] = useState(false);
+
+  useEffect(() => {
+    if (abrirReporteDiaSeq > 0) setModalWspVista('diario');
+  }, [abrirReporteDiaSeq]);
 
   // Filtros de Centros y Responsables
   const [filtroCentroId, setFiltroCentroId] = useState<string>('todos');
@@ -132,8 +149,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   const dim = ETIQUETA_DIMENSION[agruparPor];
   const maxVal = Math.max(1, ...grupos.map((g) => g.equivUsd));
 
+  const textoGastos = useMemo(
+    () => reporteMovimientosTxt(grupos, total, { empresaNombre, periodoLabel: alcanceLabel, dimLabel: dim.toLowerCase() }),
+    [grupos, total, empresaNombre, alcanceLabel, dim],
+  );
   function abrirWhatsApp() {
-    setWsp(reporteMovimientosTxt(grupos, total, { empresaNombre, periodoLabel: alcanceLabel, dimLabel: dim.toLowerCase() }));
+    setModalWspVista('gastos');
   }
   async function descargarPdf() {
     try { await descargarReporteAdminPdf(data); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF.', 'error'); }
@@ -178,16 +199,18 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
     }
   }
 
+  const textoDocs = useMemo(
+    () => generarTextoWhatsappDocs({
+      filas: docsNormalizados,
+      grupos: gruposDocs,
+      resumen: resumenDocs,
+      periodoLabel: 'Inventario General',
+      empresaNombre,
+    }),
+    [docsNormalizados, gruposDocs, resumenDocs, empresaNombre],
+  );
   function abrirDocsWhatsApp() {
-    setWsp(
-      generarTextoWhatsappDocs({
-        filas: docsNormalizados,
-        grupos: gruposDocs,
-        resumen: resumenDocs,
-        periodoLabel: 'Inventario General',
-        empresaNombre,
-      }),
-    );
+    setModalWspVista('docs');
   }
 
   // 3. Cálculos de Centros de Acopio, Fases y Responsables (Solo centros activos)
@@ -268,7 +291,7 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
   }, [matrizCentros]);
 
   // Generador de WhatsApp específico para Centros y Fases
-  function abrirCentrosWhatsApp() {
+  const textoCentros = useMemo(() => {
     const lineas = [
       `🏛️ *MINERAL GROUP GUAYANA C.A. · ESTADO DE CENTROS DE ACOPIO, FASES Y RESPONSABLES*`,
       `🏢 Empresa: *${empresaNombre || 'Consolidado General'}*`,
@@ -296,7 +319,11 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
     });
 
     lineas.push(`_Generado automáticamente desde Sistema Mineral Group Guayana C.A._`);
-    setWsp(lineas.join('\n'));
+    return lineas.join('\n');
+  }, [empresaNombre, kpisCentros, matrizCentros]);
+
+  function abrirCentrosWhatsApp() {
+    setModalWspVista('centros');
   }
 
   return (
@@ -327,6 +354,12 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
             📌 Gastos Fijos y Movimientos ({movs.length})
           </button>
         </div>
+        <BotonReporteDia
+          avisoActivo={avisoReporteActivo}
+          onClick={() => setModalWspVista('diario')}
+          onConfigClick={onAbrirConfigAviso}
+          sizeClass="btn-sm"
+        />
       </div>
 
       {/* 2. ÁMBITO: Centros de Acopio, Fases y Responsables */}
@@ -984,8 +1017,19 @@ export function ReporteTab({ repo, empresaClave, empresas }: {
         />
       )}
 
-      {wsp != null && (
-        <WhatsAppReporteModal titulo={`Reporte · ${alcanceLabel}`} texto={wsp} onClose={() => setWsp(null)} />
+      {modalWspVista != null && (
+        <ReporteDiarioAdminModal
+          repo={repo}
+          empresas={empresas}
+          vistaInicial={modalWspVista}
+          empresaClaveInicial={empresaClave}
+          textoCentros={textoCentros}
+          textoDocs={textoDocs}
+          textoGastos={textoGastos}
+          onAccionWhatsapp={onAccionWhatsapp}
+          onAbrirConfig={onAbrirConfigAviso}
+          onClose={() => setModalWspVista(null)}
+        />
       )}
     </div>
   );

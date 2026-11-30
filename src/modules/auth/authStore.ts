@@ -11,6 +11,7 @@ export interface AppUser {
   nombre: string;
   role: Role;
   ci?: string | null;
+  departamento?: string | null;
   /** Sectorización de almacén (ver `modules/inventario/sectorizacion.ts`). */
   sedes_asignadas?: string[] | null;
   almacen_recepcion?: string | null;
@@ -65,7 +66,7 @@ export async function getAppUser(user: User): Promise<AppUser | null> {
   // Las columnas de sectorización son nuevas: si el build llega a un entorno donde
   // todavía no se corrió la migración, PostgREST devuelve error 42703 y el usuario
   // no podría ni entrar. Por eso se reintenta sin ellas en vez de fallar.
-  const CON_SECTOR = 'id, email, nombre, role, ci, sedes_asignadas, almacen_recepcion';
+  const CON_SECTOR = 'id, email, nombre, role, ci, departamento, sedes_asignadas, almacen_recepcion';
   const { data, error } = await supabase
     .from('usuarios')
     .select(CON_SECTOR)
@@ -79,7 +80,7 @@ export async function getAppUser(user: User): Promise<AppUser | null> {
   // vieja— sin que nada lo avise. Ante cualquier otro error se devuelve null, igual que
   // antes de que existieran estas columnas.
   const faltaColumna = error.code === '42703' || error.code === 'PGRST204'
-    || /sedes_asignadas|almacen_recepcion/.test(error.message ?? '');
+    || /sedes_asignadas|almacen_recepcion|departamento/.test(error.message ?? '');
   if (!faltaColumna) return null;
 
   const { data: base, error: eBase } = await supabase

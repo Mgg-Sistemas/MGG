@@ -30,6 +30,11 @@ import {
   emitirNotificacionPushNativa,
   dispararSonidoAlertaAdmin,
 } from './notificacionesAdministracion';
+import {
+  BannerRecordatorioJornada,
+  ConfigRecordatorioJornadaModal,
+  useRecordatorioJornada,
+} from '@/shared/ui/RecordatorioJornada';
 import './administracion.css';
 
 const PESTANAS: { id: TabAdmin; label: string }[] = [
@@ -45,7 +50,7 @@ const PESTANAS: { id: TabAdmin; label: string }[] = [
   { id: 'config', label: '⚙ Configuración' },
 ];
 
-export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, puedeEscribir = true, puedeFull = true }: {
+export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, puedeEscribir = true, puedeFull = true, isAdmin = false, departamento = null }: {
   repo?: AdminRepo;
   prefs?: PreferenciasAdmin;
   /** Franja arriba de todo (la demo avisa que es de prueba). */
@@ -54,6 +59,8 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
   puedeEscribir?: boolean;
   /** Full control: además gestiona la lista de empresas (admin_empresas). */
   puedeFull?: boolean;
+  isAdmin?: boolean;
+  departamento?: string | null;
 } = {}) {
   const repo = useMemo(() => repoDado ?? crearRepoSupabase(), [repoDado]);
   const prefs = useMemo(() => prefsDadas ?? crearPreferenciasAdmin(), [prefsDadas]);
@@ -64,8 +71,18 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
   const [tab, setTab] = useState<TabAdmin>(() => prefs.leerTab());
   const [gestionar, setGestionar] = useState(false);
   const [verNotificaciones, setVerNotificaciones] = useState(false);
+  const [verConfigAviso, setVerConfigAviso] = useState(false);
+  const [abrirReporteDiaSeq, setAbrirReporteDiaSeq] = useState(0);
   const [todosLosDocs, setTodosLosDocs] = useState<DocumentoEmpresa[]>([]);
   const { isInstallable, promptInstall } = usePwaInstall();
+  const recJornada = useRecordatorioJornada({
+    modulo: 'administracion',
+    tieneEscritura: puedeEscribir,
+    isAdmin,
+    departamento,
+    esDemo: Boolean(repoDado),
+  });
+  const avisoHabilitado = recJornada.habilitadoAviso;
 
   const cargarEmpresas = useCallback(async () => {
     setError(null);
@@ -139,6 +156,17 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
   return (
     <div>
       {aviso}
+      {avisoHabilitado && (
+        <BannerRecordatorioJornada
+          moduloLabel="Administración"
+          rec={recJornada}
+          onAbrirReporte={() => {
+            elegirTab('reporte');
+            setAbrirReporteDiaSeq((n) => n + 1);
+          }}
+          onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+        />
+      )}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
         <div>
           <h1 style={{ margin: 0 }}>💼 Administración</h1>
@@ -221,7 +249,17 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
       {tab === 'documentos' && <DocumentosTab repo={repo} empresaClave={empresaClave} empresas={empresas} puedeEscribir={puedeEscribir} />}
       {tab === 'agenda' && <AgendaTab repo={repo} empresaClave={empresaClave} empresas={empresas} />}
       {tab === 'responsabilidad' && <ResponsabilidadTab repo={repo} empresaClave={empresaClave} empresas={empresas} puedeEscribir={puedeEscribir} />}
-      {tab === 'reporte' && <ReporteTab repo={repo} empresaClave={empresaClave} empresas={empresas} />}
+      {tab === 'reporte' && (
+        <ReporteTab
+          repo={repo}
+          empresaClave={empresaClave}
+          empresas={empresas}
+          avisoReporteActivo={recJornada.avisoActivo}
+          abrirReporteDiaSeq={abrirReporteDiaSeq}
+          onAccionWhatsapp={recJornada.marcarEnviado}
+          onAbrirConfigAviso={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+        />
+      )}
       {tab === 'auditoria' && <AuditoriaTab documentos={todosLosDocs} empresas={empresas} empresaClave={empresaClave} />}
       {tab === 'config' && <ConfiguracionTab repo={repo} empresas={empresas} puedeFull={puedeFull} puedeEscribir={puedeEscribir} onGestionarEmpresas={() => setGestionar(true)} />}
 
@@ -240,6 +278,13 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
           }}
         />
       )}
+      {verConfigAviso && recJornada.puedeConfigurar && (
+        <ConfigRecordatorioJornadaModal
+          modulo="administracion"
+          rec={recJornada}
+          onClose={() => setVerConfigAviso(false)}
+        />
+      )}
     </div>
   );
 }
@@ -247,6 +292,13 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
 /** La ruta de la app real: toma los permisos del rol y los pasa a la página.
  *  (La demo DEV usa `AdministracionPage` directo, fuera del PermissionsProvider.) */
 export function AdministracionPageApp() {
-  const { can } = usePermissions();
-  return <AdministracionPage puedeEscribir={can('administracion', 'escritura')} puedeFull={can('administracion', 'full')} />;
+  const { can, isAdmin, appUser } = usePermissions();
+  return (
+    <AdministracionPage
+      puedeEscribir={can('administracion', 'escritura')}
+      puedeFull={can('administracion', 'full')}
+      isAdmin={isAdmin}
+      departamento={appUser?.departamento}
+    />
+  );
 }

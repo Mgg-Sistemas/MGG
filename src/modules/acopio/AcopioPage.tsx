@@ -49,6 +49,13 @@ import {
 } from './destinosTraslado.repository';
 import { listAliados } from './subledgers.repository';
 import type { AliadoAcopio, DestinoTraslado, TipoDestinoTraslado } from '@/shared/lib/types';
+import {
+  BannerRecordatorioJornada,
+  BotonReporteDia,
+  ConfigRecordatorioJornadaModal,
+  useRecordatorioJornada,
+} from '@/shared/ui/RecordatorioJornada';
+import { ReporteDiarioAcopioModal } from './ReporteDiarioAcopioModal';
 
 const ESTADO_LABEL: Record<string, string> = {
   abierta: '● Abierta', cerrada: '✔ Cerrada', anulada: '✖ Anulada',
@@ -1336,18 +1343,36 @@ const fmtKg = (v: number) => Number(v || 0).toLocaleString('es-VE', { minimumFra
  *  Resumen Semanal Casiterita, pero como vista en lugar de modal. */
 export function ReportePreliminarPage() {
   const { user } = useSession();
-  const { can, appUser } = usePermissions();
-  const canWrite = can('acopio', 'escritura');
+  const { can, appUser, isAdmin } = usePermissions();
+  const canWrite = can('acopio_reporte', 'escritura') || can('acopio', 'escritura');
   const actor = user?.email ?? 'sistema';
   const actorName = appUser?.nombre?.trim() || user?.email || null;
-  return <ResumenSemanalModal asPage canWrite={canWrite} actor={actor} actorName={actorName} />;
+  return (
+    <ResumenSemanalModal
+      asPage
+      canWrite={canWrite}
+      isAdmin={isAdmin}
+      departamento={appUser?.departamento}
+      actor={actor}
+      actorName={actorName}
+    />
+  );
 }
 
-function ResumenSemanalModal({ canWrite, actor, actorName, onClose, asPage }: {
-  canWrite: boolean; actor: string; actorName: string | null; onClose?: () => void; asPage?: boolean;
+function ResumenSemanalModal({ canWrite, isAdmin = false, departamento = null, actor, actorName, onClose, asPage }: {
+  canWrite: boolean; isAdmin?: boolean; departamento?: string | null; actor: string; actorName: string | null; onClose?: () => void; asPage?: boolean;
 }) {
   const hoy = hoyISO();
   const [tab, setTab] = useState<'editor' | 'historico'>('editor');
+  const [verReporteDia, setVerReporteDia] = useState(false);
+  const [verConfigAviso, setVerConfigAviso] = useState(false);
+  const recJornada = useRecordatorioJornada({
+    modulo: 'acopio',
+    tieneEscritura: canWrite,
+    isAdmin,
+    departamento,
+  });
+  const esDestinatarioAviso = recJornada.habilitadoAviso;
   const [titulo, setTitulo] = useState('REPORTE PRELIMINAR DE CENTROS DE ACOPIOS');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
@@ -1639,6 +1664,13 @@ function ResumenSemanalModal({ canWrite, actor, actorName, onClose, asPage }: {
   const acciones = (
     <>
       {onClose && <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cerrar</button>}
+      {asPage && (
+        <BotonReporteDia
+          avisoActivo={recJornada.avisoActivo}
+          onClick={() => setVerReporteDia(true)}
+          onConfigClick={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+        />
+      )}
       <button type="button" className="btn btn-ghost" onClick={() => void pdfActual()} disabled={saving}>↓ PDF</button>
       <button type="button" className="btn btn-ghost" onClick={() => setCorreoOpen(true)} disabled={saving}>✉ Correo</button>
       {canWrite && tab === 'editor' && (
@@ -1855,6 +1887,14 @@ function ResumenSemanalModal({ canWrite, actor, actorName, onClose, asPage }: {
   if (asPage) {
     return (
       <div>
+        {esDestinatarioAviso && (
+          <BannerRecordatorioJornada
+            moduloLabel="Cajas de Centro Costo"
+            rec={recJornada}
+            onAbrirReporte={() => setVerReporteDia(true)}
+            onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+          />
+        )}
         <div className="page-head">
           <div>
             <h1>📅 Reporte Preliminar</h1>
@@ -1863,6 +1903,24 @@ function ResumenSemanalModal({ canWrite, actor, actorName, onClose, asPage }: {
           <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>{acciones}</div>
         </div>
         {cuerpo}
+        {verReporteDia && (
+          <ReporteDiarioAcopioModal
+            tituloPreliminar={titulo}
+            fechaPreliminar={fecha}
+            sectoresPreliminar={sectores}
+            totalesPreliminar={totales}
+            onAccionWhatsapp={recJornada.marcarEnviado}
+            onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+            onClose={() => setVerReporteDia(false)}
+          />
+        )}
+        {verConfigAviso && recJornada.puedeConfigurar && (
+          <ConfigRecordatorioJornadaModal
+            modulo="acopio"
+            rec={recJornada}
+            onClose={() => setVerConfigAviso(false)}
+          />
+        )}
       </div>
     );
   }

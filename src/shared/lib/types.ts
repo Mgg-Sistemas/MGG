@@ -2166,6 +2166,7 @@ export interface CajaCierre {
   fecha_inicio: string;
   fecha_fin?: string | null;
   estado: 'abierta' | 'cerrada';
+  centro_nombre?: string | null;
   saldo_final?: number | null;
   cerrada_por?: string | null;
   cerrada_en?: string | null;

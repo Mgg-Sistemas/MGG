@@ -1,4 +1,11 @@
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
+import {
+  BannerRecordatorioJornada,
+  BotonReporteDia,
+  ConfigRecordatorioJornadaModal,
+  useRecordatorioJornada,
+} from '@/shared/ui/RecordatorioJornada';
+import { ReporteDiarioRetencionesModal } from './ReporteDiarioRetencionesModal';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -159,6 +166,15 @@ export function RetencionesPage() {
   const [registrar, setRegistrar] = useState<SemillaRetencion | null>(null);
   // P03: registrar el documento fiscal desde un archivo de factura que subió Compras.
   const [registrarFactura, setRegistrarFactura] = useState<SemillaFactura | null>(null);
+  const [verReporteDia, setVerReporteDia] = useState(false);
+  const [verConfigAviso, setVerConfigAviso] = useState(false);
+  const recJornada = useRecordatorioJornada({
+    modulo: 'retenciones',
+    tieneEscritura: canWrite,
+    isAdmin,
+    departamento: appUser?.departamento,
+  });
+  const esDestinatarioAviso = recJornada.habilitadoAviso;
   // «Ver en libro» de la cola: foco contextual para que el libro abra filtrado
   // por esa factura (y, si está pendiente, por el listado de facturas por registrar).
   const [focoLibro, setFocoLibro] = useState<FocoLibro | null>(null);
@@ -495,6 +511,14 @@ export function RetencionesPage() {
 
   return (
     <div>
+      {esDestinatarioAviso && (
+        <BannerRecordatorioJornada
+          moduloLabel="Retenciones"
+          rec={recJornada}
+          onAbrirReporte={() => setVerReporteDia(true)}
+          onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+        />
+      )}
       {/* ── Cabecera v8 ── */}
       <header style={{ marginBottom: '.75rem' }}>
         {multiempresa && (
@@ -508,6 +532,11 @@ export function RetencionesPage() {
         )}
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
+          <BotonReporteDia
+            avisoActivo={recJornada.avisoActivo}
+            onClick={() => setVerReporteDia(true)}
+            onConfigClick={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+          />
           {buzonVisible && puedeVista('retenciones') && (
             <Link to="/app/retenciones/telefono" className="btn btn-ghost" style={{ textDecoration: 'none', position: 'relative' }} title={buzonNuevas > 0 ? `${buzonNuevas} factura(s) nueva(s) en el buzón` : 'Abrir vista móvil de facturas'} onClick={marcarBuzonVisto}>
               📱 Teléfono
@@ -733,6 +762,20 @@ export function RetencionesPage() {
             if (buz) await actualizarEstatusFacturaBuzon(buz.id, 'retenida').catch(() => {});
             await reload().catch(() => {});
           }}
+        />
+      )}
+      {verReporteDia && (
+        <ReporteDiarioRetencionesModal
+          onAccionWhatsapp={recJornada.marcarEnviado}
+          onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
+          onClose={() => setVerReporteDia(false)}
+        />
+      )}
+      {verConfigAviso && recJornada.puedeConfigurar && (
+        <ConfigRecordatorioJornadaModal
+          modulo="retenciones"
+          rec={recJornada}
+          onClose={() => setVerConfigAviso(false)}
         />
       )}
     </div>

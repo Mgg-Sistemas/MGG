@@ -60,7 +60,8 @@ export type ModuloNotifKey =
   | 'tesoreria'
   | 'cocina'
   | 'compras'
-  | 'retenciones';
+  | 'retenciones'
+  | 'acopio';
 
 export interface ModuloNotifConfig {
   key: ModuloNotifKey;
@@ -80,6 +81,7 @@ export const MODULOS_NOTIFICACION: readonly ModuloNotifConfig[] = [
   { key: 'cocina', label: 'Cocina / Comidas', icono: '🍽️', hint: 'Reposición de mercado y comensales' },
   { key: 'compras', label: 'Compras / Pedidos', icono: '🛒', hint: 'Órdenes de compra nuevas y cotizaciones' },
   { key: 'retenciones', label: 'Retenciones / Facturas', icono: '🧾', hint: 'Facturas recibidas en buzón móvil y retenciones pendientes' },
+  { key: 'acopio', label: 'Centros de Costo / Acopio', icono: '🏭', hint: 'Reportes de jornada y movimientos diarios de acopio' },
 ];
 
 const STORAGE_KEY_MODULOS_NOTIF = 'mgg.notif_modulos_activos';
@@ -94,6 +96,7 @@ const MODULOS_DEFECTO: Record<ModuloNotifKey, boolean> = {
   cocina: true,
   compras: true,
   retenciones: true,
+  acopio: true,
 };
 
 let _modulosMemoria: Record<ModuloNotifKey, boolean> = { ...MODULOS_DEFECTO };

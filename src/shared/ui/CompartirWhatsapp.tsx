@@ -47,7 +47,7 @@ export interface FotosParaWhatsapp {
 /** Siempre el mismo arreglo vacío: uno nuevo en cada render dispararía las miniaturas sin fin. */
 const SIN_ARCHIVOS: File[] = [];
 
-export function CompartirWhatsapp({ texto, fotos }: { texto: string; fotos?: FotosParaWhatsapp }) {
+export function CompartirWhatsapp({ texto, fotos, onAccion }: { texto: string; fotos?: FotosParaWhatsapp; onAccion?: () => void }) {
   const [copiado, setCopiado] = useState(false);
   // El menú de compartir del teléfono. En una PC no existe y se cae al enlace.
   const puedeCompartir = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -68,6 +68,7 @@ export function CompartirWhatsapp({ texto, fotos }: { texto: string; fotos?: Fot
       toast('Un momento: se están preparando las fotos.', 'info');
       return;
     }
+    onAccion?.();
     if (modo === 'enlace') return;   // sin menú nativo, que siga el href de siempre
     e.preventDefault();
     try {
@@ -97,6 +98,7 @@ export function CompartirWhatsapp({ texto, fotos }: { texto: string; fotos?: Fot
         document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
       }
       setCopiado(true);
+      onAccion?.();
       toast('Mensaje copiado', 'success');
       setTimeout(() => setCopiado(false), 2500);
     } catch { toast('No se pudo copiar. Mantén el dedo sobre el texto para copiarlo.', 'error'); }
