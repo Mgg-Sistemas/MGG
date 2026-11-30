@@ -86,7 +86,7 @@ function datosPago(metodo: string, d: Record<string, string> = {}): string[] {
   return out;
 }
 
-function bloquePago(patas: PagoMetodo[] | null | undefined, total: number, monedaOrden: string): string[] {
+function bloquePago(patas: PagoMetodo[] | null | undefined, total: number, monedaOrden: string, tasaBs?: number | null): string[] {
   const list = patas ?? [];
   if (!list.length) return ['💳 *Pago:* (todavía sin método de pago indicado)'];
   const out: string[] = [];
@@ -99,7 +99,12 @@ function bloquePago(patas: PagoMetodo[] | null | undefined, total: number, moned
     //  · o si es la única pata y repite el total, que ya se leyó arriba.
     const repiteElTotal = list.length === 1 && moneda === monedaOrden && importeNum === (Number(total) || 0);
     const importe = importeNum === 0 || repiteElTotal ? '' : ` ${montoTxt(m.monto, moneda)}`;
-    out.push(`💳 *${labelMetodoPago(m.metodo)}:*${importe}`);
+    const tasa = Number(tasaBs);
+    const equivalente = importe && list.length > 1 && moneda === 'Bs' && monedaOrden !== 'Bs'
+      && Number.isFinite(tasa) && tasa > 0
+      ? ` (${montoTxt(importeNum / tasa, 'USD')} a tasa BCV ${tasaTxt(tasa)})`
+      : '';
+    out.push(`💳 *${labelMetodoPago(m.metodo)}:*${importe}${equivalente}`);
     out.push(...datosPago(m.metodo, (m.datos ?? {}) as Record<string, string>));
   });
   return out;
@@ -259,15 +264,15 @@ export function textoOrdenPago(
       : `📌 *Se paga completo y luego se retiene* (neto tras retenciones: ${montoTxt(neto, mon)}${conBs(neto)})`);
   }
   const enBs = lineaMontoBs(orden, opts?.tasaBs);
-  if (enBs) L.push(enBs);
+  if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
   // Quién entrega (04-11-2026): Delivery, Carga pesada o el proveedor a domicilio.
   if (orden.entrega_modalidad) L.push(`🚚 *Entrega:* ${etiquetaEntregaTxt(orden.entrega_modalidad)}`);
   // En cuentas a crédito el método es opcional (se paga por abonos en Tesorería): sale solo
   // si Compras lo indicó (09-11-2026), sin «todavía sin método de pago indicado».
   if (!esCuentaCredito(orden)) {
-    L.push(...bloquePago(orden.metodo_pago, Number(orden.total) || 0, mon));
+    L.push(...bloquePago(orden.metodo_pago, Number(orden.total) || 0, mon, opts?.tasaBs));
   } else if ((orden.metodo_pago ?? []).length) {
-    L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon));
+    L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, opts?.tasaBs));
   }
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n'); // saltos simples: WhatsApp los respeta

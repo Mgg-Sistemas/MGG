@@ -2007,6 +2007,19 @@ function MetodoPagoModal({
       if (descNum <= 0) { setError('Indicá el monto del descuento o desmarcá «El pago incluye descuento».'); return; }
       if (descNum > baseTotal) { setError('El descuento no puede superar el total de la OC.'); return; }
     }
+    const repartoBsUsd = esMultipago && monedaOrden === 'USD' && orden.estado !== 'cuenta_abierta'
+      && validos.some((leg) => leg.moneda === 'Bs')
+      && validos.some((leg) => leg.moneda !== 'Bs')
+      && validos.every((leg) => ['Bs', 'USD', 'USDT'].includes(leg.moneda));
+    if (repartoBsUsd) {
+      if (!tasaBcv) { setError('La tasa BCV es necesaria para validar el reparto en bolívares y divisas.'); return; }
+      const equivalenteUsd = validos.reduce((total, leg) => total + leg.monto / (leg.moneda === 'Bs' ? tasaBcv : 1), 0);
+      const esperado = netoAPagar - (pideMomentoRet && retMomento === 'antes' ? totalRet : 0);
+      if (Math.abs(Math.round(equivalenteUsd * 100) / 100 - esperado) > 0.011) {
+        setError(`El reparto equivale a ${money(equivalenteUsd, 'USD')} y debe sumar ${money(esperado, 'USD')}. Revisa el monto en bolívares.`);
+        return;
+      }
+    }
     // Validar datos del proveedor en los métodos que los requieren.
     for (const l of validos) {
       if (requiereDatos(l.metodo)) {
@@ -2397,11 +2410,20 @@ function MetodoPagoModal({
               </div>
               {esMultipago && (
                 <div className="form-row" style={{ margin: 0, flex: '0 1 170px' }}>
-                  <label>Monto ({l.moneda}) *</label>
+                  <label>{l.moneda === 'Bs' ? 'Monto a pagar en bolívares (Bs) *' : `Monto (${l.moneda}) *`}</label>
                   <input className="input mono" type="number" min={0} step="any"
                     value={l.monto ? String(l.monto) : ''}
                     onChange={(e) => setLeg(i, { monto: Number(e.target.value) || 0 })}
                     placeholder="0,00" />
+                  {l.moneda === 'Bs' && monedaOrden !== 'Bs' && tasaBcv && (
+                    <>
+                      <label>Equivalente en USD a tasa BCV ({tasaBcv.toLocaleString('es-VE')})</label>
+                      <input className="input mono" type="number" min={0} step="0.01"
+                        value={l.monto ? String(Math.round(l.monto / tasaBcv * 100) / 100) : ''}
+                        onChange={(e) => setLeg(i, { monto: Math.round(Number(e.target.value) * tasaBcv * 100) / 100 })}
+                        placeholder="0,00" />
+                    </>
+                  )}
                 </div>
               )}
               {legs.length > 1 && <button type="button" className="btn btn-sm btn-ghost" onClick={() => removeLeg(i)}>✕ Quitar</button>}

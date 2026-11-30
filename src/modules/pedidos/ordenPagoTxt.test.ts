@@ -133,6 +133,16 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
     expect(t).toContain('* Banco: Banesco (0134)');
   });
 
+  it('multipago: conserva los bolívares guardados y aclara su equivalente BCV', () => {
+    const orden = { ...base, total: 7652.31, metodo_pago: [
+      { metodo: 'binance_usdt', moneda: 'USDT', monto: 6596.82 },
+      { metodo: 'transferencia', moneda: 'Bs', monto: 980075.24 },
+    ] };
+    const mensaje = textoOrdenPago(orden, 'Proveedor', undefined, { tasaBs: 928.55 });
+    expect(mensaje).toContain('💳 *Transferencia:* Bs 980.075,24 (USD 1.055,49 a tasa BCV 928,55)');
+    expect(mensaje).not.toContain('💱 *En Bs:*');
+  });
+
   it('multipago: cada pata con su método, su monto y sus datos', () => {
     const t = txt({ metodo_pago: [
       { metodo: 'zelle', moneda: '$', monto: 40, datos: { nombre: 'ANA', email: 'ana@x.com' } },
