@@ -523,7 +523,8 @@ export async function verComprobanteArcPdf(
     datos.proveedorDireccion = dir || '—';
     datos.proveedorEmail = mail || null;
   }
-  const disp = await consultarElementosDigitales();
+  const empArcId = opciones.empresaId ?? filaMuestra?.empresaId ?? null;
+  const disp = await consultarElementosDigitales(hoyVenezuela(), empArcId);
 
   const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar
@@ -540,6 +541,7 @@ export async function verComprobanteArcPdf(
     incluirSello: conSello,
     incluirQr: conQr,
     imprimirOriginalYCopia: permitirDoble,
+    empresaId: empArcId,
   });
 
   const doc = await generarDoc();

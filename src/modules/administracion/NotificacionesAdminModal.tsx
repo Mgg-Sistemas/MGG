@@ -101,7 +101,7 @@ export function NotificacionesAdminModal({
     const enviado = await emitirNotificacionPushNativa(
       `💼 Alerta de Documento · ${empresaEjemplo}`,
       `«${docEjemplo}»: Vence en ${diasEjemplo} días. Requiere atención oportuna.`,
-      '/administracion',
+      '#/app/administracion',
     );
     if (enviado) {
       toast('Notificación de documento enviada al dispositivo.', 'success');

@@ -22,7 +22,7 @@ import {
 } from './pdfComun';
 import { aplicarFormato, type FormatoParaAplicar } from './formatoComprobante';
 import { listImagenesAgente, versionVigente, urlImagen } from './entes.repository';
-import { obtenerLogoEmpresaReceptora, obtenerElementosDigitalesEmpresa } from '@/modules/retenciones/empresasReceptoras.repository';
+import { obtenerFichaElementosDigitales, obtenerElementosDigitalesEmpresa } from '@/modules/retenciones/empresasReceptoras.repository';
 import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 import QRCode from 'qrcode';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
@@ -281,13 +281,15 @@ export async function consultarElementosDigitales(
 ): Promise<DisponibilidadElementosDigitales> {
   if (!esIdEmpresaPrincipal(empresaId)) {
     try {
-      const logoPropio = await obtenerLogoEmpresaReceptora(empresaId);
-      const tieneLogo = !!logoPropio;
+      const ficha = await obtenerFichaElementosDigitales(empresaId!);
+      const tieneLogo = !!ficha.logo?.ruta;
+      const tieneFirma = Boolean(ficha.firma?.ruta && (!ficha.firma.desde || ficha.firma.desde <= fecha));
+      const tieneSello = Boolean(ficha.sello?.ruta && (!ficha.sello.desde || ficha.sello.desde <= fecha));
       return {
         tieneLogo,
-        tieneFirma: false,
-        tieneSello: false,
-        tieneAlguno: tieneLogo,
+        tieneFirma,
+        tieneSello,
+        tieneAlguno: tieneLogo || tieneFirma || tieneSello,
       };
     } catch {
       return { tieneLogo: false, tieneFirma: false, tieneSello: false, tieneAlguno: false };

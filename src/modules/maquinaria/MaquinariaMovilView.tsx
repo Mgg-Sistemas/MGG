@@ -198,13 +198,13 @@ export function MaquinariaMovilView() {
   }, []);
 
   // Un surtido de combustible (horómetro/km), una anotación en la bitácora o una respuesta a la
-  // alerta deben refrescar el aviso de mantenimiento sin recargar la página.
+  // alerta deben refrescar el aviso de mantenimiento sin recargar la página (también en segundo plano para Push).
   useRealtime([
     'maquinaria_equipos', 'maquinaria_ordenes_servicio', 'maquinaria_lavados', 'maquinaria_lecturas',
     'combustible_tanque_movimientos', 'maquinaria_mantenimientos', ...TABLAS_ALERTAS_MANT,
   ], () => {
     void cargarDatos();
-  });
+  }, { background: true });
 
   // Mapa de info de mantenimiento para cada equipo
   const infoEquipos = useMemo(() => {
@@ -257,7 +257,7 @@ export function MaquinariaMovilView() {
           modulo: 'maquinaria',
           titulo,
           cuerpo,
-          url: '/app/maquinaria/telefono',
+          url: '#/app/maquinaria/telefono',
           tag: `mgg-maq-${primero.equipo.id}`,
           vibrar: true,
         });

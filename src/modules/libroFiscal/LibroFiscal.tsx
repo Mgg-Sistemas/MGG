@@ -1634,6 +1634,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                       incluirLogo: imprimirLogo && dispDigital.tieneLogo,
                       incluirFirma: imprimirFirma && dispDigital.tieneFirma,
                       incluirSello: imprimirSello && dispDigital.tieneSello,
+                      empresaId,
                     });
                     setModalArc(null);
                   } catch (e) {

@@ -149,7 +149,7 @@ export function AdministracionPage({ repo: repoDado, prefs: prefsDadas, aviso, p
         ? `«${masUrgente.nombre}»: ${masUrgente.mensaje}`
         : `«${masUrgente.nombre}» y otros documentos requieren atención.`;
 
-      void emitirNotificacionPushNativa(titulo, cuerpo, '/administracion');
+      void emitirNotificacionPushNativa(titulo, cuerpo, '#/app/administracion');
     } catch { /* best-effort */ }
   }, [nuevasParaSonar]);
 

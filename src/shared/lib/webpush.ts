@@ -8,7 +8,7 @@
 import { supabase } from '@/shared/lib/supabase';
 
 const VAPID_PUBLIC = (import.meta.env.VITE_VAPID_PUBLIC_KEY ?? '').trim();
-const SW_URL = '/sw.js';
+const SW_URL = `${import.meta.env.BASE_URL || '/'}sw.js`;
 
 /** ¿El navegador soporta service worker + push + notificaciones? */
 export function soportaPush(): boolean {
@@ -33,10 +33,37 @@ export function registrarServiceWorkerPush(): Promise<ServiceWorkerRegistration 
   if (!registro) {
     registro = navigator.serviceWorker.register(SW_URL).catch((e) => {
       console.warn('No se pudo registrar el service worker de push:', e);
+      // Permite reintentar si el registro falló de forma transitoria.
+      registro = null;
       return null;
     });
   }
   return registro;
+}
+
+/** Obtiene un registro con worker activo (esperando `ready` brevemente si aún instala). */
+async function obtenerSwActivo(timeoutMs = 1500): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null;
+  const reg = (await navigator.serviceWorker.getRegistration(SW_URL).catch(() => undefined))
+    || (await navigator.serviceWorker.getRegistration().catch(() => undefined))
+    || (await registrarServiceWorkerPush());
+  if (reg?.active) return reg;
+  const listo = await Promise.race<ServiceWorkerRegistration | null>([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+  return listo?.active ? listo : null;
+}
+
+/** Normaliza rutas de notificación al HashRouter de la aplicación (`#/app/...`). */
+export function normalizarUrlNotificacion(raw?: string | null): string {
+  const u = String(raw ?? '').trim();
+  if (!u || u === '/') return '#/';
+  if (/^https?:\/\//i.test(u) || u.startsWith('#/')) return u;
+  if (u.startsWith('/#/')) return u.slice(1);
+  if (u.startsWith('/app/') || u === '/app') return `#${u}`;
+  if (u.startsWith('app/')) return `#/${u}`;
+  return `#/app${u.startsWith('/') ? u : `/${u}`}`;
 }
 
 function urlB64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -153,6 +180,35 @@ export interface OpcionesWebPush {
   vibrar?: boolean;
 }
 
+type NotificationOptionsExtendidas = NotificationOptions & {
+  renotify?: boolean;
+  vibrate?: number[];
+};
+
+const STORAGE_KEY_PUSH_HABILITADO = 'mgg.push_habilitado';
+let _pushHabilitadoMemoria = true;
+
+/** Lee si la preferencia local de Push está activa (no exige PushManager). */
+export function isPushPreferenciaActiva(): boolean {
+  if (typeof window === 'undefined') return _pushHabilitadoMemoria;
+  const pref = localStorage.getItem(STORAGE_KEY_PUSH_HABILITADO);
+  return pref === null ? true : pref === '1';
+}
+
+/** Muestra la notificación por Service Worker activo con fallback seguro a `new Notification`. */
+async function mostrarNotificacionNativa(titulo: string, options: NotificationOptionsExtendidas): Promise<void> {
+  const reg = await obtenerSwActivo();
+  if (reg && 'showNotification' in reg) {
+    try {
+      await reg.showNotification(titulo, options);
+      return;
+    } catch {
+      /* Fallback al constructor directo si el SW aún no puede mostrar notificaciones */
+    }
+  }
+  new Notification(titulo, options);
+}
+
 /**
  * Emite una notificación push nativa en el dispositivo si el usuario tiene
  * el push habilitado y el módulo activo en sus ajustes.
@@ -160,6 +216,7 @@ export interface OpcionesWebPush {
 export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (!('Notification' in window)) return false;
+  if (!isPushPreferenciaActiva()) return false;
 
   // Si se especifica un módulo, verificar si el usuario tiene activas sus alertas
   if (opciones.modulo && !isModuloNotifActivo(opciones.modulo)) {
@@ -168,28 +225,19 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
 
   if (Notification.permission === 'granted') {
     try {
-      const url = opciones.url || '/';
+      const url = normalizarUrlNotificacion(opciones.url);
       const tag = opciones.tag || (opciones.modulo ? `mgg-${opciones.modulo}` : 'mgg-alerta');
-      const notificationOptions: NotificationOptions = {
+      const notificationOptions: NotificationOptionsExtendidas = {
         body: opciones.cuerpo,
         icon: '/android-chrome-192x192.png',
         badge: '/favicon-32x32.png',
         tag,
+        renotify: Boolean(tag),
+        vibrate: opciones.vibrar !== false ? [200, 100, 200] : undefined,
         data: { url },
       };
 
-      if ('serviceWorker' in navigator) {
-        const reg = (await navigator.serviceWorker.getRegistration(SW_URL)) || (await registrarServiceWorkerPush());
-        if (reg && 'showNotification' in reg) {
-          await reg.showNotification(opciones.titulo, notificationOptions);
-          if (opciones.vibrar !== false && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
-            try { navigator.vibrate([200, 100, 200]); } catch { /* ignore */ }
-          }
-          return true;
-        }
-      }
-
-      new Notification(opciones.titulo, notificationOptions);
+      await mostrarNotificacionNativa(opciones.titulo, notificationOptions);
       if (opciones.vibrar !== false && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
         try { navigator.vibrate([200, 100, 200]); } catch { /* ignore */ }
       }
@@ -201,16 +249,12 @@ export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean>
   return false;
 }
 
-const STORAGE_KEY_PUSH_HABILITADO = 'mgg.push_habilitado';
-let _pushHabilitadoMemoria = true;
-
 /** Comprueba si las notificaciones push en este dispositivo están habilitadas por el usuario */
 export function isPushHabilitado(): boolean {
   if (!soportaPush()) return false;
   if (typeof window === 'undefined') return _pushHabilitadoMemoria;
   if (Notification.permission !== 'granted') return false;
-  const pref = localStorage.getItem(STORAGE_KEY_PUSH_HABILITADO);
-  return pref === null ? true : pref === '1';
+  return isPushPreferenciaActiva();
 }
 
 /** Pide permiso, suscribe al push y guarda la suscripción. Idempotente. */
@@ -257,6 +301,33 @@ export async function togglePushHabilitado(habilitar: boolean): Promise<Resultad
   }
 }
 
+/** Exportado para uso compartido (ej. retenciones/notificacionesDispositivo). */
+export { obtenerSwActivo };
+
+const _localesRecientes = new Map<string, number>();
+
+/** Registra un título emitido localmente para evitar doble push al recibir su eco por Realtime. */
+export function marcarNotifLocalReciente(titulo: string, ahora = Date.now()): void {
+  const key = titulo.trim();
+  if (!key) return;
+  _localesRecientes.set(key, ahora);
+  if (_localesRecientes.size > 50) {
+    for (const [k, ts] of _localesRecientes) {
+      if (ahora - ts > 15_000) _localesRecientes.delete(k);
+    }
+  }
+}
+
+export function fueNotifLocalReciente(titulo: string, ahora = Date.now(), ventanaMs = 15_000): boolean {
+  const ts = _localesRecientes.get(titulo.trim());
+  if (!ts) return false;
+  if (ahora - ts > ventanaMs) {
+    _localesRecientes.delete(titulo.trim());
+    return false;
+  }
+  return true;
+}
+
 /** Envía una notificación nativa de prueba al dispositivo (con vibración) */
 export async function probarNotificacionPush(): Promise<ResultadoActivar> {
   if (!soportaPush()) {
@@ -269,21 +340,18 @@ export async function probarNotificacionPush(): Promise<ResultadoActivar> {
   }
 
   try {
-    const reg = (await navigator.serviceWorker.getRegistration(SW_URL)) || (await registrarServiceWorkerPush());
     const titulo = '🔔 MGG · Notificación de prueba';
-    const opciones: NotificationOptions = {
+    const opciones: NotificationOptionsExtendidas = {
       body: 'Las notificaciones push en este dispositivo están funcionando correctamente.',
       icon: '/android-chrome-192x192.png',
       badge: '/favicon-32x32.png',
       tag: 'mgg-push-test',
-      data: { url: '/app/ajustes' },
+      renotify: true,
+      vibrate: [150, 80, 150],
+      data: { url: normalizarUrlNotificacion('#/app/ajustes') },
     };
 
-    if (reg && 'showNotification' in reg) {
-      await reg.showNotification(titulo, opciones);
-    } else {
-      new Notification(titulo, opciones);
-    }
+    await mostrarNotificacionNativa(titulo, opciones);
 
     if (typeof navigator !== 'undefined' && 'vibrate' in navigator && typeof navigator.vibrate === 'function') {
       try { navigator.vibrate([150, 80, 150]); } catch { /* ignore */ }

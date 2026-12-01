@@ -1,6 +1,8 @@
 {
   "name": "Mineral Group Guayana · Sistema de Inventarios",
   "short_name": "MGG",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/android-chrome-192x192.png",

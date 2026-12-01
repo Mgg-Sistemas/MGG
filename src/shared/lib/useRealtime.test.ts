@@ -61,4 +61,17 @@ describe('useRealtime · canales compartidos', () => {
     expect(a).toHaveBeenCalledTimes(1);
     s();
   });
+
+  it('si CHANNEL_ERROR persiste tras el backoff, recrea el canal automáticamente', () => {
+    const a = vi.fn();
+    const s = escucharTabla('notificaciones', a);
+    creados[0].status!('SUBSCRIBED');
+    creados[0].status!('CHANNEL_ERROR');
+    vi.advanceTimersByTime(2500);
+    expect(creados.length).toBe(2);
+    expect(creados[0].removed).toBe(true);
+    creados[1].status!('SUBSCRIBED');
+    expect(a).toHaveBeenCalledTimes(1);
+    s();
+  });
 });

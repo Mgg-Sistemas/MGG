@@ -1,6 +1,6 @@
 import { toast, type ToastKind } from '@/shared/ui/Toast';
 import { push } from '@/modules/notificaciones/notif.repository';
-import { emitirWebPush, type ModuloNotifKey } from '@/shared/lib/webpush';
+import { emitirWebPush, marcarNotifLocalReciente, type ModuloNotifKey } from '@/shared/lib/webpush';
 
 const TOAST_KIND_TO_NOTIF: Record<ToastKind, 'info' | 'success' | 'warning' | 'error'> = {
   info: 'info', success: 'success', warning: 'warning', error: 'error',
@@ -60,10 +60,11 @@ export function notify(
   const link = options.link && options.link !== '#' ? options.link : fallbackLink;
 
   if (options.push) {
+    marcarNotifLocalReciente(message);
     void emitirWebPush({
       titulo: message,
       cuerpo: options.detail || message,
-      url: link || '/',
+      url: link || '#/',
       modulo: options.modulo as ModuloNotifKey,
       vibrar: true,
     });

@@ -194,7 +194,7 @@ export function ReportesView({
     if (!arcProveedorRif) { toast('Selecciona el proveedor para el comprobante ARC', 'error'); return; }
     try {
       const { verComprobanteArcPdf } = await import('@/modules/libroFiscal/comprobanteArcPdf');
-      await verComprobanteArcPdf(arcAnio, arcProveedorRif, datos ?? [], config ?? CONFIG_RETENCION_DEFECTO);
+      await verComprobanteArcPdf(arcAnio, arcProveedorRif, datos ?? [], config ?? CONFIG_RETENCION_DEFECTO, { empresaId });
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante ARC', 'error');
     }

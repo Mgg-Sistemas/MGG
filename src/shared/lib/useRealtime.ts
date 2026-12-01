@@ -30,6 +30,8 @@ interface CanalTabla {
   channel: RealtimeChannel;
   oyentes: Set<Oyente>;
   cierre: ReturnType<typeof setTimeout> | null;
+  reintentoTimer: ReturnType<typeof setTimeout> | null;
+  reintentos: number;
   /** Ya estuvo suscrito una vez: un nuevo SUBSCRIBED es una reconexión. */
   suscrito: boolean;
 }
@@ -45,6 +47,31 @@ function avisar(c: CanalTabla): void {
   }
 }
 
+function conectarCanal(sb: ReturnType<typeof getSupabase>, tabla: string, nuevo: CanalTabla): void {
+  const channel = sb.channel(`rt:${tabla}:${Math.floor(Math.random() * 1e9)}`);
+  nuevo.channel = channel;
+  channel.on('postgres_changes', { event: '*', schema: 'public', table: tabla }, () => avisar(nuevo));
+  channel.subscribe((estado) => {
+    if (canales.get(tabla) !== nuevo) return;
+    if (estado === 'SUBSCRIBED') {
+      if (nuevo.reintentoTimer) { clearTimeout(nuevo.reintentoTimer); nuevo.reintentoTimer = null; }
+      nuevo.reintentos = 0;
+      if (nuevo.suscrito) avisar(nuevo);   // reconexión: ponerse al día
+      nuevo.suscrito = true;
+      return;
+    }
+    if (estado !== 'CHANNEL_ERROR' && estado !== 'TIMED_OUT') return;
+    if (nuevo.reintentoTimer || nuevo.cierre) return;
+    const espera = Math.min(30_000, 2000 * 2 ** nuevo.reintentos++);
+    nuevo.reintentoTimer = setTimeout(() => {
+      nuevo.reintentoTimer = null;
+      if (canales.get(tabla) !== nuevo || nuevo.cierre) return;
+      void sb.removeChannel(nuevo.channel);
+      conectarCanal(sb, tabla, nuevo);
+    }, espera);
+  });
+}
+
 /** Engancha `oyente` al canal compartido de `tabla`. Devuelve la función para soltarlo. */
 export function escucharTabla(tabla: string, oyente: Oyente): () => void {
   const sb = getSupabase();
@@ -53,15 +80,15 @@ export function escucharTabla(tabla: string, oyente: Oyente): () => void {
   if (!c) {
     // Sufijo aleatorio: si el canal anterior de esta tabla todavía se está
     // cerrando, el nuevo no debe confundirse con él.
-    const channel = sb.channel(`rt:${tabla}:${Math.floor(Math.random() * 1e9)}`);
-    const nuevo: CanalTabla = { channel, oyentes: new Set(), cierre: null, suscrito: false };
-    channel.on('postgres_changes', { event: '*', schema: 'public', table: tabla }, () => avisar(nuevo));
-    channel.subscribe((estado) => {
-      if (estado !== 'SUBSCRIBED') return;
-      if (nuevo.suscrito) avisar(nuevo);   // reconexión: ponerse al día
-      nuevo.suscrito = true;
-    });
+    const nuevo = {
+      oyentes: new Set<Oyente>(),
+      cierre: null,
+      reintentoTimer: null,
+      reintentos: 0,
+      suscrito: false,
+    } as CanalTabla;
     canales.set(tabla, nuevo);
+    conectarCanal(sb, tabla, nuevo);
     c = nuevo;
   }
   const canal = c;
@@ -72,6 +99,7 @@ export function escucharTabla(tabla: string, oyente: Oyente): () => void {
     canal.cierre = setTimeout(() => {
       canal.cierre = null;
       if (canal.oyentes.size > 0 || canales.get(tabla) !== canal) return;
+      if (canal.reintentoTimer) { clearTimeout(canal.reintentoTimer); canal.reintentoTimer = null; }
       canales.delete(tabla);
       void sb.removeChannel(canal.channel);
     }, GRACIA_MS);
@@ -86,11 +114,14 @@ export function canalesRealtimeAbiertos(): string[] {
 /**
  * Suscribe `onChange` a los cambios de `tables`. Recarga con debounce (400 ms)
  * para agrupar ráfagas de eventos. Se desuscribe al desmontar o cambiar tablas.
+ * Con `background: true`, ejecuta el callback aun cuando la pestaña está oculta
+ * o minimizada (imprescindible para alertas y notificaciones Push).
  */
-export function useRealtime(tables: string[], onChange: () => void, opts?: { enabled?: boolean }): void {
+export function useRealtime(tables: string[], onChange: () => void, opts?: { enabled?: boolean; background?: boolean }): void {
   const cb = useRef(onChange);
   cb.current = onChange;
   const enabled = opts?.enabled ?? true;
+  const background = opts?.background ?? false;
   const key = [...new Set(tables)].sort().join(',');
 
   useEffect(() => {
@@ -108,8 +139,8 @@ export function useRealtime(tables: string[], onChange: () => void, opts?: { ena
       // Un cambio real ⇒ la caché de estas tablas ya no es válida: la invalidamos
       // para que la próxima lectura (esta u otra pestaña) traiga lo fresco.
       bustCache(tablas);
-      // En segundo plano no recargamos (ahorra red/CPU); marcamos para ponernos al día al volver.
-      if (ocultaApi && document.hidden) { pendienteOculto = true; return; }
+      // En segundo plano las vistas pesadas esperan al volver; las de alertas/push (`background`) sí corren.
+      if (!background && ocultaApi && document.hidden) { pendienteOculto = true; return; }
       programar();
     };
     const alVolver = () => {
@@ -124,5 +155,5 @@ export function useRealtime(tables: string[], onChange: () => void, opts?: { ena
       if (ocultaApi) document.removeEventListener('visibilitychange', alVolver);
       soltar.forEach((s) => s());
     };
-  }, [key, enabled]);
+  }, [key, enabled, background]);
 }

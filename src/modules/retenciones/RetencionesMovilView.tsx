@@ -153,10 +153,10 @@ export function RetencionesMovilView() {
     if (disponible) void cargarDatos(false);
   }, [disponible, cargarDatos]);
 
-  // Realtime para cambios en facturas externas (solo si las tablas existen): avisa de las entrantes.
+  // Realtime para cambios en facturas externas (solo si las tablas existen): avisa de las entrantes incluso en segundo plano.
   useRealtime(['retencion_facturas_externas', 'retencion_empresas_receptoras'], () => {
     void cargarDatos(true);
-  }, { enabled: disponible === true });
+  }, { enabled: disponible === true, background: true });
 
   const toggleSonido = async () => {
     const nuevo = toggleSonidoRetenciones();

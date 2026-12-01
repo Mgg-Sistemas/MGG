@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   soportaPush,
   isPushHabilitado,
+  isPushPreferenciaActiva,
   togglePushHabilitado,
   probarNotificacionPush,
   MODULOS_NOTIFICACION,
@@ -10,6 +11,9 @@ import {
   setModuloNotifActivo,
   setTodosModulosNotif,
   emitirWebPush,
+  normalizarUrlNotificacion,
+  marcarNotifLocalReciente,
+  fueNotifLocalReciente,
 } from './webpush';
 
 describe('webpush · Notificaciones Push y del Dispositivo (MGG)', () => {
@@ -86,5 +90,26 @@ describe('webpush · Notificaciones Push y del Dispositivo (MGG)', () => {
       cuerpo: 'Probando bloqueo de módulo silenciado',
     });
     expect(emitido).toBe(false);
+  });
+
+  it('respeta la preferencia global apagada al alternar togglePushHabilitado(false)', async () => {
+    await togglePushHabilitado(false);
+    expect(isPushPreferenciaActiva()).toBe(false);
+    await togglePushHabilitado(true);
+    expect(isPushPreferenciaActiva()).toBe(true);
+  });
+
+  it('normaliza rutas de notificación al HashRouter (#/app/...)', () => {
+    expect(normalizarUrlNotificacion('/')).toBe('#/');
+    expect(normalizarUrlNotificacion('/administracion')).toBe('#/app/administracion');
+    expect(normalizarUrlNotificacion('/retenciones')).toBe('#/app/retenciones');
+    expect(normalizarUrlNotificacion('/app/ajustes')).toBe('#/app/ajustes');
+    expect(normalizarUrlNotificacion('#/app/retenciones')).toBe('#/app/retenciones');
+  });
+
+  it('evita duplicar notificaciones locales recientes dentro de la ventana de gracia', () => {
+    marcarNotifLocalReciente('🔔 Prueba local', 1_000);
+    expect(fueNotifLocalReciente('🔔 Prueba local', 5_000)).toBe(true);
+    expect(fueNotifLocalReciente('🔔 Prueba local', 20_000)).toBe(false);
   });
 });

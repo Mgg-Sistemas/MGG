@@ -285,13 +285,18 @@ export function dispararSonidoAlertaAdmin(): void {
  * Envía una notificación Web Push / Notification nativa en el dispositivo
  * para el módulo de Administración (respetando si el módulo está activo en Ajustes)
  */
-export async function emitirNotificacionPushNativa(titulo: string, cuerpo: string, url = '/administracion'): Promise<boolean> {
+export async function emitirNotificacionPushNativa(
+  titulo: string,
+  cuerpo: string,
+  url = '#/app/administracion',
+  tag?: string,
+): Promise<boolean> {
   return await emitirWebPush({
     titulo,
     cuerpo,
     url,
     modulo: 'administracion',
-    tag: 'mgg-admin-alerta',
+    tag: tag || `mgg-admin-alerta-${Date.now()}`,
     vibrar: true,
   });
 }

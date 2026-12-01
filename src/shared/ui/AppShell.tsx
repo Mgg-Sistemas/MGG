@@ -5,7 +5,7 @@ import { signOut, useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import type { ModuleKey } from '@/modules/usuarios/permisos.repository';
 import { NotificacionesPanel } from '@/modules/notificaciones/NotificacionesPanel';
-import { puedeVerNotificacion } from '@/modules/notificaciones/notifPermisos';
+import { moduloDeNotificacion, puedeVerNotificacion } from '@/modules/notificaciones/notifPermisos';
 import type { Notificacion } from '@/shared/lib/types';
 import { GlobalSearch } from '@/shared/ui/GlobalSearch';
 import { TasaChip } from '@/modules/tesoreria/TasaChip';
@@ -14,10 +14,11 @@ import type { CapturasManual } from '@/shared/lib/manualUsuarioPdf';
 import { descargarRespaldoSql, enviarRespaldoPorCorreo, chequearRespaldoAutomatico, textoPaso, BACKUP_EMAIL, BACKUP_EMAILS, correosValidos, type AvanceRespaldo } from '@/shared/lib/backup';
 import { Modal } from '@/shared/ui/Modal';
 import { AvisoActualizacion } from '@/shared/ui/AvisoActualizacion';
-import { scanStockAndNotify, unreadCount } from '@/modules/notificaciones/notif.repository';
+import { listLatest, scanStockAndNotify, unreadCount } from '@/modules/notificaciones/notif.repository';
 import { leerUltimoEscaneo, marcarEscaneo, tocaEscanear } from '@/modules/notificaciones/escaneoStock';
-import { initSound } from '@/shared/lib/sound';
+import { initSound, playNotificationSound } from '@/shared/lib/sound';
 import { onNotifRefresh } from '@/shared/lib/notify';
+import { emitirWebPush, fueNotifLocalReciente, isModuloNotifActivo, isPushPreferenciaActiva, type ModuloNotifKey } from '@/shared/lib/webpush';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { prefetchRoute } from '@/shared/lib/routePrefetch';
 import { ensureSession, heartbeat, endSession } from '@/modules/usuarios/userSessions.repository';
@@ -38,6 +39,34 @@ const SIDEBAR_KEY = 'mgg.sidebar.collapsed';
    solos. Enter abre el primero. */
 const BusquedaMenu = createContext('');
 
+
+function aModuloNotifKey(mod: ModuleKey | null): ModuloNotifKey | undefined {
+  if (!mod) return undefined;
+  if (
+    mod === 'administracion' || mod === 'contabilidad' || mod === 'maquinaria'
+    || mod === 'combustible' || mod === 'tesoreria' || mod === 'cocina' || mod === 'retenciones'
+  ) {
+    return mod;
+  }
+  if (mod === 'delivery' || mod === 'carga_pesada') return 'delivery';
+  if (mod === 'inventario' || mod === 'deposito' || mod === 'salidas' || mod === 'recepciones') return 'inventario';
+  if (mod === 'pedidos' || mod === 'solicitud_pedido' || mod === 'proveedores') return 'compras';
+  if (mod === 'acopio' || mod.startsWith('acopio_')) return 'acopio';
+  return undefined;
+}
+
+function esNotifParaPush(
+  n: Notificacion,
+  userId?: string | null,
+  email?: string | null,
+  role?: string | null,
+): boolean {
+  if (userId && n.destino === userId) return true;
+  if (role && n.destino === role) return true;
+  if (email && n.destino && n.destino.toLowerCase().trim() === email.toLowerCase().trim()) return true;
+  if (n.kind === 'warning' || n.kind === 'error') return true;
+  return /^(?:💬\s*mensaje en|🔔\s*te mencionaron en)\b/i.test((n.title ?? '').trim());
+}
 
 /** Vistas que se capturan en vivo para ilustrar el manual (key → ruta → permiso). */
 const CAPTURA_RUTAS: Array<{ key: string; ruta: string; permiso: ModuleKey }> = [
@@ -122,8 +151,8 @@ export function AppShell() {
   useEffect(() => { setDrawerOpen(false); }, [location.pathname]);
 
   const filtroNotif = useCallback(
-    (n: Notificacion) => puedeVerNotificacion(n, can, isAdmin, role, user?.id),
-    [can, isAdmin, role, user?.id]
+    (n: Notificacion) => puedeVerNotificacion(n, can, isAdmin, role, user?.id, user?.email),
+    [can, isAdmin, role, user?.id, user?.email]
   );
 
   async function refreshUnread() {
@@ -133,6 +162,35 @@ export function AppShell() {
       setUnread(0);
     }
   }
+
+  const notifInicioIsoRef = useRef<string>(new Date().toISOString());
+  const notifPushEmitidasRef = useRef<Set<string>>(new Set());
+
+  const procesarNotifRealtime = useCallback(async () => {
+    void refreshUnread();
+    if (!user || !isPushPreferenciaActiva()) return;
+    try {
+      const recientes = await listLatest(8, filtroNotif);
+      for (const n of recientes) {
+        if (n.read || n.at < notifInicioIsoRef.current) continue;
+        if (notifPushEmitidasRef.current.has(n.id)) continue;
+        if (!esNotifParaPush(n, user.id, user.email, role)) continue;
+        notifPushEmitidasRef.current.add(n.id);
+        if (fueNotifLocalReciente(n.title)) continue;
+        const modKey = aModuloNotifKey(moduloDeNotificacion(n));
+        if (modKey && !isModuloNotifActivo(modKey)) continue;
+        playNotificationSound();
+        void emitirWebPush({
+          titulo: n.title,
+          cuerpo: n.message || n.title,
+          url: n.link || '#/app/dashboard',
+          modulo: modKey,
+          tag: n.dedup_key || `mgg-notif-${n.id}`,
+          vibrar: true,
+        });
+      }
+    } catch { /* best-effort */ }
+  }, [user, role, filtroNotif]);
 
   /* Al montar (con sesión activa): pintamos el contador, que es una consulta
      chica, y dejamos el escaneo de stock para cuando el navegador esté ocioso.
@@ -202,8 +260,8 @@ export function AppShell() {
 
   // Cuando cualquier `notify()` persista en BD, refresca el contador de la campana.
   useEffect(() => onNotifRefresh(() => { void refreshUnread(); }), []);
-  // Realtime: el contador se actualiza en vivo si OTRO usuario me genera una notificación.
-  useRealtime(['notificaciones'], () => { void refreshUnread(); });
+  // Realtime (incluso en segundo plano): actualiza el contador y emite Push nativo si entra un aviso dirigido o crítico.
+  useRealtime(['notificaciones'], () => { void procesarNotifRealtime(); }, { background: true });
 
   async function handleLogout() {
     const id = sessionIdRef.current;

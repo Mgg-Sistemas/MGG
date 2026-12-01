@@ -13,6 +13,16 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+function normalizarRutaNotif(raw) {
+  var u = String(raw || '/').trim();
+  if (!u || u === '/') return '#/';
+  if (/^https?:\/\//i.test(u) || u.startsWith('#/')) return u;
+  if (u.startsWith('/#/')) return u.slice(1);
+  if (u.startsWith('/app/') || u === '/app') return '#' + u;
+  if (u.startsWith('app/')) return '#/' + u;
+  return '#/app' + (u.startsWith('/') ? u : '/' + u);
+}
+
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -27,25 +37,27 @@ self.addEventListener('push', (event) => {
     badge: '/favicon-32x32.png',
     tag: data.tag || undefined,
     renotify: Boolean(data.tag),
-    data: { url: data.url || data.link || '/' },
+    vibrate: data.vibrate || [200, 100, 200],
+    data: { url: normalizarRutaNotif(data.url || data.link || '/') },
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || '/';
+  const ruta = normalizarRutaNotif(event.notification.data && event.notification.data.url);
+  const destino = /^https?:\/\//i.test(ruta) ? ruta : new URL(ruta, self.registration.scope).href;
   event.waitUntil((async () => {
     const clientes = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const cliente of clientes) {
       if ('focus' in cliente) {
         try {
           await cliente.focus();
-          if (url && 'navigate' in cliente) await cliente.navigate(url);
+          if (destino && 'navigate' in cliente) await cliente.navigate(destino);
           return;
         } catch (_e) { /* Si no permite navegar, al menos la ventana queda enfocada */ }
       }
     }
-    if (self.clients.openWindow) await self.clients.openWindow(url);
+    if (self.clients.openWindow) await self.clients.openWindow(destino);
   })());
 });
