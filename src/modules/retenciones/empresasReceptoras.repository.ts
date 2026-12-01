@@ -223,12 +223,13 @@ export async function obtenerFichaElementosDigitales(empresaIdOClave: string): P
   }
   const idNorm = empresaIdOClave.trim().toLowerCase();
 
+  let match: FichaElementosDigitalesEmpresa | undefined;
   try {
     const { data } = await supabase.from('config').select('value').eq('key', CLAVE_CONFIG_RETENCIONES).maybeSingle();
     const val = (data?.value as Record<string, unknown>) || {};
     const elementosMap = (val.elementos_empresas as Record<string, FichaElementosDigitalesEmpresa>) || {};
 
-    let match = elementosMap[empresaIdOClave] || elementosMap[idNorm];
+    match = elementosMap[empresaIdOClave] || elementosMap[idNorm];
 
     if (!match) {
       const { data: emps } = await supabase
@@ -247,28 +248,28 @@ export async function obtenerFichaElementosDigitales(empresaIdOClave: string): P
         }
       }
     }
-
-    const res: FichaElementosDigitalesEmpresa = {
-      logo: match?.logo ?? null,
-      firma: match?.firma ?? null,
-      sello: match?.sello ?? null,
-    };
-
-    if (!res.logo) {
-      const logoUrl = await obtenerLogoEmpresaReceptora(empresaIdOClave).catch(() => null);
-      if (logoUrl) {
-        res.logo = {
-          ruta: logoUrl,
-          desde: '2026-01-01',
-          nombreArchivo: 'logo.png',
-        };
-      }
-    }
-
-    return res;
   } catch {
-    return vacio;
+    /* fallback seguro offline / sin .env en CI */
   }
+
+  const res: FichaElementosDigitalesEmpresa = {
+    logo: match?.logo ?? null,
+    firma: match?.firma ?? null,
+    sello: match?.sello ?? null,
+  };
+
+  if (!res.logo) {
+    const logoUrl = await obtenerLogoEmpresaReceptora(empresaIdOClave).catch(() => null);
+    if (logoUrl) {
+      res.logo = {
+        ruta: logoUrl,
+        desde: '2026-01-01',
+        nombreArchivo: 'logo.png',
+      };
+    }
+  }
+
+  return res;
 }
 
 /**
