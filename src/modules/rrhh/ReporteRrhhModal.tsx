@@ -121,6 +121,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Filtro de Hijos / Carga Familiar
   const [filtroHijos, setFiltroHijos] = useState<'todos' | 'con_hijos' | 'sin_hijos'>('todos');
+  const [soloConBinance, setSoloConBinance] = useState<boolean>(ambitoInicial === 'datos_binance');
 
   // Filtros generales
   const [textoBusqueda, setTextoBusqueda] = useState('');
@@ -207,11 +208,12 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   // Al cambiar de ámbito o modo, actualizar las columnas por defecto si el usuario no tiene guardadas
   const cambiarAmbito = (nuevo: AmbitoRrhh) => {
     setAmbito(nuevo);
-    if (nuevo === 'carga_masiva_nomina') {
+    if (nuevo === 'carga_masiva_nomina' || nuevo === 'datos_binance') {
       setAgrupacion('detallado');
       setEstadoSel('activo');
     }
-    const modoEf = nuevo === 'carga_masiva_nomina' ? 'detallado' : agrupacion;
+    if (nuevo === 'datos_binance') setSoloConBinance(true);
+    const modoEf = nuevo === 'carga_masiva_nomina' || nuevo === 'datos_binance' ? 'detallado' : agrupacion;
     const cols = prefs.columnasPorAmbito?.[nuevo] || CAMPOS_DEFAULT_RRHH[nuevo][modoEf];
     setColumnasSel(cols);
   };
@@ -271,6 +273,12 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
     if (ambito === 'carga_masiva_nomina') {
       return normalizarCargaMasivaNominaRrhh(personal, mapaEmpresas, tasaBcv, mapaFamilia, paramsCargaMasiva);
     }
+    if (ambito === 'datos_binance') {
+      return normalizarPersonalRrhh(personal, mapaEmpresas, tasaBcv, mapaFamilia).map((f) => ({
+        ...f,
+        ambito: 'datos_binance',
+      }));
+    }
     if (ambito === 'historico_salarial') {
       return normalizarHistoricoSalarialRrhh(cambiosSueldo, personal, mapaEmpresas, tasaBcv, mapaFamilia);
     }
@@ -289,8 +297,9 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       texto: textoBusqueda,
       desde: desde || undefined,
       hasta: hasta || undefined,
+      soloConBinance: ambito === 'datos_binance' ? soloConBinance : undefined,
     }),
-    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta],
+    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta, ambito, soloConBinance],
   );
 
   const filasFiltradas = useMemo(() => filtrarFilasRrhh(filasDetalle, filtros), [filasDetalle, filtros]);
@@ -334,7 +343,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   const paramsExport: OpcionesExportacionRrhh = useMemo(
     () => ({
       ambito,
-      agrupacion: ambito === 'carga_masiva_nomina' ? 'detallado' : agrupacion,
+      agrupacion: ambito === 'carga_masiva_nomina' || ambito === 'datos_binance' ? 'detallado' : agrupacion,
       columnasClaves: columnasSel,
       empresasTexto,
       resumen,
@@ -342,7 +351,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       orientacion,
       desde: desde || undefined,
       hasta: hasta || undefined,
-      tasaBcvTexto: tasaTexto,
+      tasaBcvTexto: ambito === 'datos_binance' ? undefined : tasaTexto,
       paramsCargaMasiva,
     }),
     [ambito, agrupacion, columnasSel, empresasTexto, resumen, filasProcesadas, orientacion, desde, hasta, tasaTexto, paramsCargaMasiva],
@@ -542,7 +551,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       {/* 3. Filtros y Dimensiones */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '.75rem', marginBottom: '1rem' }}>
         {/* Agrupación */}
-        {ambito !== 'carga_masiva_nomina' && (
+        {ambito !== 'carga_masiva_nomina' && ambito !== 'datos_binance' && (
           <div>
             <label style={{ display: 'block', fontSize: '.78rem', fontWeight: 600, color: 'var(--muted)', marginBottom: '.3rem' }}>
               AGRUPAR POR
@@ -628,6 +637,32 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
           />
         </div>
       </div>
+
+      {/* Filtro exclusivo de Datos Binance */}
+      {ambito === 'datos_binance' && (
+        <div
+          style={{
+            background: 'var(--card-bg, #1a1e24)',
+            padding: '.65rem .9rem',
+            borderRadius: 'var(--radius, 8px)',
+            marginBottom: '1rem',
+            border: '1px solid var(--border)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '.6rem',
+          }}
+        >
+          <span style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--primary)' }}>
+            🟡 Impresión exclusiva de Datos Binance · marca abajo las casillas que deseas imprimir (Nombre, Correo, Alias, ID, TRC20)
+          </span>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.8rem', cursor: 'pointer' }}>
+            <input type="checkbox" checked={soloConBinance} onChange={(e) => setSoloConBinance(e.target.checked)} />
+            <span>Solo personal con datos Binance</span>
+          </label>
+        </div>
+      )}
 
       {/* Parámetros Bancarios de Carga Masiva - Nómina (Moneda Nacional) */}
       {ambito === 'carga_masiva_nomina' && (
@@ -887,7 +922,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
         ))}
       </div>
 
-      {!cargando && (
+      {!cargando && ambito !== 'datos_binance' && (
         <div
           style={{
             marginTop: '-.5rem',

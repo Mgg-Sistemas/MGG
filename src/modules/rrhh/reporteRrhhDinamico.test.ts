@@ -481,3 +481,68 @@ describe('reporteRrhhDinamico - Sueldo en Bs, porcentajes y tasa del día', () =
   });
 });
 
+describe('reporteRrhhDinamico - Datos Binance', () => {
+  const mapaEmpresas = new Map<string, DefinicionEmpresa>();
+  const personal: Personal[] = [
+    {
+      id: 'p-b1',
+      nombre: 'Leniska',
+      apellido: 'Lezama',
+      cedula: 'V-30851730',
+      sueldo_base: 500,
+      activo: true,
+      datos_pago: {
+        cuentas: [
+          {
+            id: 'c1',
+            tipo: 'binance',
+            binance_nombre: 'Leniska Lezama',
+            binance_correo: 'leniska@gmail.com',
+            binance_alias: 'leniskal',
+            binance_id: '1246752119',
+            trc20: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+            principal: true,
+          },
+        ],
+      },
+      created_at: '',
+    },
+    {
+      id: 'p-b2',
+      nombre: 'Pedro',
+      apellido: 'Perez',
+      cedula: 'V-11223344',
+      sueldo_base: 400,
+      activo: true,
+      datos_pago: {
+        cuentas: [{ id: 'c2', tipo: 'pago_movil', banco: '0102', telefono: '04141234567', cedula: 'V-11223344', principal: true }],
+      },
+      created_at: '',
+    },
+  ];
+
+  it('configura solo los 5 campos Binance por defecto en datos_binance y filtra soloConBinance', () => {
+    expect(CAMPOS_DEFAULT_RRHH.datos_binance.detallado).toEqual([
+      'binance_nombre',
+      'binance_correo',
+      'binance_alias',
+      'binance_id',
+      'binance_trc20',
+    ]);
+
+    const filas = normalizarPersonalRrhh(personal, mapaEmpresas, 50);
+    expect(filas).toHaveLength(2);
+    expect(filas[0].tieneBinance).toBe(true);
+    expect(filas[1].tieneBinance).toBe(false);
+
+    const soloBinance = filtrarFilasRrhh(filas, { soloConBinance: true });
+    expect(soloBinance).toHaveLength(1);
+    expect(textoCeldaRrhh(soloBinance[0], 'binance_nombre')).toBe('Leniska Lezama');
+    expect(textoCeldaRrhh(soloBinance[0], 'binance_correo')).toBe('leniska@gmail.com');
+    expect(textoCeldaRrhh(soloBinance[0], 'binance_alias')).toBe('leniskal');
+    expect(textoCeldaRrhh(soloBinance[0], 'binance_id')).toBe('1246752119');
+    expect(textoCeldaRrhh(soloBinance[0], 'binance_trc20')).toBe('TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t');
+  });
+});
+
+

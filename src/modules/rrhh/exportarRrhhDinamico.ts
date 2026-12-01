@@ -135,6 +135,16 @@ export function textoCeldaRrhh(f: FilaReporteRrhh, clave: string): string {
       return f.detalleFamiliares || '—';
     case 'datos_pago':
       return f.datosPago || '—';
+    case 'binance_nombre':
+      return f.binanceNombre || '—';
+    case 'binance_correo':
+      return f.binanceCorreo || '—';
+    case 'binance_alias':
+      return f.binanceAlias || '—';
+    case 'binance_id':
+      return f.binanceId || '—';
+    case 'binance_trc20':
+      return f.binanceTrc20 || '—';
     case 'sueldo_base':
       return fmtMonedaUsd(f.sueldoBase);
     case 'sueldo_bs':
@@ -411,10 +421,18 @@ export async function descargarRrhhExcel(op: OpcionesExportacionRrhh): Promise<v
     }),
   ]);
 
+  const esBinance = op.ambito === 'datos_binance';
+  const tituloHoja = esBinance
+    ? 'DATOS BINANCE · RRHH · MGG'
+    : `REPORTE DE RRHH · ${ambitoLabel.toUpperCase()} · MGG`;
+  const subtituloHoja = esBinance
+    ? `Empresas: ${op.empresasTexto} | Registros: ${op.filas.length} | ${new Date().toLocaleDateString('es-VE')}`
+    : `Empresas: ${op.empresasTexto} | Agrupación: ${agrupacionLabel} | ${new Date().toLocaleDateString('es-VE')}`;
+
   const aoa: unknown[][] = [
-    [`REPORTE DE RRHH · ${ambitoLabel.toUpperCase()} · MGG`],
-    [`Empresas: ${op.empresasTexto} | Agrupación: ${agrupacionLabel} | ${new Date().toLocaleDateString('es-VE')}`],
-    ...(op.tasaBcvTexto ? [[op.tasaBcvTexto]] : []),
+    [tituloHoja],
+    [subtituloHoja],
+    ...(!esBinance && op.tasaBcvTexto ? [[op.tasaBcvTexto]] : []),
     [],
     cabeceras,
     ...filasDatos,
@@ -468,18 +486,21 @@ export async function descargarRrhhPdf(op: OpcionesExportacionRrhh): Promise<voi
   doc.setTextColor(COLOR_NARANJA_RGB[0], COLOR_NARANJA_RGB[1], COLOR_NARANJA_RGB[2]);
   doc.text('MINERAL GROUP GUAYANA C.A. · RECURSOS HUMANOS', tx, y + 12);
 
+  const esBinance = op.ambito === 'datos_binance';
   const ambitoLabel = AMBITOS_RRHH.find((a) => a.id === op.ambito)?.label ?? 'Reporte';
   doc.setTextColor(COLOR_TINTA_RGB[0], COLOR_TINTA_RGB[1], COLOR_TINTA_RGB[2]);
   doc.setFontSize(14);
-  doc.text(`Reporte: ${ambitoLabel}`, tx, y + 28);
+  doc.text(esBinance ? 'Datos Binance' : `Reporte: ${ambitoLabel}`, tx, y + 28);
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(100);
-  const infoSub = `Empresas: ${op.empresasTexto} · Agrupación: ${op.agrupacion.toUpperCase()} · ${new Date().toLocaleDateString('es-VE')}`;
+  const infoSub = esBinance
+    ? `Empresas: ${op.empresasTexto} · Registros: ${op.filas.length} · ${new Date().toLocaleDateString('es-VE')}`
+    : `Empresas: ${op.empresasTexto} · Agrupación: ${op.agrupacion.toUpperCase()} · ${new Date().toLocaleDateString('es-VE')}`;
   doc.text(infoSub, tx, y + 42);
 
-  if (op.tasaBcvTexto) {
+  if (!esBinance && op.tasaBcvTexto) {
     if (op.tasaBcvTexto.startsWith('AVISO')) {
       doc.setTextColor(COLOR_NARANJA_RGB[0], COLOR_NARANJA_RGB[1], COLOR_NARANJA_RGB[2]);
     }
@@ -487,43 +508,45 @@ export async function descargarRrhhPdf(op: OpcionesExportacionRrhh): Promise<voi
     doc.setTextColor(100);
   }
 
-  y += LOGO_SZ + (op.tasaBcvTexto ? 22 : 8);
+  y += LOGO_SZ + (!esBinance && op.tasaBcvTexto ? 22 : 8);
   doc.setDrawColor(COLOR_NARANJA_RGB[0], COLOR_NARANJA_RGB[1], COLOR_NARANJA_RGB[2]);
   doc.setLineWidth(1.5);
   doc.line(MARGEN_PDF, y, W - MARGEN_PDF, y);
   y += 12;
 
-  // Tarjetas KPI ejecutivas en cabecera
-  const kpis = obtenerMetricasFichaRrhh(op.resumen, op.ambito, op.columnasClaves, op.paramsCargaMasiva);
-  const cardW = (anchoUtilPdf(W) - (kpis.length - 1) * 8) / kpis.length;
-  const cardH = 38;
+  if (!esBinance) {
+    // Tarjetas KPI ejecutivas en cabecera
+    const kpis = obtenerMetricasFichaRrhh(op.resumen, op.ambito, op.columnasClaves, op.paramsCargaMasiva);
+    const cardW = (anchoUtilPdf(W) - (kpis.length - 1) * 8) / kpis.length;
+    const cardH = 38;
 
-  kpis.forEach((k, idx) => {
-    const cx = MARGEN_PDF + idx * (cardW + 8);
-    doc.setFillColor(250, 246, 240);
-    doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'F');
-    doc.setDrawColor(k.colorRgb[0], k.colorRgb[1], k.colorRgb[2]);
-    doc.setLineWidth(1);
-    doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'S');
+    kpis.forEach((k, idx) => {
+      const cx = MARGEN_PDF + idx * (cardW + 8);
+      doc.setFillColor(250, 246, 240);
+      doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'F');
+      doc.setDrawColor(k.colorRgb[0], k.colorRgb[1], k.colorRgb[2]);
+      doc.setLineWidth(1);
+      doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'S');
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.setTextColor(k.colorRgb[0], k.colorRgb[1], k.colorRgb[2]);
-    doc.text(k.etiqueta.slice(0, 22), cx + 6, y + 11);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
+      doc.setTextColor(k.colorRgb[0], k.colorRgb[1], k.colorRgb[2]);
+      doc.text(k.etiqueta.slice(0, 22), cx + 6, y + 11);
 
-    doc.setFontSize(10);
-    doc.setTextColor(COLOR_TINTA_RGB[0], COLOR_TINTA_RGB[1], COLOR_TINTA_RGB[2]);
-    doc.text(k.valor, cx + 6, y + 24);
+      doc.setFontSize(10);
+      doc.setTextColor(COLOR_TINTA_RGB[0], COLOR_TINTA_RGB[1], COLOR_TINTA_RGB[2]);
+      doc.text(k.valor, cx + 6, y + 24);
 
-    if (k.sub) {
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
-      doc.setTextColor(110);
-      doc.text(k.sub.slice(0, 28), cx + 6, y + 33);
-    }
-  });
+      if (k.sub) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(110);
+        doc.text(k.sub.slice(0, 28), cx + 6, y + 33);
+      }
+    });
 
-  y += cardH + 14;
+    y += cardH + 14;
+  }
 
   // Configuración de tabla
   const head = ['#', ...columnas.map((c) => c.etiqueta)];

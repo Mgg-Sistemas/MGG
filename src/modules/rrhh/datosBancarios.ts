@@ -22,11 +22,75 @@ export interface CuentaPago {
   cuenta?: string | null;
   tipo_cuenta?: 'corriente' | 'ahorro' | null;
   titular?: string | null;
-  /** Binance: usuario, correo o Binance ID. */
+  /** Binance: campo heredado (usuario, correo o Binance ID). */
   usuario?: string | null;
+  /** Binance: campos estructurados (Nombre, Correo, Alias, ID, TRC20). */
+  binance_nombre?: string | null;
+  binance_correo?: string | null;
+  binance_alias?: string | null;
+  binance_id?: string | null;
+  trc20?: string | null;
   /** TRC20: dirección de billetera en la red TRON. */
   direccion?: string | null;
   principal?: boolean;
+}
+
+export interface DatosBinance {
+  nombre: string;
+  correo: string;
+  alias: string;
+  id: string;
+  trc20: string;
+}
+
+/**
+ * Extrae los 5 campos estructurados de una cuenta Binance, manteniendo compatibilidad
+ * con registros anteriores que guardaban correo, Binance ID o alias en `usuario`.
+ */
+export function leerDatosBinanceCuenta(c: CuentaPago): DatosBinance {
+  const legado = (c.usuario ?? '').trim();
+  const legadoEsCorreo = legado.includes('@');
+  const legadoEsId = !legadoEsCorreo && /^\d{4,}$/.test(legado);
+  const legadoEsAlias = !!legado && !legadoEsCorreo && !legadoEsId;
+
+  const nombre = (c.binance_nombre ?? '').trim();
+  const correo = (c.binance_correo ?? '').trim() || (legadoEsCorreo ? legado : '');
+  const alias = (c.binance_alias ?? '').trim() || (legadoEsAlias ? legado : '');
+  const id = (c.binance_id ?? '').trim() || (legadoEsId ? legado : '');
+  const trc20 = (c.trc20 ?? '').trim() || (c.tipo === 'binance' ? (c.direccion ?? '').trim() : '');
+  return { nombre, correo, alias, id, trc20 };
+}
+
+/** Extrae los datos de Binance consolidados desde `personal.datos_pago` (incluyendo TRC20 si está en cuenta aparte). */
+export function extraerDatosBinance(datosPago: unknown): DatosBinance {
+  const cuentas = leerCuentas(datosPago);
+  const binances = cuentas.filter((c) => c.tipo === 'binance');
+  const principal = binances.find((c) => c.principal) ?? binances[0];
+  const base: DatosBinance = principal
+    ? leerDatosBinanceCuenta(principal)
+    : { nombre: '', correo: '', alias: '', id: '', trc20: '' };
+
+  for (const b of binances) {
+    if (b === principal) continue;
+    const d = leerDatosBinanceCuenta(b);
+    if (!base.nombre && d.nombre) base.nombre = d.nombre;
+    if (!base.correo && d.correo) base.correo = d.correo;
+    if (!base.alias && d.alias) base.alias = d.alias;
+    if (!base.id && d.id) base.id = d.id;
+    if (!base.trc20 && d.trc20) base.trc20 = d.trc20;
+  }
+
+  if (!base.trc20) {
+    const trc = cuentas.find((c) => c.tipo === 'trc20' && c.direccion?.trim());
+    if (trc?.direccion) base.trc20 = trc.direccion.trim();
+  }
+  return base;
+}
+
+/** ¿La persona tiene al menos un dato de Binance o TRC20 registrado? */
+export function tieneDatosBinance(datosPago: unknown): boolean {
+  const d = extraerDatosBinance(datosPago);
+  return !!(d.nombre || d.correo || d.alias || d.id || d.trc20);
 }
 
 export const TIPOS_CUENTA: { tipo: TipoCuentaPago; label: string; moneda: 'Bs' | 'USDT'; icono: string }[] = [
@@ -78,8 +142,16 @@ export function errorCuenta(c: CuentaPago): string | null {
       if (!c.titular?.trim()) return 'Indica el titular de la cuenta.';
       if (!cedulaValida(c.cedula)) return 'Indica la cédula o RIF del titular.';
       return null;
-    case 'binance':
-      return c.usuario?.trim() ? null : 'Indica el usuario, correo o Binance ID.';
+    case 'binance': {
+      const b = leerDatosBinanceCuenta(c);
+      if (b.trc20 && !direccionTronValida(b.trc20)) {
+        return 'La dirección TRC20 empieza por T y tiene 34 caracteres.';
+      }
+      if (!b.nombre && !b.correo && !b.alias && !b.id && !b.trc20) {
+        return 'Indica al menos un dato de Binance (Nombre, Correo, Alias, ID o TRC20).';
+      }
+      return null;
+    }
     case 'trc20':
       return direccionTronValida(c.direccion) ? null : 'La dirección TRC20 empieza por T y tiene 34 caracteres.';
     default:
@@ -98,6 +170,15 @@ export function leerCuentas(datosPago: unknown): CuentaPago[] {
 export function datosDeCuenta(c: CuentaPago): { etiqueta: string; valor: string }[] {
   const out: { etiqueta: string; valor: string }[] = [];
   const add = (etiqueta: string, valor?: string | null) => { if (valor?.trim()) out.push({ etiqueta, valor: valor.trim() }); };
+  if (c.tipo === 'binance') {
+    const b = leerDatosBinanceCuenta(c);
+    add('Nombre', b.nombre);
+    add('Correo', b.correo);
+    add('Alias', b.alias);
+    add('ID', b.id);
+    add('TRC20', b.trc20);
+    return out;
+  }
   if (c.banco) add('Banco', labelBanco(c.banco));
   add('Teléfono', c.telefono);
   add('Cuenta', c.cuenta ? soloDigitos(c.cuenta) : null);

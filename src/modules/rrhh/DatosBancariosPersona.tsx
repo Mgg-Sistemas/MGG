@@ -11,7 +11,7 @@ import { ConfirmDialog } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { BANCOS_VE } from '@/shared/lib/bancos';
-import { TIPOS_CUENTA, datosDeCuenta, errorCuenta, infoTipo, textoCuenta, type CuentaPago, type TipoCuentaPago } from './datosBancarios';
+import { TIPOS_CUENTA, datosDeCuenta, errorCuenta, infoTipo, leerDatosBinanceCuenta, textoCuenta, type CuentaPago, type TipoCuentaPago } from './datosBancarios';
 import { guardarCuentasPago, listCuentasPago } from './personal.repository';
 
 const nuevoId = () => Math.random().toString(36).slice(2, 10);
@@ -54,10 +54,24 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
     if (!form) return;
     const mal = errorCuenta(form);
     if (mal) { toast(mal, 'warning'); return; }
-    const existe = cuentas.some((c) => c.id === form.id);
-    let lista = existe ? cuentas.map((c) => (c.id === form.id ? form : c)) : [...cuentas, form];
+    let normalized: CuentaPago = form;
+    if (form.tipo === 'binance') {
+      const b = leerDatosBinanceCuenta(form);
+      normalized = {
+        ...form,
+        binance_nombre: b.nombre || null,
+        binance_correo: b.correo || null,
+        binance_alias: b.alias || null,
+        binance_id: b.id || null,
+        trc20: b.trc20 || null,
+        // Mantiene `usuario` sincronizado como respaldo para consumidores heredados.
+        usuario: b.correo || b.id || b.alias || b.nombre || null,
+      };
+    }
+    const existe = cuentas.some((c) => c.id === normalized.id);
+    let lista = existe ? cuentas.map((c) => (c.id === normalized.id ? normalized : c)) : [...cuentas, normalized];
     // Una sola principal: la primera que se carga lo es; marcar otra le quita la marca a las demás.
-    if (form.principal) lista = lista.map((c) => ({ ...c, principal: c.id === form.id }));
+    if (normalized.principal) lista = lista.map((c) => ({ ...c, principal: c.id === normalized.id }));
     else if (!lista.some((c) => c.principal)) lista = lista.map((c, i) => ({ ...c, principal: i === 0 }));
     if (await guardarLista(lista, existe ? 'Datos bancarios actualizados' : 'Forma de pago agregada')) setForm(null);
   }
@@ -99,7 +113,22 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
               <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', marginTop: '.45rem' }}>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => void copiar(textoCuenta(c))}>📋 Copiar todo</button>
                 {canWrite && <>
-                  <button type="button" className="btn btn-ghost btn-xs" disabled={ocupado} onClick={() => setForm({ ...c })}>✎ Editar</button>
+                  <button type="button" className="btn btn-ghost btn-xs" disabled={ocupado} onClick={() => {
+                    if (c.tipo === 'binance') {
+                      const b = leerDatosBinanceCuenta(c);
+                      setForm({
+                        ...c,
+                        binance_nombre: b.nombre || null,
+                        binance_correo: b.correo || null,
+                        binance_alias: b.alias || null,
+                        binance_id: b.id || null,
+                        trc20: b.trc20 || null,
+                        usuario: null,
+                      });
+                    } else {
+                      setForm({ ...c });
+                    }
+                  }}>✎ Editar</button>
                   <button type="button" className="btn btn-ghost btn-xs" disabled={ocupado} onClick={() => setBorrar(c)}>🗑 Quitar</button>
                 </>}
               </div>
@@ -146,7 +175,13 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
               {campo('Titular', form.titular, (v) => set({ titular: v }))}
               {campo('Cédula / RIF del titular', form.cedula, (v) => set({ cedula: v }), { placeholder: 'V-12345678' })}
             </>}
-            {form.tipo === 'binance' && campo('Usuario, correo o Binance ID', form.usuario, (v) => set({ usuario: v }))}
+            {form.tipo === 'binance' && <>
+              {campo('Nombre', form.binance_nombre, (v) => set({ binance_nombre: v }), { placeholder: 'Nombre del titular en Binance' })}
+              {campo('Correo', form.binance_correo, (v) => set({ binance_correo: v }), { placeholder: 'correo@ejemplo.com' })}
+              {campo('Alias', form.binance_alias, (v) => set({ binance_alias: v }), { placeholder: 'Alias / usuario' })}
+              {campo('ID', form.binance_id, (v) => set({ binance_id: v.trim() }), { placeholder: 'Binance ID (ej. 123456789)', mono: true })}
+              {campo('TRC20', form.trc20, (v) => set({ trc20: v.trim() }), { placeholder: 'T… (dirección red TRON, 34 caracteres)', mono: true })}
+            </>}
             {form.tipo === 'trc20' && campo('Dirección de billetera TRC20 (TRON)', form.direccion, (v) => set({ direccion: v.trim() }), { placeholder: 'T…', mono: true })}
           </div>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', marginTop: '.5rem', cursor: 'pointer' }}>

@@ -8,8 +8,9 @@
    ============================================================ */
 import type { Personal } from '@/shared/lib/types';
 import { antiguedad, labelEstadoCivil, labelGenero, labelGradoInstruccion, textoEdad } from './fichaPersonal';
+import { extraerDatosBinance } from './datosBancarios';
 
-export type GrupoCampo = 'identidad' | 'trabajo' | 'personales' | 'contacto' | 'salud';
+export type GrupoCampo = 'identidad' | 'trabajo' | 'personales' | 'contacto' | 'salud' | 'binance';
 
 export interface CampoExport {
   key: string;
@@ -26,6 +27,7 @@ export const GRUPOS_CAMPO: { key: GrupoCampo; label: string }[] = [
   { key: 'personales', label: 'Datos personales' },
   { key: 'contacto', label: 'Contacto' },
   { key: 'salud', label: 'Salud' },
+  { key: 'binance', label: 'Datos Binance' },
 ];
 
 const t = (v: unknown): string => (v == null ? '' : String(v).trim());
@@ -70,10 +72,19 @@ export const CAMPOS_EXPORT: CampoExport[] = [
   { key: 'grupo_sanguineo', label: 'Grupo sanguíneo', grupo: 'salud', ancho: 10, valor: (p) => t(p.grupo_sanguineo) },
   { key: 'alergias', label: 'Alergias', grupo: 'salud', ancho: 22, valor: (p) => siNo(p.tiene_alergias, p.alergias_detalle) },
   { key: 'enfermedad', label: 'Enfermedades', grupo: 'salud', ancho: 22, valor: (p) => siNo(p.tiene_enfermedad, p.enfermedad_detalle) },
+
+  { key: 'binance_nombre', label: 'Nombre (Binance)', grupo: 'binance', ancho: 24, valor: (p) => extraerDatosBinance(p.datos_pago).nombre },
+  { key: 'binance_correo', label: 'Correo (Binance)', grupo: 'binance', ancho: 26, valor: (p) => extraerDatosBinance(p.datos_pago).correo },
+  { key: 'binance_alias', label: 'Alias (Binance)', grupo: 'binance', ancho: 18, valor: (p) => extraerDatosBinance(p.datos_pago).alias },
+  { key: 'binance_id', label: 'ID (Binance)', grupo: 'binance', ancho: 16, valor: (p) => extraerDatosBinance(p.datos_pago).id },
+  { key: 'binance_trc20', label: 'TRC20', grupo: 'binance', ancho: 36, valor: (p) => extraerDatosBinance(p.datos_pago).trc20 },
 ];
 
 /** Lo que viene marcado la primera vez: nombre y cédula. */
 export const CAMPOS_POR_DEFECTO = ['nombre_completo', 'cedula'];
+
+/** Preset exclusivo de Datos Binance. */
+export const CAMPOS_BINANCE = ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'];
 
 /** Los campos elegidos, en el orden de la lista (no en el orden en que se marcaron). */
 export function camposElegidos(keys: readonly string[]): CampoExport[] {

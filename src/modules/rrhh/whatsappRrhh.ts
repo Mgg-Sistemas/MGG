@@ -81,6 +81,26 @@ export function textoWhatsappRrhh(p: ParametrosWhatsappRrhh): string {
     p.resumen.topCargos.forEach((c, idx) => {
       lineas.push(`${idx + 1}. *${c.nombre}*: ${fmtMonedaUsd(c.masaUsd)} (${c.personas} colaboradores)`);
     });
+  } else if (p.ambito === 'datos_binance') {
+    lineas.push('🟡 *DATOS BINANCE · MGG*');
+    lineas.push(`📅 Generado: ${ahora}`);
+    lineas.push(`🏢 Empresas: ${p.empresasTexto}`);
+    lineas.push(`• Registros: *${p.filas.length}*`);
+    if (p.filas.length > 0) {
+      lineas.push('');
+      p.filas.slice(0, 20).forEach((f, idx) => {
+        const partes = [
+          f.binanceNombre ? `Nombre: ${f.binanceNombre}` : null,
+          f.binanceCorreo ? `Correo: ${f.binanceCorreo}` : null,
+          f.binanceAlias ? `Alias: ${f.binanceAlias}` : null,
+          f.binanceId ? `ID: ${f.binanceId}` : null,
+          f.binanceTrc20 ? `TRC20: ${f.binanceTrc20}` : null,
+        ].filter(Boolean);
+        lineas.push(`${idx + 1}. *${f.binanceNombre || f.nombreCompleto}*`);
+        if (partes.length) lineas.push(`   ${partes.join(' · ')}`);
+      });
+      if (p.filas.length > 20) lineas.push(`_... y ${p.filas.length - 20} registros más en el archivo._`);
+    }
   } else if (p.ambito === 'carga_masiva_nomina') {
     const totalBsLote = p.filas.reduce((acc, f) => acc + (f.sueldoBsCargaMasiva ?? 0), 0);
     lineas.push('🏦 *CARGA MASIVA - NÓMINA (MONEDA NACIONAL) · MGG*');

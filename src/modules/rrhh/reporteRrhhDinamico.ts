@@ -17,7 +17,7 @@ import type { Personal } from '@/shared/lib/types';
 import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
 import type { HistorialTabulador } from './tabulador';
-import { datosDeCuenta, infoTipo, leerCuentas } from './datosBancarios';
+import { datosDeCuenta, extraerDatosBinance, infoTipo, leerCuentas, tieneDatosBinance } from './datosBancarios';
 import { edadEn, gradoMasAlto, labelParentesco, ordenarPorFicha } from './fichaPersonal';
 import {
   CLAVES_COLUMNAS_CARGA_MASIVA,
@@ -38,10 +38,11 @@ export function round2(n: number): number {
 /* ───────────── Tipos de configuración ───────────── */
 
 /** Vertiente operativa que se está reportando. */
-export type AmbitoRrhh = 'personal' | 'historico_salarial' | 'historico_cargos' | 'carga_masiva_nomina';
+export type AmbitoRrhh = 'personal' | 'datos_binance' | 'historico_salarial' | 'historico_cargos' | 'carga_masiva_nomina';
 
 export const AMBITOS_RRHH: { id: AmbitoRrhh; icon: string; label: string; descripcion: string }[] = [
   { id: 'personal', icon: '👥', label: 'Directorio y Personal', descripcion: 'Ficha del personal, datos laborales, estado, contacto, pagos y carga familiar.' },
+  { id: 'datos_binance', icon: '🟡', label: 'Datos Binance', descripcion: 'Impresión exclusiva de datos Binance (Nombre, Correo, Alias, ID y TRC20) con casillas por campo.' },
   { id: 'historico_salarial', icon: '📜', label: 'Histórico Salarial', descripcion: 'Auditoría de aumentos, ajustes de sueldo, motivos y aprobadores.' },
   { id: 'historico_cargos', icon: '💬', label: 'Histórico de Cargos', descripcion: 'Evolución del tabulador salarial por cargo y fechas de vigencia.' },
   { id: 'carga_masiva_nomina', icon: '🏦', label: 'CARGA MASIVA - NOMINA', descripcion: 'Formato bancario en moneda nacional con códigos, correlativos y rellenos oficiales.' },
@@ -101,8 +102,8 @@ export const CAMPOS_REPORTE_RRHH: CampoColumnaRrhh[] = [
   // Generales / Identificación
   { clave: 'empresa', etiqueta: 'Empresa / Nómina', anchoExcel: 18, alineacion: 'left', formato: 'texto', ambitos: ['personal', 'historico_salarial', 'historico_cargos'] },
   { clave: 'ficha', etiqueta: 'N° Ficha', anchoExcel: 10, alineacion: 'center', formato: 'texto', ambitos: ['personal', 'historico_salarial'] },
-  { clave: 'nombre_completo', etiqueta: 'Nombre y Apellido', anchoExcel: 26, alineacion: 'left', formato: 'texto', ambitos: ['personal', 'historico_salarial'] },
-  { clave: 'cedula', etiqueta: 'Cédula de Identidad', anchoExcel: 14, alineacion: 'center', formato: 'texto', ambitos: ['personal', 'historico_salarial'] },
+  { clave: 'nombre_completo', etiqueta: 'Nombre y Apellido', anchoExcel: 26, alineacion: 'left', formato: 'texto', ambitos: ['personal', 'historico_salarial', 'datos_binance'] },
+  { clave: 'cedula', etiqueta: 'Cédula de Identidad', anchoExcel: 14, alineacion: 'center', formato: 'texto', ambitos: ['personal', 'historico_salarial', 'datos_binance'] },
   { clave: 'rif', etiqueta: 'RIF', anchoExcel: 14, alineacion: 'center', formato: 'texto', ambitos: ['personal', 'historico_salarial'] },
   { clave: 'cargo', etiqueta: 'Cargo / Puesto', anchoExcel: 22, alineacion: 'left', formato: 'texto', ambitos: ['personal', 'historico_salarial', 'historico_cargos'] },
   { clave: 'departamento', etiqueta: 'Departamento', anchoExcel: 20, alineacion: 'left', formato: 'texto', ambitos: ['personal', 'historico_salarial'] },
@@ -146,6 +147,13 @@ export const CAMPOS_REPORTE_RRHH: CampoColumnaRrhh[] = [
   { clave: 'detalle_familiares', etiqueta: 'Detalle Carga Familiar', anchoExcel: 32, alineacion: 'left', formato: 'texto', ambitos: ['personal'] },
 
   { clave: 'datos_pago', etiqueta: 'Método / Datos de Pago', anchoExcel: 32, alineacion: 'left', formato: 'texto', ambitos: ['personal'] },
+
+  // Datos Binance (exclusivos para impresión de Datos Binance y opcionales en Directorio)
+  { clave: 'binance_nombre', etiqueta: 'Nombre (Binance)', anchoExcel: 24, alineacion: 'left', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
+  { clave: 'binance_correo', etiqueta: 'Correo (Binance)', anchoExcel: 26, alineacion: 'left', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
+  { clave: 'binance_alias', etiqueta: 'Alias (Binance)', anchoExcel: 18, alineacion: 'left', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
+  { clave: 'binance_id', etiqueta: 'ID (Binance)', anchoExcel: 16, alineacion: 'center', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
+  { clave: 'binance_trc20', etiqueta: 'TRC20', anchoExcel: 38, alineacion: 'left', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
 
   // Económicos / Sueldos
   { clave: 'sueldo_base', etiqueta: 'Sueldo Base ($)', anchoExcel: 16, alineacion: 'right', formato: 'moneda', ambitos: ['personal'] },
@@ -193,6 +201,17 @@ export const CAMPOS_DEFAULT_RRHH: Record<AmbitoRrhh, Record<ModoAgrupacionRrhh, 
     rango_sueldo: ['sueldo_base', 'total_personas', 'masa_salarial', 'pct_total'],
     mes: ['fecha_ingreso', 'total_personas', 'masa_salarial'],
     detallado: ['ficha', 'nombre_completo', 'cedula', 'rif', 'cargo', 'departamento', 'empresa', 'tiene_hijos', 'cantidad_hijos', 'sueldo_base', 'estado'],
+  },
+  datos_binance: {
+    empresa: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    departamento: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    cargo: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    estado: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    genero: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    carga_familiar: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    rango_sueldo: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    mes: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
+    detallado: ['binance_nombre', 'binance_correo', 'binance_alias', 'binance_id', 'binance_trc20'],
   },
   historico_salarial: {
     empresa: ['empresa', 'total_personas', 'variacion_usd', 'variacion_pct'],
@@ -283,6 +302,12 @@ export interface FilaReporteRrhh {
   detalleFamiliares?: string;
 
   datosPago?: string;
+  binanceNombre?: string;
+  binanceCorreo?: string;
+  binanceAlias?: string;
+  binanceId?: string;
+  binanceTrc20?: string;
+  tieneBinance?: boolean;
 
   // Montos
   sueldoBase: number;
@@ -335,6 +360,7 @@ export interface FiltrosRrhh {
   hasta?: string; // YYYY-MM-DD
   sueldoMin?: number;
   sueldoMax?: number;
+  soloConBinance?: boolean;
 }
 
 /* ───────────── KPIs / Resumen Ejecutivo ───────────── */
@@ -600,6 +626,17 @@ export function normalizarPersonalRrhh(
       detalleFamiliares,
 
       datosPago: formatearDatosPagoRrhh(p.datos_pago),
+      ...(() => {
+        const b = extraerDatosBinance(p.datos_pago);
+        return {
+          binanceNombre: b.nombre || undefined,
+          binanceCorreo: b.correo || undefined,
+          binanceAlias: b.alias || undefined,
+          binanceId: b.id || undefined,
+          binanceTrc20: b.trc20 || undefined,
+          tieneBinance: tieneDatosBinance(p.datos_pago),
+        };
+      })(),
       sueldoBase: sBase,
       sueldoBs: round2(sBase * tasaBcv),
       tasaBcvAplicada: tasaBcv,
@@ -820,6 +857,9 @@ export function filtrarFilasRrhh(filas: FilaReporteRrhh[], f: FiltrosRrhh): Fila
       if (f.hasta && fechaFila > f.hasta) return false;
     }
 
+    // Filtro exclusivo de Datos Binance
+    if (f.soloConBinance && !r.tieneBinance) return false;
+
     // Búsqueda de texto libre
     if (txt) {
       const match =
@@ -828,6 +868,11 @@ export function filtrarFilasRrhh(filas: FilaReporteRrhh[], f: FiltrosRrhh): Fila
         (r.rif && r.rif.toLowerCase().includes(txt)) ||
         (r.ficha && r.ficha.toLowerCase().includes(txt)) ||
         (r.correo && r.correo.toLowerCase().includes(txt)) ||
+        (r.binanceNombre && r.binanceNombre.toLowerCase().includes(txt)) ||
+        (r.binanceCorreo && r.binanceCorreo.toLowerCase().includes(txt)) ||
+        (r.binanceAlias && r.binanceAlias.toLowerCase().includes(txt)) ||
+        (r.binanceId && r.binanceId.toLowerCase().includes(txt)) ||
+        (r.binanceTrc20 && r.binanceTrc20.toLowerCase().includes(txt)) ||
         r.cargo.toLowerCase().includes(txt) ||
         r.departamento.toLowerCase().includes(txt) ||
         r.empresaNombre.toLowerCase().includes(txt) ||
@@ -880,6 +925,12 @@ export function procesarFilasReporteRrhh(
         resumenTxtHoja1: resumenActualizado,
       };
     });
+  }
+
+  if (filasFiltradas.length > 0 && filasFiltradas[0].ambito === 'datos_binance') {
+    return [...filasFiltradas].sort((a, b) =>
+      (a.binanceNombre || a.nombreCompleto).localeCompare(b.binanceNombre || b.nombreCompleto, 'es'),
+    );
   }
 
   if (modo === 'detallado') {
@@ -1124,6 +1175,27 @@ export function obtenerMetricasFichaRrhh(
   paramsCargaMasiva?: ParametrosCargaMasivaNomina,
 ): MetricaFichaRrhh[] {
   const tieneCol = (clave: string) => !columnasSel || columnasSel.includes(clave);
+
+  if (ambito === 'datos_binance') {
+    return [
+      {
+        clave: 'binance_total',
+        etiqueta: 'REGISTROS BINANCE',
+        valor: String(resumen.totalPersonas),
+        sub: `${resumen.activos} activos · ${resumen.inactivos} inactivos`,
+        colorCss: 'var(--primary)',
+        colorRgb: [255, 138, 0],
+      },
+      {
+        clave: 'binance_campos',
+        etiqueta: 'DATOS MARCADOS',
+        valor: `${columnasSel ? columnasSel.length : 5} campo(s)`,
+        sub: 'Solo se imprimen los campos marcados',
+        colorCss: 'var(--info)',
+        colorRgb: [52, 152, 219],
+      },
+    ];
+  }
 
   if (ambito === 'carga_masiva_nomina') {
     const cfg = { ...PARAMETROS_CARGA_MASIVA_DEFAULT, ...(paramsCargaMasiva ?? {}) };

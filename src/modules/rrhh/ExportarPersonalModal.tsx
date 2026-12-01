@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import type { Personal } from '@/shared/lib/types';
-import { CAMPOS_EXPORT, CAMPOS_POR_DEFECTO, GRUPOS_CAMPO, tablaExport } from './exportarPersonal';
+import { CAMPOS_BINANCE, CAMPOS_EXPORT, CAMPOS_POR_DEFECTO, GRUPOS_CAMPO, tablaExport } from './exportarPersonal';
 import { ordenarPorFicha } from './fichaPersonal';
 
 type Quienes = 'visibles' | 'activos' | 'todos';
@@ -106,7 +106,8 @@ export function ExportarPersonalModal({ todos, visibles, hayFiltros, onClose }: 
       <div className="form-row">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
           <label style={{ margin: 0 }}>¿Qué datos? <span className="muted" style={{ fontWeight: 400 }}>({campos.length} marcado{campos.length === 1 ? '' : 's'})</span></label>
-          <span style={{ display: 'flex', gap: '.3rem' }}>
+          <span style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCampos([...CAMPOS_BINANCE])}>🟡 Solo Datos Binance</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCampos([...CAMPOS_POR_DEFECTO])}>Solo nombre y cédula</button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCampos([])}>Ninguno</button>
           </span>
