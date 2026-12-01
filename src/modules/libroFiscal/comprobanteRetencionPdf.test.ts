@@ -284,6 +284,33 @@ describe('nombre de archivo para imprimir comprobantes de retención', () => {
   });
 });
 
+describe('aislamiento multi-empresa de logos institucionales', () => {
+  it('para una empresa receptora distinta de MGG sin logo propio nunca estampa el logo de MGG', async () => {
+    const { cargarElementosDigitales, consultarElementosDigitales } = await import('./comprobanteRetencionPdf');
+    const elem = await cargarElementosDigitales('2026-11-27', 'empresa-ext-desconocida');
+    expect(elem.firmaDataUrl).toBeNull();
+    expect(elem.selloDataUrl).toBeNull();
+    expect(elem.logoDataUrl).toBeNull();
+
+    const disp = await consultarElementosDigitales('2026-11-27', 'empresa-ext-desconocida');
+    expect(disp.tieneLogo).toBe(false);
+    expect(disp.tieneFirma).toBe(false);
+    expect(disp.tieneSello).toBe(false);
+  });
+
+  it('para una empresa con logo propio registrado devuelve su propio logo y no el de MGG', async () => {
+    const { cargarElementosDigitales } = await import('./comprobanteRetencionPdf');
+    const { guardarLogoEnConfig } = await import('@/modules/retenciones/empresasReceptoras.repository');
+    const mockLogoPropio = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    await guardarLogoEnConfig('empresa-test-logo', 'test_logo', 'J-99999999-9', mockLogoPropio);
+
+    const elem = await cargarElementosDigitales('2026-11-27', 'empresa-test-logo');
+    expect(elem.logoDataUrl).toBe(mockLogoPropio);
+    expect(elem.firmaDataUrl).toBeNull();
+    expect(elem.selloDataUrl).toBeNull();
+  });
+});
+
 describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto 1808)', () => {
   it('en ISLR sustituye descripciones de partida como "MANO DE OBRA" por el concepto fiscal oficial', () => {
     const r = retencion({ tipo: 'islr', conceptoNombre: 'MANO DE OBRA' });

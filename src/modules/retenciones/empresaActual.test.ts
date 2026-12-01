@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { empresaPorDefecto, esEmpresaGt } from './empresaActual';
+import { empresaPorDefecto, esEmpresaGt, esEmpresaPrincipal } from './empresaActual';
 import type { EmpresaReceptora } from './empresasReceptoras.repository';
 
-/** Fábrica mínima: solo los campos que mira empresaPorDefecto / esEmpresaGt. */
+/** Fábrica mínima: solo los campos que mira empresaPorDefecto / esEmpresaPrincipal. */
 function emp(over: Partial<EmpresaReceptora> & { id: string }): EmpresaReceptora {
   return {
     clave: over.clave ?? over.id, nombre: over.id, rif: 'J-0', colorBadge: '#000',
@@ -10,22 +10,35 @@ function emp(over: Partial<EmpresaReceptora> & { id: string }): EmpresaReceptora
   } as EmpresaReceptora;
 }
 
-// GT REAL: su id es 'empresa-golden-touch' pero su clave es 'golden_touch' (distinta).
-const GT = emp({ id: 'empresa-golden-touch', clave: 'golden_touch', nombre: 'Golden Touch' });
+const MGG = emp({
+  id: 'empresa-mgg',
+  clave: 'mgg',
+  nombre: 'Mineral Group Guayana C.A.',
+  rif: 'J-50221930-7',
+});
 
-describe('esEmpresaGt · detecta a GT por ID, no por clave (B1)', () => {
-  it('GT real (id=empresa-golden-touch, clave=golden_touch) es GT', () => {
-    expect(esEmpresaGt(GT)).toBe(true);
+const GT_SEC = emp({
+  id: 'empresa-golden-touch',
+  clave: 'golden_touch',
+  nombre: 'Golden Touch 1127 C.A.',
+  rif: 'J-50129993-5',
+});
+
+describe('esEmpresaPrincipal · detecta a MGG por ID, clave o RIF', () => {
+  it('MGG real (id=empresa-mgg, clave=mgg) es principal', () => {
+    expect(esEmpresaPrincipal(MGG)).toBe(true);
+    expect(esEmpresaGt(MGG)).toBe(true);
   });
 
-  it('una NO-GT no es GT aunque su clave se parezca', () => {
-    expect(esEmpresaGt(emp({ id: 'empresa-mto', clave: 'empresa-golden-touch' }))).toBe(false);
-    expect(esEmpresaGt(emp({ id: 'empresa-mto', clave: 'mto' }))).toBe(false);
+  it('empresas secundarias (GT, MTO) no son la empresa principal en MGG', () => {
+    expect(esEmpresaPrincipal(GT_SEC)).toBe(false);
+    expect(esEmpresaPrincipal(emp({ id: 'empresa-mto', clave: 'empresa-mgg' }))).toBe(false);
+    expect(esEmpresaPrincipal(emp({ id: 'empresa-mto', clave: 'mto' }))).toBe(false);
   });
 
-  it('null/undefined no es GT', () => {
-    expect(esEmpresaGt(null)).toBe(false);
-    expect(esEmpresaGt(undefined)).toBe(false);
+  it('null/undefined no es principal', () => {
+    expect(esEmpresaPrincipal(null)).toBe(false);
+    expect(esEmpresaPrincipal(undefined)).toBe(false);
   });
 });
 
@@ -35,13 +48,13 @@ describe('empresaPorDefecto', () => {
   });
 
   it('respeta la guardada si sigue activa', () => {
-    const lista = [GT, emp({ id: 'b' })];
+    const lista = [MGG, emp({ id: 'b' })];
     expect(empresaPorDefecto(lista, 'b')).toBe('b');
   });
 
-  it('ignora la guardada si ya no existe y cae en GT (por id)', () => {
-    const lista = [emp({ id: 'a' }), GT];
-    expect(empresaPorDefecto(lista, 'zzz')).toBe('empresa-golden-touch');
+  it('ignora la guardada si ya no existe y cae en MGG (por id)', () => {
+    const lista = [emp({ id: 'a' }), MGG];
+    expect(empresaPorDefecto(lista, 'zzz')).toBe('empresa-mgg');
   });
 
   it('ignora la guardada si está inactiva', () => {
@@ -49,14 +62,14 @@ describe('empresaPorDefecto', () => {
     expect(empresaPorDefecto(lista, 'b')).toBe('a');
   });
 
-  it('sin guardada ni GT, toma la primera activa (ya vienen ordenadas)', () => {
+  it('sin guardada ni MGG, toma la primera activa (ya vienen ordenadas)', () => {
     const lista = [emp({ id: 'uno' }), emp({ id: 'dos' })];
     expect(empresaPorDefecto(lista, null)).toBe('uno');
   });
 
-  it('prefiere GT (por id) sobre la primera cuando no hay guardada', () => {
-    const lista = [emp({ id: 'mto' }), GT];
-    expect(empresaPorDefecto(lista, null)).toBe('empresa-golden-touch');
+  it('prefiere MGG sobre las secundarias cuando no hay guardada', () => {
+    const lista = [GT_SEC, MGG];
+    expect(empresaPorDefecto(lista, null)).toBe('empresa-mgg');
   });
 
   it('si todas están inactivas, igual elige una (no deja al módulo sin empresa)', () => {

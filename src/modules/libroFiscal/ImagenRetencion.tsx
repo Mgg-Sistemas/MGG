@@ -18,7 +18,13 @@ export function ImagenRetencion({ ruta, alt, ancho = 96, alto = 64, vacio = 'Sin
   useEffect(() => {
     let vivo = true;
     setUrl(null); setFallo(false);
-    if (ruta) urlImagen(ruta).then((u) => { if (vivo) setUrl(u); }).catch(() => { if (vivo) setFallo(true); });
+    if (ruta) {
+      if (ruta.startsWith('data:') || ruta.startsWith('http://') || ruta.startsWith('https://') || ruta.startsWith('/')) {
+        setUrl(ruta);
+      } else {
+        urlImagen(ruta).then((u) => { if (vivo) setUrl(u); }).catch(() => { if (vivo) setFallo(true); });
+      }
+    }
     return () => { vivo = false; };
   }, [ruta]);
   return (

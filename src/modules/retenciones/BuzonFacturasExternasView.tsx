@@ -43,7 +43,7 @@ import {
 import { mensajeFacturaExterna } from './mensajeFacturaExterna';
 import { EmpresaEditor } from './EmpresaEditor';
 import { estadoRetencionDeBuzon, badgeEstadoRetencion } from './estadoRetencion';
-import { esEmpresaGt } from './empresaActual';
+import { esEmpresaGt, esIdEmpresaPrincipal } from './empresaActual';
 
 /** Cómo se dice cada estado del buzón en pantalla (la clave interna no se muestra). */
 const ROTULO_ESTADO_BUZON: Record<EstatusFacturaBuzon, string> = {
@@ -152,10 +152,10 @@ export function BuzonFacturasExternasView({
     void cargarDatos(false);
   }, [cargarDatos]);
 
-  // Listener Realtime: escucha llegada o cambios en facturas externas
+  // Listener Realtime: escucha llegada o cambios en facturas externas incluso en segundo plano.
   useRealtime(['retencion_facturas_externas', 'retencion_empresas_receptoras'], () => {
     void cargarDatos(true);
-  });
+  }, { background: true });
 
   const handleToggleSonido = () => {
     const nuevo = toggleSonidoRetenciones();
@@ -219,23 +219,17 @@ export function BuzonFacturasExternasView({
       if (empresaFiltro !== 'todas') {
         const empSel = empresas.find((e) => e.id === empresaFiltro);
         const esGtFiltro =
-          empresaFiltro === 'empresa-golden-touch' ||
-          empresaFiltro === 'gt-default' ||
-          empresaFiltro === 'golden_touch' ||
-          empresaFiltro === 'GT' ||
+          esIdEmpresaPrincipal(empresaFiltro) ||
           (empSel && esEmpresaGt(empSel));
 
         if (esGtFiltro) {
           const esGtFac =
             !f.empresaId ||
-            f.empresaId === 'empresa-golden-touch' ||
-            f.empresaId === 'gt-default' ||
-            f.empresaId === 'golden_touch' ||
-            f.empresaId === 'GT' ||
-            (f.empresaNombre && f.empresaNombre.toLowerCase().includes('golden touch'));
+            esIdEmpresaPrincipal(f.empresaId) ||
+            (f.empresaNombre && f.empresaNombre.toLowerCase().includes('mineral group'));
           if (!esGtFac) return false;
         } else {
-          // Empresa no GT (ej. MTO): coincidencia estricta por id, clave o nombre
+          // Empresa secundaria: coincidencia estricta por id, clave o nombre
           const match =
             f.empresaId === empresaFiltro ||
             (empSel?.clave && f.empresaId === empSel.clave) ||
@@ -258,21 +252,15 @@ export function BuzonFacturasExternasView({
     if (empresaFiltro === 'todas') return facturas;
     const empSel = empresas.find((e) => e.id === empresaFiltro);
     const esGtFiltro =
-      empresaFiltro === 'empresa-golden-touch' ||
-      empresaFiltro === 'gt-default' ||
-      empresaFiltro === 'golden_touch' ||
-      empresaFiltro === 'GT' ||
+      esIdEmpresaPrincipal(empresaFiltro) ||
       (empSel && esEmpresaGt(empSel));
 
     return facturas.filter((f) => {
       if (esGtFiltro) {
         return (
           !f.empresaId ||
-          f.empresaId === 'empresa-golden-touch' ||
-          f.empresaId === 'gt-default' ||
-          f.empresaId === 'golden_touch' ||
-          f.empresaId === 'GT' ||
-          (f.empresaNombre && f.empresaNombre.toLowerCase().includes('golden touch'))
+          esIdEmpresaPrincipal(f.empresaId) ||
+          (f.empresaNombre && f.empresaNombre.toLowerCase().includes('mineral group'))
         );
       }
       return (

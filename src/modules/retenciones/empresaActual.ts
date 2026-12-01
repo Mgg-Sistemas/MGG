@@ -1,52 +1,81 @@
 /* ============================================================
-   Golden Touch · Retenciones · Empresa actual (Multi-Empresa · andamiaje)
+   MGG · Retenciones · Empresa actual (Multi-Empresa · andamiaje)
 
-   GT es multi-empresa: cada empresa tiene su propio libro, régimen y %, y no
+   MGG es multi-empresa: cada empresa tiene su propio libro, régimen y %, y no
    se mezclan. Este andamiaje provee la «empresa actual» elegida arriba del
    módulo para filtrar libro, registro y reportes a ELLA.
 
    Degradación segura: mientras la base no traiga la empresa en las retenciones
    (detector multiEmpresaDisponible = columna empresa_id en retencion_documentos),
    el módulo se comporta single-empresa como hasta hoy: `multiempresa` queda en
-   false y nadie filtra por empresa. Por eso no cambia nada del comportamiento
-   actual hasta que BD aplique F-ME1.
-
-   Aquí NO se toca el cálculo ni el comprobante: solo se resuelve qué empresa
-   está seleccionada y se expone para que el resto del flujo la reciba.
+   false y nadie filtra por empresa.
    ============================================================ */
 import { useCallback, useEffect, useState } from 'react';
 import { listEmpresasReceptoras, type EmpresaReceptora } from './empresasReceptoras.repository';
 import { multiEmpresaDisponible } from '@/modules/libroFiscal/disponibilidad';
+import { useRealtime } from '@/shared/lib/useRealtime';
 
 /** Dónde recuerda el navegador la empresa elegida (comodidad por usuario, no es dato fiscal). */
-export const CLAVE_EMPRESA_ACTUAL = 'gt.retenciones.empresaActual';
+export const CLAVE_EMPRESA_ACTUAL = 'mgg.retenciones.empresaActual';
 
 /**
- * El ID (no la clave) de la empresa principal (GT). Es el identificador ESTABLE que usa
- * BD (default, FK y filtros de R13); la clave de GT es «golden_touch», distinta de su id.
- * Por eso la detección de GT va por id, no por clave.
+ * El ID estable de la empresa anfitriona (Mineral Group Guayana, C.A.)
+ * usado en BD (retencion_empresas_receptoras, FK y filtros de R13).
  */
-const ID_GT = 'empresa-golden-touch';
+export const ID_EMPRESA_PRINCIPAL = 'empresa-mgg';
 
-/** ¿Es GT (la empresa principal)? Detecta a Golden Touch por su ID estable, clave, RIF o denominación social. */
-export function esEmpresaGt(empresa: { id?: string; clave?: string; rif?: string; nombre?: string } | null | undefined): boolean {
+/** ¿Es la empresa anfitriona (Mineral Group Guayana)? */
+export function esEmpresaPrincipal(
+  empresa: { id?: string; clave?: string; rif?: string; nombre?: string } | null | undefined,
+): boolean {
   if (!empresa) return false;
   const id = String(empresa.id ?? '').trim().toLowerCase();
-  if (id === ID_GT || id === 'gt-default' || id === 'golden_touch' || id === 'gt' || id === '1') return true;
+  if (
+    id === ID_EMPRESA_PRINCIPAL ||
+    id === 'mgg-default' ||
+    id === 'mgg' ||
+    id === 'mineral-group' ||
+    id === 'mineral_group'
+  ) {
+    return true;
+  }
   const clave = String(empresa.clave ?? '').trim().toLowerCase();
-  if (clave === 'gt' || clave === 'golden_touch' || clave === 'golden-touch') return true;
+  if (clave === 'mgg' || clave === 'mineral-group' || clave === 'mineral_group') return true;
   const rif = String(empresa.rif ?? '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-  if (rif === 'J501299935' || rif === 'J501127456' || rif.includes('50129993')) return true;
+  if (rif === 'J502219307' || rif.includes('50221930')) return true;
   const nombre = String(empresa.nombre ?? '').trim().toLowerCase();
-  if (nombre.includes('golden touch') && !id.startsWith('empresa-mto') && !id.startsWith('empresa-mgg')) return true;
+  if (
+    nombre.includes('mineral group') &&
+    !id.startsWith('empresa-mto') &&
+    !id.startsWith('empresa-golden')
+  ) {
+    return true;
+  }
   return false;
+}
+
+/** Alias de compatibilidad para módulos nivelados desde GT: en MGG apunta a Mineral Group Guayana. */
+export const esEmpresaGt = esEmpresaPrincipal;
+
+/** ¿Un ID o clave representa a la empresa anfitriona (MGG)? */
+export function esIdEmpresaPrincipal(idOClave?: string | null): boolean {
+  if (!idOClave) return true;
+  const norm = idOClave.trim().toLowerCase();
+  return (
+    norm === ID_EMPRESA_PRINCIPAL ||
+    norm === 'mgg' ||
+    norm === 'mgg-default' ||
+    norm === 'mineral-group' ||
+    norm === 'mineral_group' ||
+    norm === 'j502219307'
+  );
 }
 
 /**
  * Qué empresa debe quedar seleccionada, dada la lista y lo que recordaba el
  * navegador. Pura y testeable:
  *  - la guardada, si sigue existiendo y está activa;
- *  - si no, GT (Golden Touch) si está;
+ *  - si no, MGG (Mineral Group Guayana) si está;
  *  - si no, la primera activa (ya vienen ordenadas por `orden`);
  *  - si no hay ninguna, null.
  */
@@ -55,16 +84,24 @@ export function empresaPorDefecto(empresas: EmpresaReceptora[], guardadaId: stri
   const activas = empresas.filter((e) => e.activo);
   const elegibles = activas.length ? activas : empresas;
   if (guardadaId && elegibles.some((e) => e.id === guardadaId)) return guardadaId;
-  const gt = elegibles.find((e) => esEmpresaGt(e));
-  if (gt) return gt.id;
+  const principal = elegibles.find((e) => esEmpresaPrincipal(e));
+  if (principal) return principal.id;
   return elegibles[0].id;
 }
 
 function leerGuardada(): string | null {
-  try { return localStorage.getItem(CLAVE_EMPRESA_ACTUAL); } catch { return null; }
+  try {
+    return localStorage.getItem(CLAVE_EMPRESA_ACTUAL);
+  } catch {
+    return null;
+  }
 }
 function guardar(id: string | null): void {
-  try { if (id) localStorage.setItem(CLAVE_EMPRESA_ACTUAL, id); } catch { /* sin localStorage, no pasa nada */ }
+  try {
+    if (id) localStorage.setItem(CLAVE_EMPRESA_ACTUAL, id);
+  } catch {
+    /* sin localStorage, no pasa nada */
+  }
 }
 
 export interface EmpresaActual {
@@ -77,13 +114,14 @@ export interface EmpresaActual {
   /** La ficha de la empresa seleccionada, o null. */
   empresaActual: EmpresaReceptora | null;
   setEmpresaId: (id: string) => void;
+  refrescar: () => Promise<void>;
   cargando: boolean;
 }
 
 /**
  * Resuelve la empresa actual del módulo. En single-empresa (detector apagado o
  * parámetro multiempresaActivo=false) devuelve multiempresa=false y empresaId=null:
- * nadie filtra, todo como hoy (anclado a Empresa Base GT).
+ * nadie filtra, todo como hoy (anclado a Empresa Base MGG).
  */
 export function useEmpresaActual(multiempresaHabilitado: boolean = true): EmpresaActual {
   const [multiempresa, setMultiempresa] = useState(false);
@@ -91,28 +129,36 @@ export function useEmpresaActual(multiempresaHabilitado: boolean = true): Empres
   const [empresaId, setEmpresaIdState] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
 
-  useEffect(() => {
-    let vivo = true;
-    (async () => {
-      if (!multiempresaHabilitado) {
-        setMultiempresa(false);
-        setEmpresas([]);
-        setEmpresaIdState(null);
-        setCargando(false);
-        return;
-      }
-      const hay = await multiEmpresaDisponible().catch(() => false);
-      if (!vivo) return;
-      if (!hay) { setMultiempresa(false); setEmpresas([]); setEmpresaIdState(null); setCargando(false); return; }
-      const lista = await listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]);
-      if (!vivo) return;
-      setMultiempresa(true);
-      setEmpresas(lista);
-      setEmpresaIdState(empresaPorDefecto(lista, leerGuardada()));
+  const refrescar = useCallback(async () => {
+    if (!multiempresaHabilitado) {
+      setMultiempresa(false);
+      setEmpresas([]);
+      setEmpresaIdState(null);
       setCargando(false);
-    })();
-    return () => { vivo = false; };
+      return;
+    }
+    const hay = await multiEmpresaDisponible().catch(() => false);
+    if (!hay) {
+      setMultiempresa(false);
+      setEmpresas([]);
+      setEmpresaIdState(null);
+      setCargando(false);
+      return;
+    }
+    const lista = await listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]);
+    setMultiempresa(true);
+    setEmpresas(lista);
+    setEmpresaIdState((actual) => actual || empresaPorDefecto(lista, leerGuardada()));
+    setCargando(false);
   }, [multiempresaHabilitado]);
+
+  useEffect(() => {
+    void refrescar();
+  }, [refrescar]);
+
+  useRealtime(['retencion_empresas_receptoras', 'retencion_agente_condiciones'], () => {
+    void refrescar();
+  });
 
   const setEmpresaId = useCallback((id: string) => {
     setEmpresaIdState(id);
@@ -120,5 +166,5 @@ export function useEmpresaActual(multiempresaHabilitado: boolean = true): Empres
   }, []);
 
   const empresaActual = empresaId ? empresas.find((e) => e.id === empresaId) ?? null : null;
-  return { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, cargando };
+  return { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, refrescar, cargando };
 }

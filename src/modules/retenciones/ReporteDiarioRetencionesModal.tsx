@@ -9,9 +9,8 @@ import { toast } from '@/shared/ui/Toast';
 import { fechaEnCaracas } from '@/shared/lib/recordatorioJornada';
 import { WhatsappReporteEjecutivoModal, type OpcionReporteWhatsapp } from '@/shared/ui/WhatsappReporteEjecutivoModal';
 import { listRetenciones, type RetencionPracticada } from '@/modules/libroFiscal/retencionesFiscal.repository';
-import { cargarConciliacion } from '@/modules/conciliacion/conciliacion.repository';
-import { armarFilaEntrada, ordenLlevaRetencion } from '@/modules/conciliacion/conciliacionEntradas';
 import { listEmpresasReceptoras, type EmpresaReceptora } from './empresasReceptoras.repository';
+import { cargarResumenReintegrosPendientes } from './ReintegrosPendientesView';
 import {
   armarEstatusConsolidadoWhatsappRetenciones,
   armarReintegrosPendientesWhatsapp,
@@ -26,27 +25,6 @@ const OPCIONES_RET: OpcionReporteWhatsapp[] = [
   { id: 'consolidado', label: '📊 Estatus Consolidado', title: 'Consolidado del mes por empresa y estatus de declaración' },
   { id: 'reintegros', label: '🔄 Reintegros Pendientes', title: 'Totales cuantitativos de reintegros por cobrar' },
 ];
-
-async function cargarReintegrosPendientesDesdeConciliacion(): Promise<ReintegroPendienteResumen[]> {
-  const datos = await cargarConciliacion().catch(() => null);
-  if (!datos) return [];
-  const out: ReintegroPendienteResumen[] = [];
-  let item = 1;
-  for (const f of datos.filas) {
-    const o = datos.ordenes.get(f.id);
-    if (!o) continue;
-    if (!(f.retencion.lleva || ordenLlevaRetencion(o))) continue;
-    const fila = armarFilaEntrada(o, f.proveedor, f.tasa, item++, [], f.facturas);
-    if (fila.tieneReintegro || fila.estadoReintegro !== 'pendiente') continue;
-    const empRaw = (o as unknown as { empresa_id?: string | null }).empresa_id;
-    out.push({
-      empresaId: empRaw?.trim() || 'empresa-golden-touch',
-      montoBs: Number(fila.montoRetencionBs ?? 0) || 0,
-      montoUsd: Number(fila.montoRetencionUsd ?? 0) || 0,
-    });
-  }
-  return out;
-}
 
 export function ReporteDiarioRetencionesModal({
   onAccionWhatsapp,
@@ -71,7 +49,7 @@ export function ReporteDiarioRetencionesModal({
       const [emps, rets, reint] = await Promise.all([
         listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]),
         listRetenciones({ incluirAnuladas: false, direccion: 'practicada' }),
-        cargarReintegrosPendientesDesdeConciliacion().catch(() => [] as ReintegroPendienteResumen[]),
+        cargarResumenReintegrosPendientes().catch(() => [] as ReintegroPendienteResumen[]),
       ]);
       setEmpresas(emps);
       setRetenciones(rets);

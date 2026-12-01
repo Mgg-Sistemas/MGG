@@ -1,4 +1,7 @@
+import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
+import { mensajeRetencion } from '@/modules/retenciones/mensajeRetencion';
+import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import {
   BannerRecordatorioJornada,
   BotonReporteDia,
@@ -54,17 +57,24 @@ import { listFacturasBuzon, ultimaCreacionBuzon, actualizarEstatusFacturaBuzon, 
 import { lanzarAvisoFactura } from './notificacionesDispositivo';
 // Multi-empresa (andamiaje F-ME2): empresa actual arriba del módulo. Oculto y
 // sin efecto mientras la base no traiga la empresa en las retenciones.
-import { useEmpresaActual, esEmpresaGt } from './empresaActual';
+import { useEmpresaActual, esEmpresaGt, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
 import { rifValido } from '@/shared/lib/rif';
 import { list as listProveedores, insert as insertProveedor } from '@/modules/proveedores/proveedores.repository';
 import { EmpresaActualSelector } from './EmpresaActualSelector';
 import { EditorFichasFiscalesEmpresa } from './EditorFichasFiscalesEmpresa';
+import {
+  ReintegrosPendientesView,
+  leerReintegrosLocales,
+  leerReintegrosManuales,
+  cargarOrdenesEsperandoReintegro,
+  type ReintegroEsperandoOrden,
+} from './ReintegrosPendientesView';
 import { Link } from 'react-router-dom';
 import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
 import { norm } from '@/shared/lib/texto';
 
-type Vista = 'pendientes' | 'hechas' | 'libro' | 'agrupada' | 'periodos' | 'reportes' | 'auditoria' | 'buzon';
+type Vista = 'pendientes' | 'hechas' | 'libro' | 'agrupada' | 'periodos' | 'reportes' | 'auditoria' | 'buzon' | 'reintegros';
 
 // C-g: marca por-navegador de hasta dónde se «vio» el buzón (el sello de creación de la
 // factura más nueva ya vista). El badge cuenta las creadas después de esa marca; al abrir
@@ -111,13 +121,18 @@ export function RetencionesPage() {
   // C4a (D6): el buzón se muestra si está en la base Y activado en Parámetros (config.buzonActivo).
   // Multi-empresa (andamiaje): la empresa actual del módulo. En single-empresa
   // queda inerte (multiempresa=false) y el selector no se muestra.
-  const { multiempresa, empresas, empresaId, empresaActual, setEmpresaId } = useEmpresaActual(configFiscal.multiempresaActivo !== false);
-  // La ficha fiscal a usar para config/régimen: solo para una empresa NO-GT. GT (o
+  const { multiempresa, empresas, empresaId, empresaActual, setEmpresaId, refrescar: refrescarEmpresas } = useEmpresaActual(configFiscal.multiempresaActivo !== false);
+  // La ficha fiscal a usar para config/régimen: solo para una empresa NO principal. Empresa principal (o
   // single-empresa) → null, y el libro/registro/reportes usan la config global (R1), como hoy.
   const empresaFicha = multiempresa && empresaActual && !esEmpresaGt(empresaActual) ? empresaActual : null;
-  // «Por realizar» nace del flujo de compras de Golden Touch; una empresa NO-GT
-  // (empresaFicha no-null) no tiene ese flujo. esGt=true para GT o single-empresa.
+  // «Por realizar» nace del flujo de compras de la empresa principal; una empresa secundaria
+  // (empresaFicha no-null) no tiene ese flujo. esGt=true para empresa principal o single-empresa.
   const esGt = empresaFicha == null;
+
+  // Condición formal de la empresa activa (reconciliada con retencion_agente_condiciones)
+  const esEspecialEmpresa = empresaActual
+    ? Boolean(empresaActual.esContribuyenteEspecial)
+    : (esGt ? (configFiscal.esContribuyenteEspecial === true) : false);
 
   const buzonVisible = conBuzon && configFiscal.buzonActivo !== false;
   // C-g: contador PERSISTENTE de facturas nuevas en el buzón, segregado por la empresa activa
@@ -128,9 +143,9 @@ export function RetencionesPage() {
   const refrescarBuzonNuevas = useCallback(async (emitirAlerta = false) => {
     try {
       const facs = await listFacturasBuzon();
-      // Filtrar estrictamente por la empresa seleccionada: no atribuir facturas de GT a MTO ni viceversa
+      // Filtrar estrictamente por la empresa seleccionada: no atribuir facturas de empresa principal a otra ni viceversa
       const facsEmpresa = multiempresa && empresaId
-        ? facs.filter((f) => f.empresaId === empresaId || (empresaId === 'empresa-golden-touch' && !f.empresaId))
+        ? facs.filter((f) => f.empresaId === empresaId || (esIdEmpresaPrincipal(empresaId) && !f.empresaId))
         : facs;
       const ultima = ultimaCreacionBuzon(facsEmpresa);
       buzonUltimaRef.current = ultima;
@@ -198,17 +213,16 @@ export function RetencionesPage() {
       'IGTF',
       'ESTADAL',
     ];
-    impuestosQuePractica(claves, hoyVE(), empresaId ?? 'empresa-golden-touch')
+    impuestosQuePractica(claves, hoyVE(), empresaId ?? ID_EMPRESA_PRINCIPAL)
       .then((s) => {
-        const esEspecial = esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial);
-        if (s && !esEspecial) {
+        if (s && !esEspecialEmpresa) {
           s.delete('IVA');
         }
         setPracticaClaves(s);
         setPractica(s ? new Set(IMPUESTOS_PENDIENTES.map((t) => t.key).filter((k) => s.has(tipoAGt(k)))) : null);
       })
       .catch(() => { setPracticaClaves(null); setPractica(null); });
-  }, [empresaId, esGt, configFiscal.esContribuyenteEspecial, empresaActual?.esContribuyenteEspecial]);
+  }, [empresaId, esEspecialEmpresa]);
   useEffect(() => { cargarPractica(); }, [cargarPractica]);
 
   // Las vistas (tarjetas, filtros y columnas por impuesto) salen de los impuestos
@@ -244,20 +258,34 @@ export function RetencionesPage() {
   const [orden, setOrden] = useState<'reciente' | 'antiguo' | 'proveedor'>('reciente');
   const [pag, setPag] = useState(1);
   const [tam, setTam] = useState(25);
+  const [reintegrosCount, setReintegrosCount] = useState(0);
   const limpiarFiltros = () => { setFDesde(''); setFHasta(''); setFTipo(''); setFTesoreria(''); setFTexto(''); };
   useEffect(() => { setPag(1); }, [vista, fDesde, fHasta, fTipo, fTesoreria, fTexto, orden]);
 
   const reload = useCallback(async () => {
+    void refrescarEmpresas?.();
     const cfg = await getConfigRetencion().catch(() => CONFIG_RETENCION_DEFECTO);
     setConfigFiscal(cfg);
-    const [p, h, libro, fc, fb, sf] = await Promise.all([
+    const [p, h, libro, fc, fb, sf, reintegrosEsperando] = await Promise.all([
       listRetencionesPendientes(cfg.estadosKanbanRetencion).catch(() => [] as RetencionItem[]),
       listRetencionesHechas().catch(() => [] as RetencionItem[]),
       listRetenciones({ direccion: 'practicada' }).catch(() => []),
       facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]),
       listFacturasBuzon().catch(() => [] as FacturaBuzon[]),
       cargarSoportesFisicos().catch(() => ({} as SoportesFisicosMap)),
+      esGt ? cargarOrdenesEsperandoReintegro().catch(() => [] as ReintegroEsperandoOrden[]) : Promise.resolve([] as ReintegroEsperandoOrden[]),
     ]);
+    const localesReint = new Set(leerReintegrosLocales().map((x) => x.codigoOc || x.id));
+    const pendientesPrincipal = esGt
+      ? reintegrosEsperando.filter((r) => r.estado !== 'reintegrado' && !localesReint.has(r.codigoOc || '') && !localesReint.has(r.id)).length
+      : 0;
+    const manualesPendientes = leerReintegrosManuales().filter((m) => {
+      if (m.estado !== 'esperando_reintegro') return false;
+      return esGt
+        ? (!m.empresaId || esIdEmpresaPrincipal(m.empresaId))
+        : (m.empresaId === empresaId);
+    }).length;
+    setReintegrosCount(pendientesPrincipal + manualesPendientes);
     const reg: Registradas = new Map();
     for (const r of libro) {
       if (!r.docId) continue;
@@ -551,8 +579,20 @@ export function RetencionesPage() {
             <button className={vista === 'pendientes' ? 'active' : ''} onClick={() => setVista('pendientes')}>
               Por hacer{colaPorHacer.length ? ` (${colaPorHacer.length})` : ''}
             </button>
-            <button className={vista === 'hechas' ? 'active' : ''} onClick={() => setVista('hechas')}>Realizadas</button>
             <button className={vista === 'agrupada' || vista === 'libro' ? 'active' : ''} onClick={() => setVista('agrupada')}>📋 Control de Retenciones</button>
+            <button className={vista === 'hechas' ? 'active' : ''} onClick={() => setVista('hechas')}>Realizadas</button>
+            <button
+              className={vista === 'reintegros' ? 'active' : ''}
+              onClick={() => setVista('reintegros')}
+              style={{
+                position: 'relative',
+                ...(vista === 'reintegros'
+                  ? { background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)', color: '#fff', fontWeight: 700 }
+                  : {}),
+              }}
+            >
+              Reintegros{reintegrosCount > 0 ? ` (${reintegrosCount})` : ''}
+            </button>
             {buzonVisible && (
               <button className={vista === 'buzon' ? 'active' : ''} onClick={() => { setVista('buzon'); marcarBuzonVisto(); }}>
                 📥 Buzón Móvil{buzonNuevas > 0 ? ` (${buzonNuevas})` : ''}
@@ -595,11 +635,24 @@ export function RetencionesPage() {
           practicaClaves={practicaClaves}
           esEspecial={esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial)}
           onCambiarEmpresa={setEmpresaId}
+          avisoReporteActivo={recJornada.avisoActivo}
+          onAbrirReporteDia={() => setVerReporteDia(true)}
+          onAbrirConfigAviso={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
         />
       )}
 
       {/* ── Auditoría Fiscal (concisa y explícita) ── */}
       {vista === 'auditoria' && <AuditoriaRetenciones />}
+
+      {/* ── Reintegros pendientes de proveedores (post-pago) ── */}
+      {vista === 'reintegros' && (
+        <ReintegrosPendientesView
+          empresaId={empresaId}
+          empresaNombre={empresaActual?.nombre}
+          canWrite={canWrite}
+          actorName={actorName}
+        />
+      )}
 
       {/* ── Buzón Móvil y Multi-Empresa (facturas externas y soportes) ── */}
       {vista === 'buzon' && buzonVisible && (
@@ -905,7 +958,39 @@ function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro,
         </form>
       )}
       {yaFinalizada && (
-        <div className="muted" style={{ fontSize: '.84rem' }}>✓ Retención finalizada{o.retencion_finalizada_en ? ` el ${dateTime(o.retencion_finalizada_en)}` : ''}.</div>
+        <>
+          <div className="muted" style={{ fontSize: '.84rem', marginBottom: '.65rem' }}>✓ Retención finalizada{o.retencion_finalizada_en ? ` el ${dateTime(o.retencion_finalizada_en)}` : ''}.</div>
+          <div className="card" style={{ margin: '0 0 .75rem', background: 'rgba(255, 255, 255, 0.02)' }}>
+            <div className="card-title" style={{ marginBottom: '.4rem', fontSize: '.84rem', color: '#25d366' }}>
+              📲 Resumen para WhatsApp (volver a copiar o compartir)
+            </div>
+            {(() => {
+              const monedaOrden = (o as unknown as { moneda?: string }).moneda || 'USD';
+              return (
+                <CompartirWhatsapp
+                  texto={mensajeRetencion({
+                    empresaAgente: EMPRESA_NOMBRE,
+                    proveedorNombre: item.proveedorNombre || 'Proveedor',
+                    proveedorRif: (o as unknown as { rif?: string | null }).rif || null,
+                    ocNumero: o.oc_codigo ?? o.codigo,
+                    facturaNumero: o.factura_recepcion_nombre || null,
+                    moneda: monedaOrden,
+                    montoTotal: o.total,
+                    aplicadas: comprobantes.map((c) => ({
+                      tipo: c.tipo as TipoImpuesto,
+                      montoRetenido: 0,
+                      montoBs: null,
+                      moneda: monedaOrden,
+                    })),
+                    pagada: !!o.retencion_pagada,
+                    montoPagado: o.retencion_pagada ? o.total : null,
+                    monedaPago: monedaOrden,
+                  })}
+                />
+              );
+            })()}
+          </div>
+        </>
       )}
     </Modal>
   );

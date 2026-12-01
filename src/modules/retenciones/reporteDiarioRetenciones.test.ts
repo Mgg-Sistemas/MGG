@@ -4,8 +4,8 @@ import type { EmpresaReceptora } from './empresasReceptoras.repository';
 import { armarReporteDiarioRetenciones } from './reporteDiarioRetenciones';
 
 const empMgg: EmpresaReceptora = {
-  id: 'empresa-golden-touch',
-  clave: 'MGG',
+  id: 'empresa-mgg',
+  clave: 'mgg',
   nombre: 'Mineral Group Guayana, C.A.',
   rif: 'J-50221930-7',
   colorBadge: '#ff8a00',
@@ -28,7 +28,7 @@ const empMto: EmpresaReceptora = {
 function makeRet(over: Partial<RetencionPracticada>): RetencionPracticada {
   return {
     id: 'r-1',
-    empresaId: 'empresa-golden-touch',
+    empresaId: 'empresa-mgg',
     tipo: 'islr',
     direccion: 'practicada',
     estado: 'registrada',
@@ -82,10 +82,10 @@ describe('reporteDiarioRetenciones', () => {
     const res = armarReporteDiarioRetenciones({
       fechaVe: '2026-11-30',
       empresas: [empMgg, empMto],
-      empresasSeleccionadas: new Set(['empresa-golden-touch']),
+      empresasSeleccionadas: new Set(['empresa-mgg']),
       retenciones,
       reintegrosPendientes: [
-        { empresaId: 'empresa-golden-touch', montoBs: 162.44, montoUsd: 3.25 },
+        { empresaId: 'empresa-mgg', montoBs: 162.44, montoUsd: 3.25 },
         { empresaId: 'emp-mto', montoBs: 999, montoUsd: 20 },
       ],
     });
@@ -108,9 +108,9 @@ describe('reporteDiarioRetenciones', () => {
     const res = armarReporteDiarioRetenciones({
       fechaVe: '2026-11-30',
       empresas: [empMgg],
-      empresasSeleccionadas: new Set(['empresa-golden-touch']),
+      empresasSeleccionadas: new Set(['empresa-mgg']),
       retenciones: [],
-      reintegrosPendientes: [{ empresaId: 'empresa-golden-touch', montoBs: 300, montoUsd: 6 }],
+      reintegrosPendientes: [{ empresaId: 'empresa-mgg', montoBs: 300, montoUsd: 6 }],
     });
 
     expect(res.totalRetencionesHoy).toBe(0);
@@ -124,7 +124,7 @@ describe('reporteDiarioRetenciones', () => {
     const res = armarReporteDiarioRetenciones({
       fechaVe: '2026-11-30',
       empresas: [empMgg, empMto],
-      empresasSeleccionadas: new Set(['empresa-golden-touch', 'emp-mto']),
+      empresasSeleccionadas: new Set(['empresa-mgg', 'emp-mto']),
       retenciones: [
         makeRet({ id: '1', tipo: 'islr', montoRetenido: 500, montoBs: 500, actorName: 'María Pérez' }),
       ],

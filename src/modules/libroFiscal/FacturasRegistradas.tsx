@@ -12,6 +12,7 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import { listFacturasResumen, type FacturaResumen } from './facturasResumen.repository';
 import { rotuloImpuesto } from './rotulos';
 import { fechaCorta } from './parametrosR1';
+import type { ConfigRetencion } from './retencionesCalculo';
 
 const monto = (n: number | null | undefined, moneda: string) =>
   n == null ? '—' : `${moneda === 'Bs' ? 'Bs' : '$'} ${Number(n).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -22,8 +23,9 @@ function retenidoEnTexto(f: FacturaResumen): string {
   return xs.length ? xs.join(' · ') : 'Nada todavía';
 }
 
-export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
+export function FacturasRegistradas({ puedeRetener, config, onRetener, onClose }: {
   puedeRetener: boolean;
+  config?: ConfigRetencion | null;
   onRetener: (f: FacturaResumen) => void;
   onClose: () => void;
 }) {
@@ -79,6 +81,12 @@ export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
             <tbody>
               {lista.map((f) => {
                 const noAplica = Object.entries(f.decisiones).filter(([, d]) => d === 'no_aplica').map(([k]) => rotuloImpuesto(k));
+                const pendientesReales = f.pendientes.filter((k) => {
+                  if (k.toUpperCase() === 'IVA') {
+                    if (!config?.esAgenteRetencionIva || !config?.esContribuyenteEspecial) return false;
+                  }
+                  return true;
+                });
                 return (
                   <tr key={f.documentoId}>
                     <td>
@@ -97,8 +105,8 @@ export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
                       <span style={{ fontWeight: 600, color: 'var(--text-normal)' }}>{retenidoEnTexto(f)}</span>
                     </td>
                     <td>
-                      {f.pendientes.length ? (
-                        f.pendientes.map((k) => (
+                      {pendientesReales.length ? (
+                        pendientesReales.map((k) => (
                           <span key={k} className="badge" style={{ marginRight: '.25rem', background: 'rgba(245, 158, 11, 0.15)', borderColor: 'rgba(245, 158, 11, 0.4)', color: '#fef08a' }}>
                             ⏳ {rotuloImpuesto(k)}
                           </span>
@@ -109,7 +117,7 @@ export function FacturasRegistradas({ puedeRetener, onRetener, onClose }: {
                     </td>
                     <td>{noAplica.length ? noAplica.join(', ') : <span className="muted">—</span>}</td>
                     <td style={{ textAlign: 'right' }}>
-                      {puedeRetener && f.retenible && (
+                      {puedeRetener && f.retenible && pendientesReales.length > 0 && (
                         <button type="button" className="btn btn-sm btn-primary" title="Agregar impuestos a esta factura ya registrada" onClick={() => onRetener(f)}>
                           + Retener aquí
                         </button>

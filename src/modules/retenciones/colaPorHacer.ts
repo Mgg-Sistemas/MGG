@@ -21,7 +21,7 @@ import type { FacturaBuzon } from './facturasBuzon.repository';
 import { rotuloNumeroFactura, rotuloTipoDocumento } from './facturasBuzon.repository';
 import type { RetencionItem } from './retenciones.repository';
 import { ESTADOS_NUNCA_RETENCION } from './retenciones.repository';
-import { esEmpresaGt } from './empresaActual';
+import { esEmpresaGt, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
 import type { RegistroSoporteFisico, SoportesFisicosMap } from './soporteFisico.repository';
 import { resolverSoporteFisicoClave } from './soporteFisico.repository';
 
@@ -90,7 +90,9 @@ export function impuestosPendientesDeOrden(
   const ya = reg.get(o.id);
   const out: ImpuestoPendiente[] = [];
   const retiene = (k: ImpuestoPendiente) => {
-    if (k === 'iva' && config && config.esContribuyenteEspecial !== true) return false;
+    if (k === 'iva') {
+      if (!config || config.esContribuyenteEspecial !== true || config.esAgenteRetencionIva !== true) return false;
+    }
     return (practica ? practica.has(k) : (config ? puedePracticar(k, config) : false));
   };
 
@@ -112,7 +114,9 @@ export function impuestosAplicablesBuzon(
 ): ImpuestoPendiente[] {
   const out: ImpuestoPendiente[] = [];
   const retiene = (k: ImpuestoPendiente) => {
-    if (k === 'iva' && config && config.esContribuyenteEspecial !== true) return false;
+    if (k === 'iva') {
+      if (!config || config.esContribuyenteEspecial !== true || config.esAgenteRetencionIva !== true) return false;
+    }
     return (practica ? practica.has(k) : (config ? puedePracticar(k, config) : false));
   };
 
@@ -156,7 +160,7 @@ export function construirColaPorHacer({
   impuestosActivos,
 }: ConstruirColaParams): ItemColaPorHacer[] {
   const items: ItemColaPorHacer[] = [];
-  const idEmpresaActual = empresaId ?? (esGt ? 'empresa-golden-touch' : '');
+  const idEmpresaActual = empresaId ?? (esGt ? ID_EMPRESA_PRINCIPAL : '');
 
   // 1. Facturas del Buzón Móvil
   // Solo facturas que pertenecen a la empresa seleccionada y tienen al menos un archivo adjunto
@@ -166,9 +170,9 @@ export function construirColaPorHacer({
     if (b.estatus !== 'recibida' && b.estatus !== 'en_revision') continue;
 
     // Filtro por empresa
-    const empBuzon = b.empresaId || 'empresa-golden-touch';
+    const empBuzon = b.empresaId || ID_EMPRESA_PRINCIPAL;
     if (esGt) {
-      if (empBuzon !== 'empresa-golden-touch' && !esEmpresaGt({ id: empBuzon })) continue;
+      if (!esIdEmpresaPrincipal(empBuzon) && !esEmpresaGt({ id: empBuzon })) continue;
     } else {
       if (empBuzon !== idEmpresaActual) continue;
     }
@@ -255,8 +259,8 @@ export function construirColaPorHacer({
         items.push({
           id: `compras-${fc.adjuntoId}`,
           origen: 'compras_archivo',
-          empresaId: 'empresa-golden-touch',
-          empresaNombre: 'Golden Touch',
+          empresaId: ID_EMPRESA_PRINCIPAL,
+          empresaNombre: 'MGG',
           codigo: cod,
           tipoDocumento: 'Factura',
           proveedorNombre: provNombre,
@@ -289,8 +293,8 @@ export function construirColaPorHacer({
         items.push({
           id: `compras-${fc.adjuntoId}`,
           origen: 'compras_archivo',
-          empresaId: 'empresa-golden-touch',
-          empresaNombre: 'Golden Touch',
+          empresaId: ID_EMPRESA_PRINCIPAL,
+          empresaNombre: 'MGG',
           codigo: cod,
           tipoDocumento: 'Factura',
           proveedorNombre: provNombre,
@@ -335,8 +339,8 @@ export function construirColaPorHacer({
       items.push({
         id: `orden-${o.id}`,
         origen: 'compras_orden',
-        empresaId: 'empresa-golden-touch',
-        empresaNombre: 'Golden Touch',
+        empresaId: ID_EMPRESA_PRINCIPAL,
+        empresaNombre: 'MGG',
         codigo: o.oc_codigo ?? o.codigo,
         tipoDocumento: 'Factura',
         proveedorNombre: item.proveedorNombre,

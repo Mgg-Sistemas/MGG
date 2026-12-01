@@ -109,7 +109,7 @@ export function configDeJson(v: JsonParametros | null | undefined): ConfigRetenc
     pctIgtf: j.igtf_alicuota == null ? CONFIG_RETENCION_DEFECTO.pctIgtf : n(j.igtf_alicuota),
     ivaAlicuota: n(j.iva_alicuota) || CONFIG_RETENCION_DEFECTO.ivaAlicuota,
     licenciaMunicipal: texto(j.licencia_municipal) ?? texto(j.licencia_numero) ?? texto(j.rim) ?? null,
-    imprimirOriginalYCopia: bool('imprimir_original_copia', true),
+    imprimirOriginalYCopia: bool('imprimir_original_copia', false),
     incluirLogo: bool('comprobante_logo', true),
     incluirFirma: bool('comprobante_firma', true),
     incluirSello: bool('comprobante_sello', true),
@@ -140,7 +140,7 @@ export function jsonDeConfig(c: ConfigRetencion, previo: JsonParametros | null |
     iva_retencion_especial: c.pctIvaEspecial,
     unidad_tributaria: c.valorUt,
     igtf_alicuota: c.pctIgtf,
-    imprimir_original_copia: c.imprimirOriginalYCopia !== false,
+    imprimir_original_copia: c.imprimirOriginalYCopia === true,
     comprobante_logo: c.incluirLogo !== false,
     comprobante_firma: c.incluirFirma !== false,
     comprobante_sello: c.incluirSello !== false,
@@ -160,8 +160,8 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
   const cfg = configDeJson(await leerJsonParametros());
   try {
     const { data: conds } = await supabase.from('retencion_agente_condiciones')
-      .select('condicion, valor, desde, hasta')
-      .is('empresa_id', null)
+      .select('condicion, valor, desde, hasta, empresa_id')
+      .or('empresa_id.is.null,empresa_id.eq.empresa-mgg')
       .eq('condicion', 'contribuyente_especial');
     if (conds && conds.length > 0) {
       const hoy = hoyVenezuela().slice(0, 10);
@@ -170,10 +170,6 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
         .sort((a, b) => String(b.desde).localeCompare(String(a.desde)))[0];
       cfg.esContribuyenteEspecial = vigente ? vigente.valor === true : false;
       cfg.esAgenteRetencionIva = cfg.esContribuyenteEspecial;
-    } else {
-      // Golden Touch es Contribuyente Ordinario ante el SENIAT: no retiene IVA salvo designación formal expresa
-      cfg.esContribuyenteEspecial = false;
-      cfg.esAgenteRetencionIva = false;
     }
   } catch {
     /* fallback seguro */
@@ -566,7 +562,7 @@ export interface FiltroRetenciones {
 export async function listRetenciones(f: FiltroRetenciones = {}): Promise<RetencionPracticada[]> {
   const conDocumentos = await tablaDisponible('retencion_documentos');
   const columnas = conDocumentos
-    ? '*, retencion_documentos(tipo_documento, factura_afectada_nro, factura_total, exento)'
+    ? '*, retencion_documentos(tipo_documento, factura_afectada_nro, factura_total, exento, orden_id, compra_directa_id, servicio_directo_id)'
     : '*';
   const filas = await todasLasFilas<Record<string, unknown>>((desde, hasta) => {
     let q = (supabase.from(T_RETENCIONES).select(columnas) as any)
@@ -581,12 +577,144 @@ export async function listRetenciones(f: FiltroRetenciones = {}): Promise<Retenc
     if (f.desde) q = q.gte('factura_fecha', f.desde);
     if (f.hasta) q = q.lte('factura_fecha', f.hasta);
     if (f.docId) q = q.or(`orden_id.eq.${f.docId},compra_directa_id.eq.${f.docId},servicio_directo_id.eq.${f.docId}`);
-    // Multi-empresa: la columna la pone/copia la base (R13). Solo filtra si se pidió.
-    if (f.empresaId) q = q.eq('empresa_id', f.empresaId);
+    // Multi-empresa: la columna la pone/copia la base (R13). Para MGG (empresa anfitriona) incluimos legados sin empresa_id.
+    if (f.empresaId) {
+      if (f.empresaId === 'empresa-mgg') {
+        q = q.or('empresa_id.eq.empresa-mgg,empresa_id.is.null');
+      } else {
+        q = q.eq('empresa_id', f.empresaId);
+      }
+    }
     if (!f.incluirAnuladas) q = q.neq('estado', 'anulada');
     return q;
   });
-  return filas.map((r) => aRetencion(r));
+  const resultado = filas.map((r) => aRetencion(r));
+  await enriquecerCodigosDocumentos(resultado).catch(() => {});
+  return resultado;
+}
+
+/**
+ * Enriquece en lote las retenciones consultando los códigos legibles de órdenes (OC o CS),
+ * compras directas y servicios directos asociados para mostrarlos sin requerir joins manuales.
+ */
+export async function enriquecerCodigosDocumentos(retenciones: RetencionPracticada[]): Promise<void> {
+  if (!retenciones.length) return;
+  const ordenIds = new Set<string>();
+  const compraIds = new Set<string>();
+  const servicioIds = new Set<string>();
+  const docIds = new Set<string>();
+
+  for (const r of retenciones) {
+    if (r.docId) {
+      if (r.docKind === 'oc') ordenIds.add(r.docId);
+      else if (r.docKind === 'compra_directa') compraIds.add(r.docId);
+      else if (r.docKind === 'servicio_directo') servicioIds.add(r.docId);
+    }
+    if (r.documentoId) docIds.add(r.documentoId);
+  }
+
+  const docIdAOrdenId = new Map<string, string>();
+  if (docIds.size > 0) {
+    try {
+      const { data: puente } = await supabase
+        .from('retencion_documento_origenes')
+        .select('documento_id, orden_id, compra_directa_id, servicio_directo_id')
+        .in('documento_id', Array.from(docIds));
+      for (const p of (puente ?? []) as Record<string, unknown>[]) {
+        const docId = String(p.documento_id);
+        if (p.orden_id) {
+          ordenIds.add(String(p.orden_id));
+          docIdAOrdenId.set(docId, String(p.orden_id));
+        }
+        if (p.compra_directa_id) compraIds.add(String(p.compra_directa_id));
+        if (p.servicio_directo_id) servicioIds.add(String(p.servicio_directo_id));
+      }
+    } catch { /* best effort */ }
+
+    try {
+      const { data: docs } = await supabase
+        .from('retencion_documentos')
+        .select('id, orden_id, compra_directa_id, servicio_directo_id')
+        .in('id', Array.from(docIds));
+      for (const d of (docs ?? []) as Record<string, unknown>[]) {
+        const docId = String(d.id);
+        if (d.orden_id && !docIdAOrdenId.has(docId)) {
+          ordenIds.add(String(d.orden_id));
+          docIdAOrdenId.set(docId, String(d.orden_id));
+        }
+        if (d.compra_directa_id) compraIds.add(String(d.compra_directa_id));
+        if (d.servicio_directo_id) servicioIds.add(String(d.servicio_directo_id));
+      }
+    } catch { /* best effort */ }
+
+    try {
+      const { data: porOrigen } = await supabase
+        .from('retencion_documentos_por_origen')
+        .select('documento_id, origen_id, origen_tipo')
+        .in('documento_id', Array.from(docIds));
+      for (const po of (porOrigen ?? []) as Record<string, unknown>[]) {
+        const docId = String(po.documento_id);
+        const origId = String(po.origen_id ?? '');
+        if (po.origen_tipo === 'oc' && origId && !docIdAOrdenId.has(docId)) {
+          ordenIds.add(origId);
+          docIdAOrdenId.set(docId, origId);
+        }
+      }
+    } catch { /* best effort */ }
+  }
+
+  const codigos = new Map<string, { codigo: string; kind: DocKind }>();
+  const promesas: Promise<unknown>[] = [];
+
+  if (ordenIds.size > 0) {
+    promesas.push(
+      (async () => {
+        try {
+          const { data } = await supabase.from('ordenes').select('id, oc_codigo, codigo').in('id', Array.from(ordenIds));
+          for (const o of (data ?? []) as { id: string; oc_codigo: string | null; codigo: string | null }[]) {
+            const cod = o.oc_codigo || o.codigo;
+            if (cod) codigos.set(o.id, { codigo: cod, kind: 'oc' });
+          }
+        } catch { /* best effort */ }
+      })()
+    );
+  }
+  if (compraIds.size > 0) {
+    promesas.push(
+      (async () => {
+        try {
+          const { data } = await supabase.from('compras_directas').select('id, codigo').in('id', Array.from(compraIds));
+          for (const c of (data ?? []) as { id: string; codigo: string | null }[]) {
+            if (c.codigo) codigos.set(c.id, { codigo: c.codigo, kind: 'compra_directa' });
+          }
+        } catch { /* best effort */ }
+      })()
+    );
+  }
+  if (servicioIds.size > 0) {
+    promesas.push(
+      (async () => {
+        try {
+          const { data } = await supabase.from('servicios_directos').select('id, codigo').in('id', Array.from(servicioIds));
+          for (const s of (data ?? []) as { id: string; codigo: string | null }[]) {
+            if (s.codigo) codigos.set(s.id, { codigo: s.codigo, kind: 'servicio_directo' });
+          }
+        } catch { /* best effort */ }
+      })()
+    );
+  }
+
+  await Promise.allSettled(promesas);
+
+  for (const r of retenciones) {
+    const oid = r.docId || (r.documentoId ? docIdAOrdenId.get(r.documentoId) : null);
+    if (oid && codigos.has(oid)) {
+      const match = codigos.get(oid)!;
+      r.docCodigo = match.codigo;
+      r.docId = oid;
+      r.docKind = match.kind;
+    }
+  }
 }
 
 /** Los períodos que tienen retenciones, del más nuevo al más viejo. */

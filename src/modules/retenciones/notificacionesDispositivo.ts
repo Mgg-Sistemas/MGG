@@ -9,7 +9,14 @@
 
 import { reproducirSonidoFacturaNueva } from './soundRetenciones';
 import type { FacturaExternaBuzon } from './facturasBuzon.repository';
-import { registrarServiceWorkerPush } from '@/shared/lib/webpush';
+import {
+  activarNotificaciones,
+  isModuloNotifActivo,
+  isPushPreferenciaActiva,
+  normalizarUrlNotificacion,
+  obtenerSwActivo,
+  registrarServiceWorkerPush,
+} from '@/shared/lib/webpush';
 
 const PREF_AVISOS_PANTALLA = 'gt.retenciones.avisos_pantalla';
 
@@ -36,6 +43,7 @@ export function getEstadoPermisoNotificacion(): 'granted' | 'denied' | 'default'
 /** Comprueba si el usuario tiene activados los avisos en pantalla en este equipo */
 export function isAvisosPantallaHabilitados(): boolean {
   if (typeof window === 'undefined') return _avisosMemoria;
+  if (!isPushPreferenciaActiva() || !isModuloNotifActivo('retenciones')) return false;
   const v = localStorage.getItem(PREF_AVISOS_PANTALLA);
   return v === null ? true : v === '1';
 }
@@ -55,13 +63,14 @@ export async function solicitarPermisoAvisos(): Promise<'granted' | 'denied' | '
   if (!isNotificacionesSoportadas()) return 'unsupported';
 
   try {
-    // Asegurar registro del Service Worker en navegadores móviles/PWA
+    // Asegurar registro del Service Worker y sincronizar preferencia global en Ajustes
     void registrarServiceWorkerPush();
-    const perm = await Notification.requestPermission();
-    if (perm === 'granted') {
+    const res = await activarNotificaciones();
+    if (res.ok || Notification.permission === 'granted') {
       setAvisosPantallaHabilitados(true);
+      return 'granted';
     }
-    return perm;
+    return Notification.permission;
   } catch (e) {
     console.warn('Error al solicitar permiso de notificación:', e);
     return 'unsupported';
@@ -94,7 +103,7 @@ function activarAlertaTitulo(textoAviso: string): void {
   let alternar = false;
 
   _intervaloTitulo = window.setInterval(() => {
-    document.title = alternar ? textoAviso : (_tituloOriginal || 'Golden Touch');
+    document.title = alternar ? textoAviso : (_tituloOriginal || 'Mineral Group Guayana');
     alternar = !alternar;
   }, 1000);
 
@@ -152,30 +161,18 @@ export function lanzarAvisoFactura(
 
   // 5. Notificación nativa del sistema operativo (móvil y escritorio)
   if (isNotificacionesSoportadas() && Notification.permission === 'granted') {
-    const notifOptions: NotificationOptions = {
+    const tag = fac.id ? `mgg-factura-${fac.id}` : 'mgg-factura-nueva';
+    const notifOptions: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
       body: cuerpo,
       icon: '/android-chrome-192x192.png',
       badge: '/favicon-32x32.png',
-      tag: fac.id ? `gt-factura-${fac.id}` : 'gt-factura-nueva',
-      data: { url: '/retenciones' },
+      tag,
+      renotify: true,
+      vibrate: [200, 100, 200],
+      data: { url: normalizarUrlNotificacion('#/app/retenciones') },
     };
 
-    // Vía Service Worker (imprescindible en Chrome Android y PWA móviles donde new Notification() es ilegal)
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.showNotification(titulo, notifOptions))
-        .catch(() => {
-          try {
-            const notif = new Notification(titulo, notifOptions);
-            notif.onclick = () => {
-              if (typeof window !== 'undefined') window.focus();
-              notif.close();
-            };
-          } catch {
-            /* Fallback si el navegador no permite ninguno */
-          }
-        });
-    } else {
+    const emitirFallback = () => {
       try {
         const notif = new Notification(titulo, notifOptions);
         notif.onclick = () => {
@@ -183,9 +180,19 @@ export function lanzarAvisoFactura(
           notif.close();
         };
       } catch {
-        /* Silenciar si el navegador no permite Notification */
+        /* Fallback si el navegador no permite Notification directo (p.ej. Android Chrome PWA) */
       }
-    }
+    };
+
+    void obtenerSwActivo()
+      .then((reg) => {
+        if (reg && 'showNotification' in reg) {
+          return reg.showNotification(titulo, notifOptions).catch(() => emitirFallback());
+        }
+        emitirFallback();
+        return undefined;
+      })
+      .catch(() => emitirFallback());
   }
 }
 

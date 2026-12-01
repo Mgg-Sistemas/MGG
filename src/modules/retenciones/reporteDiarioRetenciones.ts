@@ -52,7 +52,7 @@ function tipoLabel(tipo: string): 'ISLR' | 'IVA' | 'ISAE (Municipal)' {
 
 function resolverEmpresaIdRet(r: { empresaId?: string | null }, baseId: string, mapaIds: Set<string>): string {
   const raw = r.empresaId?.trim();
-  if (!raw || raw === 'empresa-golden-touch' || raw === 'gt-default' || raw === 'golden_touch' || raw === '1') {
+  if (!raw || raw === 'empresa-mgg' || raw === 'mgg' || raw === 'mgg-default' || raw === 'mineral-group' || raw === '1') {
     return baseId;
   }
   return mapaIds.has(raw) ? raw : baseId;
@@ -76,8 +76,8 @@ export function normalizarEmpresasRetencion(
   let principal = base.find((e) => esEmpresaGt(e)) ?? base[0];
   if (!principal) {
     principal = {
-      id: 'empresa-golden-touch',
-      clave: 'MGG',
+      id: 'empresa-mgg',
+      clave: 'mgg',
       nombre: 'Mineral Group Guayana, C.A.',
       nombreCorto: 'MGG',
       rif: 'J-50221930-7',

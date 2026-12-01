@@ -130,7 +130,7 @@ export function PeriodosRetencion({
     <div>
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.6rem' }}>
         <span style={{ background: 'rgba(255, 138, 0, 0.12)', color: 'var(--primary)', border: '1px solid rgba(255, 138, 0, 0.25)', padding: '2px 8px', borderRadius: 4, fontWeight: 600, fontSize: '.82rem' }}>
-          🏢 {empresaNombre || 'Golden Touch'}
+          🏢 {empresaNombre || 'Mineral Group Guayana'}
         </span>
         <div style={{ display: 'flex', gap: '.2rem', alignItems: 'center' }}>
           <button type="button" className="btn btn-sm btn-ghost" aria-label="Año anterior" onClick={() => setAnio((a) => a - 1)}>‹</button>

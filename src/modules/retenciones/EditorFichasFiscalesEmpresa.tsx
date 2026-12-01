@@ -53,11 +53,21 @@ export function EditorFichasFiscalesEmpresa({
       getConfigRetencion().catch(() => null),
     ]);
     setDisponible(hay);
-    setEmpresas(lista);
     if (cfg) {
       setMultiempresaActivo(cfg.multiempresaActivo !== false);
       setCfgRetencion(cfg);
     }
+    const listaNormalizada = lista.map((e) => {
+      if (esEmpresaGt(e) && cfg) {
+        return {
+          ...e,
+          imprimirOriginalYCopia: cfg.imprimirOriginalYCopia === true,
+          esContribuyenteEspecial: cfg.esContribuyenteEspecial === true,
+        };
+      }
+      return e;
+    });
+    setEmpresas(listaNormalizada);
   }, []);
 
   useEffect(() => {
@@ -72,7 +82,7 @@ export function EditorFichasFiscalesEmpresa({
       toast(
         activo
           ? 'Modo Multi-Empresa activado: conmutador y buzones segregados disponibles.'
-          : 'Modo Empresa Única activado: módulo anclado a Golden Touch 1127 C.A.',
+          : 'Modo Empresa Única activado: módulo anclado a Mineral Group Guayana C.A.',
         'info'
       );
       onEmpresaCambiada?.();
@@ -127,7 +137,7 @@ export function EditorFichasFiscalesEmpresa({
 
   const handleEliminar = async (emp: EmpresaReceptora) => {
     if (esEmpresaGt(emp)) {
-      toast('Golden Touch es la empresa base del sistema y no puede eliminarse.', 'warning');
+      toast('Mineral Group Guayana es la empresa base del sistema y no puede eliminarse.', 'warning');
       return;
     }
     if (!window.confirm(`¿Seguro que deseas eliminar a «${emp.nombreCorto || emp.nombre}»? Si tiene facturas asociadas en el buzón, la base requerirá desactivarla.`)) {
@@ -189,7 +199,7 @@ export function EditorFichasFiscalesEmpresa({
             <p className="muted" style={{ margin: '.25rem 0 0', fontSize: '.8rem', maxWidth: '650px', lineHeight: 1.4 }}>
               {multiempresaActivo
                 ? 'El módulo opera con selector de empresas, segregación de buzón móvil y libros fiscales independientes para cada RIF.'
-                : 'El módulo opera anclado exclusivamente a Golden Touch 1127 C.A. (Empresa Base). Se oculta el banner de cambio de empresa en la vista principal para simplificar la interfaz.'}
+                : 'El módulo opera anclado exclusivamente a Mineral Group Guayana C.A. (Empresa Base). Se oculta el banner de cambio de empresa en la vista principal para simplificar la interfaz.'}
             </p>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '.6rem', cursor: puedeEditar ? 'pointer' : 'default', fontWeight: 700, fontSize: '.88rem', color: '#f8fafc' }}>
@@ -445,16 +455,37 @@ export function EditorFichasFiscalesEmpresa({
               >
                 {/* Información de la empresa */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '.75rem', flex: '1 1 340px' }}>
-                  <div
-                    style={{
-                      width: '12px',
-                      height: '12px',
-                      borderRadius: '50%',
-                      background: e.colorBadge || '#2563eb',
-                      flexShrink: 0,
-                    }}
-                    title={`Color identificador: ${e.colorBadge}`}
-                  />
+                  {e.logoUrl ? (
+                    <div
+                      style={{
+                        width: '44px',
+                        height: '28px',
+                        borderRadius: '4px',
+                        background: '#ffffff',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        overflow: 'hidden',
+                        border: '1px solid rgba(255, 255, 255, 0.15)',
+                        padding: '1px',
+                        flexShrink: 0,
+                      }}
+                      title="Logo propio cargado"
+                    >
+                      <img src={e.logoUrl} alt="Logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        width: '12px',
+                        height: '12px',
+                        borderRadius: '50%',
+                        background: e.colorBadge || '#2563eb',
+                        flexShrink: 0,
+                      }}
+                      title={`Color identificador: ${e.colorBadge}`}
+                    />
+                  )}
 
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>

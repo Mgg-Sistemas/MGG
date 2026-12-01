@@ -64,7 +64,7 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
   useRealtime(['retencion_agente_condiciones'], () => { void cargar(); });
 
   const hoy = hoyIso();
-  const empresaNombre = empresas.find((e) => e.id === empresaId)?.nombre ?? 'Golden Touch 1127 C.A.';
+  const empresaNombre = empresas.find((e) => e.id === empresaId)?.nombre ?? 'Mineral Group Guayana C.A.';
 
   // Condiciones vigentes hoy: en Venezuela, solo la calificación formal como Contribuyente Especial otorga la cualidad
   const vIva = historial ? condicionVigente(historial, 'IVA', 'agente_retencion', hoy) : null;

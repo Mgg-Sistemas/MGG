@@ -26,6 +26,7 @@ import {
   generarQrVerificacion, razonSocialAgente, type ModoEjemplar, type EjemplarPdf,
 } from './comprobanteRetencionPdf';
 import { EMPRESA_EMAIL, type ConfigRetencion } from './retencionesCalculo';
+import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import type { RetencionPracticada } from './retencionesFiscal.repository';
 
 const esRetencionCero = (r: Pick<RetencionPracticada, 'porcentaje' | 'montoRetenido'>) =>
@@ -174,6 +175,7 @@ export interface OpcionesArcPdf {
   ejemplar?: EjemplarPdf | null;
   modoEjemplar?: ModoEjemplar;
   imprimirOriginalYCopia?: boolean;
+  empresaId?: string | null;
 }
 
 /**
@@ -205,7 +207,7 @@ export async function generarDocComprobanteArcPdf(
   const ejemplar = opciones.ejemplar ?? null;
 
   // Carga de elementos digitales desde Parámetros del módulo
-  const { logoDataUrl, firmaDataUrl, selloDataUrl } = await cargarElementosDigitales().catch(() => ({
+  const { logoDataUrl, firmaDataUrl, selloDataUrl } = await cargarElementosDigitales(hoyVenezuela(), opciones.empresaId).catch(() => ({
     logoDataUrl: null, firmaDataUrl: null, selloDataUrl: null,
   }));
 
@@ -479,7 +481,7 @@ export async function anexarPaginasArcPdf(
   opciones: OpcionesArcPdf = {},
   docExistente?: any,
 ): Promise<any> {
-  const permitirDoble = opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia ?? true;
+  const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   const modo: ModoEjemplar = opciones.modoEjemplar || (!permitirDoble ? 'estandar' : 'ambos');
   let doc = docExistente;
 
@@ -523,7 +525,7 @@ export async function verComprobanteArcPdf(
   }
   const disp = await consultarElementosDigitales();
 
-  const permitirDoble = opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia ?? true;
+  const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar
     ?? (!permitirDoble ? 'estandar' : ((typeof localStorage !== 'undefined' ? localStorage.getItem('retenciones:modoEjemplar') as ModoEjemplar : null) || 'ambos'));
   let conLogo = disp.tieneLogo && (opciones.incluirLogo ?? (config?.incluirLogo ?? true));

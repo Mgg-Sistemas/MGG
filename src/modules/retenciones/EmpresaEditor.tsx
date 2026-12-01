@@ -16,7 +16,7 @@ import { useState, useEffect, type FormEvent } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { completarRif, formatearRif } from '@/shared/lib/rif';
 import {
-  guardarEmpresaReceptora, faltaEnEmpresa,
+  guardarEmpresaReceptora, faltaEnEmpresa, subirLogoEmpresaReceptora,
   type EmpresaReceptora, type EmpresaReceptoraInput,
 } from './empresasReceptoras.repository';
 import { esEmpresaGt } from './empresaActual';
@@ -62,29 +62,58 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
   const [licenciaMunicipal, setLicenciaMunicipal] = useState(empresa?.licenciaMunicipal ?? '');
   const [imprimirOriginalYCopia, setImprimirOriginalYCopia] = useState<boolean>(() => {
     if (esGt && configGt?.imprimirOriginalYCopia !== undefined) {
-      return configGt.imprimirOriginalYCopia !== false;
+      return configGt.imprimirOriginalYCopia === true;
     }
     if (empresa?.imprimirOriginalYCopia !== undefined) {
-      return empresa.imprimirOriginalYCopia !== false;
+      return empresa.imprimirOriginalYCopia === true;
     }
-    return !esGt;
+    return false;
   });
   const [esContribuyenteEspecial, setEsContribuyenteEspecial] = useState(empresa?.esContribuyenteEspecial === true);
+  const [logoUrl, setLogoUrl] = useState(empresa?.logoUrl ?? '');
+  const [subiendoLogo, setSubiendoLogo] = useState(false);
 
-  // Sincronizar preferencia de emisión (Original y Copia vs Solo Original) para Golden Touch desde la configuración global
+  useEffect(() => {
+    if (empresa?.logoUrl !== undefined) {
+      setLogoUrl(empresa.logoUrl || '');
+    }
+  }, [empresa?.logoUrl]);
+
+  const manejarArchivoLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arch = e.target.files?.[0];
+    if (!arch) return;
+    if (arch.size > 2 * 1024 * 1024) {
+      toast('El logo debe pesar menos de 2 MB.', 'error');
+      return;
+    }
+    setSubiendoLogo(true);
+    try {
+      const idClave = empresa?.id || empresa?.clave || 'temp_logo';
+      const url = await subirLogoEmpresaReceptora(idClave, arch);
+      setLogoUrl(url);
+      toast('Logo cargado correctamente. Pulsa Guardar para aplicar.', 'success');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'No se pudo cargar el logo.', 'error');
+    } finally {
+      setSubiendoLogo(false);
+      e.target.value = '';
+    }
+  };
+
+  // Sincronizar preferencia de emisión (Original y Copia vs Solo Original): por defecto Solo Original (false)
   useEffect(() => {
     if (esGt) {
       if (configGt?.imprimirOriginalYCopia !== undefined) {
-        setImprimirOriginalYCopia(configGt.imprimirOriginalYCopia !== false);
+        setImprimirOriginalYCopia(configGt.imprimirOriginalYCopia === true);
       } else {
         void getConfigRetencion().then((c) => {
           if (c && c.imprimirOriginalYCopia !== undefined) {
-            setImprimirOriginalYCopia(c.imprimirOriginalYCopia !== false);
+            setImprimirOriginalYCopia(c.imprimirOriginalYCopia === true);
           }
         }).catch(() => {});
       }
     } else if (empresa?.imprimirOriginalYCopia !== undefined) {
-      setImprimirOriginalYCopia(empresa.imprimirOriginalYCopia !== false);
+      setImprimirOriginalYCopia(empresa.imprimirOriginalYCopia === true);
     }
   }, [esGt, configGt, empresa?.imprimirOriginalYCopia]);
 
@@ -125,6 +154,7 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
         alicuotaMunicipal: alicuotaMunicipal.trim() === '' ? undefined : Number(alicuotaMunicipal),
         imprimirOriginalYCopia,
         esContribuyenteEspecial,
+        logoUrl: logoUrl.trim() || undefined,
       };
     }
 
@@ -142,6 +172,7 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
         alicuotaMunicipal: alicuotaMunicipal.trim() === '' ? undefined : Number(alicuotaMunicipal),
         imprimirOriginalYCopia,
         esContribuyenteEspecial,
+        logoUrl: logoUrl.trim() || undefined,
       };
     }
 
@@ -161,6 +192,7 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
       municipio: prev?.municipio,
       estado: prev?.estado,
       licenciaMunicipal: prev?.licenciaMunicipal,
+      logoUrl: logoUrl.trim() || undefined,
     };
     if (verContacto) {
       base.colorBadge = colorBadge;
@@ -189,7 +221,7 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
           const cfgActual = await getConfigRetencion();
           await guardarConfigRetencion({
             ...cfgActual,
-            imprimirOriginalYCopia: emp.imprimirOriginalYCopia !== false,
+            imprimirOriginalYCopia: emp.imprimirOriginalYCopia === true,
             licenciaMunicipal: emp.licenciaMunicipal ?? cfgActual.licenciaMunicipal,
             alicuotaMunicipal: emp.alicuotaMunicipal,
           });
@@ -320,6 +352,36 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
           </div>
         </div>
       )}
+
+      {/* ── Logo propio de la empresa (para comprobantes PDF) ── */}
+      <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', padding: '.75rem .9rem', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '8px', border: '1px solid var(--border)' }}>
+        <div style={{ width: '90px', height: '52px', borderRadius: '6px', overflow: 'hidden', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)', flexShrink: 0 }}>
+          {logoUrl ? (
+            <img src={logoUrl} alt="Logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+          ) : (
+            <span style={{ fontSize: '.72rem', color: '#64748b', textAlign: 'center', fontWeight: 500, padding: '0 4px' }}>Sin logo</span>
+          )}
+        </div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <label style={etq}>Logo de la empresa (comprobantes de retención emitidos)</label>
+          <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap', marginTop: '.25rem' }}>
+            <label className="btn btn-sm btn-ghost" style={{ cursor: 'pointer', margin: 0, border: '1px solid var(--border)', display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}>
+              <span>📁 {subiendoLogo ? 'Cargando…' : (logoUrl ? 'Cambiar logo' : 'Subir logo (PNG/JPG)')}</span>
+              <input type="file" accept="image/png,image/jpeg,image/webp" style={{ display: 'none' }} disabled={subiendoLogo} onChange={manejarArchivoLogo} />
+            </label>
+            {logoUrl && (
+              <button type="button" className="btn btn-sm btn-ghost" style={{ color: 'var(--danger, #ef4444)', border: '1px solid rgba(239, 68, 68, 0.3)' }} onClick={() => setLogoUrl('')}>
+                ✕ Quitar logo
+              </button>
+            )}
+          </div>
+          <div className="muted" style={{ fontSize: '.72rem', marginTop: '.3rem' }}>
+            {esGt
+              ? 'Logo oficial de Mineral Group Guayana, C.A.'
+              : 'Sustituye al logo de Mineral Group Guayana en los comprobantes PDF que emita esta empresa receptora.'}
+          </div>
+        </div>
+      </div>
 
       {error && <div className="aviso error sm"><span className="aviso-icono">⚠️</span><div>{error}</div></div>}
 

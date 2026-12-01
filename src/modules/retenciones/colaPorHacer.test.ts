@@ -26,8 +26,8 @@ function mockOrden(id: string, over: Partial<Orden> = {}): Orden {
 function mockBuzon(id: string, over: Partial<FacturaBuzon> = {}): FacturaBuzon {
   return {
     id,
-    empresaId: 'empresa-golden-touch',
-    empresaNombre: 'Golden Touch',
+    empresaId: 'empresa-mgg',
+    empresaNombre: 'Mineral Group Guayana',
     tipoDocumento: 'factura',
     proveedorNombre: 'Proveedor Buzon',
     proveedorRif: 'J-12345678-0',
@@ -86,7 +86,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       };
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [],
@@ -105,7 +105,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       const buzonConAdjuntos = mockBuzon('b-con-adjunto');
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [buzonSinAdjuntos, buzonConAdjuntos],
         facturasCompras: [],
@@ -121,7 +121,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
     it('incluye siempre facturas válidas de Compras (todas traen adjuntoId y path)', () => {
       const fc = mockFacturaOrigen('oc-compras-1');
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [fc],
@@ -137,16 +137,16 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
   });
 
   describe('Regla multi-empresa: cola independiente por empresa', () => {
-    it('para Golden Touch: muestra facturas de buzón de GT y compras de GT, pero no de filiales', () => {
-      const buzonGt = mockBuzon('b-gt', { empresaId: 'empresa-golden-touch' });
+    it('para MGG: muestra facturas de buzón de MGG y compras de MGG, pero no de filiales', () => {
+      const buzonMgg = mockBuzon('b-gt', { empresaId: 'empresa-mgg' });
       const buzonFilial = mockBuzon('b-filial', { empresaId: 'empresa-filial-1' });
-      const fcGt = mockFacturaOrigen('oc-gt');
+      const fcMgg = mockFacturaOrigen('oc-gt');
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
-        facturasBuzon: [buzonGt, buzonFilial],
-        facturasCompras: [fcGt],
+        facturasBuzon: [buzonMgg, buzonFilial],
+        facturasCompras: [fcMgg],
         pendientesOrdenes: [],
         registradas: registradasVacias,
         practica: practicaDefecto,
@@ -158,22 +158,22 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       expect(ids).not.toContain('buzon-b-filial');
     });
 
-    it('para empresa filial: muestra solo facturas de buzón de esa filial, sin compras ni órdenes de GT', () => {
-      const buzonGt = mockBuzon('b-gt', { empresaId: 'empresa-golden-touch' });
+    it('para empresa filial: muestra solo facturas de buzón de esa filial, sin compras ni órdenes de MGG', () => {
+      const buzonMgg = mockBuzon('b-gt', { empresaId: 'empresa-mgg' });
       const buzonFilial1 = mockBuzon('b-filial1', { empresaId: 'empresa-filial-1' });
       const buzonFilial2 = mockBuzon('b-filial2', { empresaId: 'empresa-filial-2' });
-      const fcGt = mockFacturaOrigen('oc-gt');
-      const ordenGt: RetencionItem = {
+      const fcMgg = mockFacturaOrigen('oc-gt');
+      const ordenMgg: RetencionItem = {
         orden: mockOrden('oc-gt-orden', { factura_recepcion_path: 'oc-gt-orden/factura.pdf' }),
-        proveedorNombre: 'Prov GT',
+        proveedorNombre: 'Prov MGG',
       };
 
       const cola = construirColaPorHacer({
         empresaId: 'empresa-filial-1',
         esGt: false,
-        facturasBuzon: [buzonGt, buzonFilial1, buzonFilial2],
-        facturasCompras: [fcGt],
-        pendientesOrdenes: [ordenGt],
+        facturasBuzon: [buzonMgg, buzonFilial1, buzonFilial2],
+        facturasCompras: [fcMgg],
+        pendientesOrdenes: [ordenMgg],
         registradas: registradasVacias,
         practica: practicaDefecto,
       });
@@ -197,7 +197,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       };
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [fc],
@@ -220,7 +220,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       const descartada = mockBuzon('b-descartada', { estatus: 'descartada' });
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [recibida, enRevision, retenida, descartada],
         facturasCompras: [],
@@ -251,7 +251,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       };
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [fc],
@@ -277,7 +277,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       };
 
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [fc],
@@ -293,7 +293,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
     it('asigna el soporte físico correspondiente según soportesFisicos', () => {
       const fc = mockFacturaOrigen('oc-con-fisico');
       const cola = construirColaPorHacer({
-        empresaId: 'empresa-golden-touch',
+        empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
         facturasCompras: [fc],

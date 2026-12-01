@@ -89,19 +89,39 @@ export function CompartirWhatsapp({ texto, fotos, onAccion }: { texto: string; f
   }
 
   async function copiar() {
+    let copiadoOk = false;
     try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(mensaje);
-      else {
-        // Navegador viejo o sin permiso: se copia con un textarea escondido.
-        const ta = document.createElement('textarea');
-        ta.value = mensaje; ta.style.position = 'fixed'; ta.style.opacity = '0';
-        document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(mensaje);
+        copiadoOk = true;
       }
+    } catch {
+      // Fallback a textarea si el portapapeles moderno rechaza permiso o falta foco
+    }
+
+    if (!copiadoOk) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = mensaje;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        copiadoOk = document.execCommand('copy');
+        ta.remove();
+      } catch {
+        copiadoOk = false;
+      }
+    }
+
+    if (copiadoOk) {
       setCopiado(true);
       onAccion?.();
-      toast('Mensaje copiado', 'success');
+      toast('Mensaje copiado al portapapeles', 'success');
       setTimeout(() => setCopiado(false), 2500);
-    } catch { toast('No se pudo copiar. Mantén el dedo sobre el texto para copiarlo.', 'error'); }
+    } else {
+      toast('No se pudo copiar automáticamente. Mantén presionado el texto para copiarlo.', 'error');
+    }
   }
 
   return (
@@ -134,8 +154,13 @@ export function CompartirWhatsapp({ texto, fotos, onAccion }: { texto: string; f
           onClick={(e) => void compartir(e)}>
           📲 Enviar por WhatsApp
         </a>
-        <button type="button" className="btn btn-ghost btn-grande" onClick={() => void copiar()}>
-          {copiado ? '✅ Copiado' : '📋 Copiar'}
+        <button
+          type="button"
+          className="btn btn-ghost btn-grande"
+          onClick={() => void copiar()}
+          title="Copiar texto al portapapeles (puedes volver a copiar cuantas veces lo requieras)"
+        >
+          {copiado ? '✅ ¡Copiado!' : '📋 Copiar'}
         </button>
       </div>
       {puedeCompartir && !conFotos && (

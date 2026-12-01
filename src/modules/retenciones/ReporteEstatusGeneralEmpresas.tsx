@@ -12,7 +12,7 @@ import { diaVE, hoyVE } from '@/modules/tesoreria/tasas.repository';
 import { type ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
 import { listRetenciones, type RetencionPracticada } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import { listEmpresasReceptoras, type EmpresaReceptora } from './empresasReceptoras.repository';
-import { esEmpresaGt } from './empresaActual';
+import { esEmpresaGt, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
 import { rangoDePeriodo, formatoMonto, retenidoBs, type PeriodoReporte, type EleccionPeriodo, type Rango } from './reportesRetenciones';
 import { previewExcelArchivo, previewPdf } from '@/shared/lib/reportePreview';
 import { MARGEN_PDF, textoPdf } from '@/modules/libroFiscal/pdfComun';
@@ -110,18 +110,18 @@ export function ReporteEstatusGeneralEmpresas({
     });
   }, [retenciones, rango]);
 
-  // Lista de empresas unificando GT si no está explícitamente en la lista
+  // Lista de empresas unificando empresa principal (MGG) si no está explícitamente en la lista
   const todasEmpresas = useMemo(() => {
     const list = [...empresas];
-    const tieneGt = list.some((e) => esEmpresaGt(e));
-    if (!tieneGt) {
+    const tienePrincipal = list.some((e) => esEmpresaGt(e));
+    if (!tienePrincipal) {
       list.unshift({
-        id: 'empresa-golden-touch',
-        clave: 'GT',
-        nombre: 'Golden Touch, C.A.',
-        nombreCorto: 'Golden Touch',
-        rif: 'J-50129993-5',
-        colorBadge: '#ff8a00',
+        id: ID_EMPRESA_PRINCIPAL,
+        clave: 'mgg',
+        nombre: 'Mineral Group Guayana, C.A.',
+        nombreCorto: 'MGG',
+        rif: 'J-50221930-7',
+        colorBadge: '#2563eb',
         activo: true,
         orden: 0,
         esContribuyenteEspecial: config?.esContribuyenteEspecial === true,
@@ -161,14 +161,14 @@ export function ReporteEstatusGeneralEmpresas({
       });
     }
 
-    // Identificador de GT en el mapa
+    // Identificador de la empresa principal (MGG) en el mapa
     const gtEntry = [...mapa.entries()].find(([_, val]) => esEmpresaGt(val));
-    const gtId = gtEntry ? gtEntry[0] : 'empresa-golden-touch';
+    const gtId = gtEntry ? gtEntry[0] : ID_EMPRESA_PRINCIPAL;
 
     for (const r of retencionesEnPeriodo) {
       let targetId = r.empresaId;
       if (!targetId || !mapa.has(targetId)) {
-        if (!targetId || targetId === 'empresa-golden-touch' || targetId === 'gt-default' || targetId === '1') {
+        if (!targetId || esIdEmpresaPrincipal(targetId)) {
           targetId = gtId;
         }
       }

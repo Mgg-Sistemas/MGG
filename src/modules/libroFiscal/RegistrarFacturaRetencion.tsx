@@ -53,6 +53,9 @@ import {
   registrarFactura, type FacturaNueva, type LineaFacturaNueva, type TipoDocumento,
 } from './retencionFacturas.repository';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
+import { registrarReintegroManual } from '@/modules/retenciones/ReintegrosPendientesView';
+import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
+import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
 import { soloImpuestosActivos, admiteDireccion, type ImpuestosActivos, type FichaRetencionVista } from '@/modules/retenciones/impuestosVista';
 import { usePuedePracticarEmpresa } from './practicaEmpresa';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
@@ -61,6 +64,7 @@ import { montoPagadoDeOrden, type MontoPagado } from '@/modules/retenciones/pago
 import { supabase } from '@/shared/lib/supabase';
 import { listRetencionesPendientes, type RetencionItem } from '@/modules/retenciones/retenciones.repository';
 import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
+import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
 
 /** Para calcular mientras se escribe. Lo ilegible lo señala `ilegibles` antes de registrar. */
 const nDec = (v: string) => leerMonto(v) ?? 0;
@@ -197,6 +201,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [avisoRegla, setAvisoRegla] = useState<string | null>(null);
   const [tasaBcv, setTasaBcv] = useState<{ tasa: number | null; nota: string } | null>(null);
 
+  // Modalidad de liquidación / retención:
+  // - deduccion_pago: Retención deducida del pago (pago neto al proveedor, no genera reintegro).
+  // - espera_reintegro: Pago completo al 100% al proveedor (espera reembolso post-pago, genera reintegro pendiente).
+  const [modalidadLiquidacion, setModalidadLiquidacion] = useState<'deduccion_pago' | 'espera_reintegro'>('deduccion_pago');
+
   const [direccion, setDireccion] = useState<DireccionRetencion>(OFRECER_DIRECCION ? (s.direccion ?? 'practicada') : 'practicada');
   const verProveedores = usePermissions().can('proveedores');
   const [proveedorId, setProveedorId] = useState(s.contraparteId ?? '');
@@ -234,8 +243,21 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [archivoFactura, setArchivoFactura] = useState<File | null>(null);
   const [archivoFacturaUrl, setArchivoFacturaUrl] = useState<string | null>(null);
   const [adjuntoExistente, setAdjuntoExistente] = useState<{ nombre: string; bucket: string; path: string } | null>(null);
+  const [soporteRemotoUrl, setSoporteRemotoUrl] = useState<string | null>(null);
 
   const soporteActivo = s.adjunto ?? adjuntoExistente;
+
+  useEffect(() => {
+    let vivo = true;
+    if (soporteActivo) {
+      urlFacturaDeOrigen(soporteActivo)
+        .then((u) => { if (vivo) setSoporteRemotoUrl(u); })
+        .catch(() => { if (vivo) setSoporteRemotoUrl(null); });
+    } else {
+      setSoporteRemotoUrl(null);
+    }
+    return () => { vivo = false; };
+  }, [soporteActivo]);
 
   const [modoOrigen, setModoOrigen] = useState<'oc' | 'buzon' | 'manual'>(() => {
     if (empresaFicha) return 'buzon';
@@ -269,6 +291,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // Modo de ensamblaje de factura estilo Valery Software
   const [modoCaptura, setModoCaptura] = useState<'rapido' | 'valery'>('rapido');
   const [renglonesValery, setRenglonesValery] = useState<RenglonValery[]>([]);
+  const [verComparativaEnsamblada, setVerComparativaEnsamblada] = useState(false);
+  const [soporteOrigenUrl, setSoporteOrigenUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!proveedorId) {
@@ -363,7 +387,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           if (activo) {
             // Aislamiento estricto multiempresa: no mezclar facturas de una empresa en otra
             const filtradas = empresaId
-              ? items.filter((b) => b.empresaId === empresaId || (empresaId === 'empresa-golden-touch' && !b.empresaId))
+              ? items.filter((b) => b.empresaId === empresaId || (esIdEmpresaPrincipal(empresaId) && !b.empresaId))
               : items;
             setBuzonPendientes(filtradas);
           }
@@ -716,7 +740,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   const opcionesBuzon = useMemo(() => {
     const candidatas = empresaId
-      ? buzonPendientes.filter((b) => b.empresaId === empresaId || (empresaId === 'empresa-golden-touch' && !b.empresaId))
+      ? buzonPendientes.filter((b) => b.empresaId === empresaId || (esIdEmpresaPrincipal(empresaId) && !b.empresaId))
       : buzonPendientes;
     return candidatas.map((b) => {
       const nro = b.facturaNumero ? `Factura ${b.facturaNumero}` : 'Sin N°';
@@ -724,7 +748,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const totalTxt = money(b.montoTotal, b.moneda);
       const fechaTxt = fechaCorta(b.facturaFecha || b.createdAt || '');
       const label = `${nro} · ${prov} · ${totalTxt}`;
-      const hint = `${fechaTxt} (${b.empresaNombre || 'GT'}) 📎`;
+      const hint = `${fechaTxt} (${b.empresaNombre || 'MGG'}) 📎`;
       const keywords = [
         nro,
         b.facturaNumero || '',
@@ -1231,6 +1255,25 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       if (modoOrigen === 'buzon' && buzonSeleccionadaId) {
         void actualizarEstatusFacturaBuzon(buzonSeleccionadaId, 'retenida').catch(() => {});
       }
+      // Reintegro pendiente (post-pago): si se pagó el 100% al proveedor, se genera la devolución en Reintegros
+      if (modalidadLiquidacion === 'espera_reintegro') {
+        const empresaTargetId = empresaId || (empresaFicha as unknown as { id?: string })?.id || null;
+        registrarReintegroManual({
+          empresaId: empresaTargetId,
+          ordenId: finalDocKind === 'oc' ? finalDocId : null,
+          codigoOc: finalDocKind === 'oc' && ordenSeleccionadaObj?.oc_codigo ? ordenSeleccionadaObj.oc_codigo : null,
+          numeroComprobante: res.lineas.map((l) => l.numeroComprobante).filter(Boolean).join(', ') || null,
+          proveedor: contraparte || 'Proveedor',
+          proveedorRif: rif || null,
+          facturas: facturaNro ? [facturaNro] : [],
+          fechaEmision: facturaFecha || hoyIso(),
+          moneda: moneda,
+          montoBs: totalRetenidoBs,
+          montoUsd: moneda === 'USD' ? totalRetenido : (tasa > 0 ? totalRetenidoBs / tasa : null),
+          tipoRetencion: res.lineas.map((l) => l.tipo.toUpperCase()).join(', ') || 'Retención',
+          nota: `Retención registrada con pago al 100% · Espera reintegro de ${contraparte || 'proveedor'}`,
+        });
+      }
       // No se cierra aún: se muestra el éxito con «Compartir por WhatsApp».
       setResultado(res);
       setSaving(false);
@@ -1254,6 +1297,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       pagada: !!pagoResultado,
       montoPagado: pagoResultado?.monto ?? null,
       monedaPago: pagoResultado?.moneda ?? null,
+      esperaReintegro: modalidadLiquidacion === 'espera_reintegro' || !!pagoResultado,
+      montoAReintegrar: totalRetenidoBs,
+      montoAReintegrarUsd: moneda === 'USD' ? totalRetenido : (tasa > 0 ? totalRetenidoBs / tasa : null),
     });
     return (
       <Modal title="✅ Retención registrada" size="lg" onClose={cerrar}
@@ -1335,7 +1381,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
             <span style={{ fontSize: '1.05rem' }}>🏢</span>
-            <span>Empresa agente de retención: <strong>{config.razonSocial || 'Golden Touch 1127, C.A.'}</strong> <code style={{ fontSize: '.78rem', padding: '1px 5px' }}>{config.rif || 'J-50129993-5'}</code></span>
+            <span>Empresa agente de retención: <strong>{config.razonSocial || EMPRESA_NOMBRE}</strong> <code style={{ fontSize: '.78rem', padding: '1px 5px' }}>{config.rif || EMPRESA_RIF}</code></span>
           </div>
           <span style={{ fontSize: '.75rem', color: 'var(--text-muted)' }}>
             🛒 Ciclo Compras / OCs + 📱 Buzón Móvil
@@ -2177,6 +2223,33 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   <strong className="mono" style={{ fontSize: '.98rem', color: 'var(--success, #22c55e)' }}>{money(calculoValery.totalFactura, moneda)}</strong>
                 </div>
               </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  style={{ color: 'var(--primary, #f59e0b)', borderColor: 'rgba(245, 158, 11, 0.4)', fontSize: '.78rem' }}
+                  onClick={async () => {
+                    if (archivoFacturaUrl) {
+                      setSoporteOrigenUrl(archivoFacturaUrl);
+                    } else if (soporteActivo) {
+                      try {
+                        const u = await urlFacturaDeOrigen(soporteActivo);
+                        setSoporteOrigenUrl(u);
+                      } catch {
+                        setSoporteOrigenUrl(null);
+                      }
+                    } else {
+                      setSoporteOrigenUrl(null);
+                    }
+                    setVerComparativaEnsamblada(true);
+                  }}
+                  disabled={renglonesValery.length === 0}
+                  title="Ver y comparar la factura ensamblada lado a lado con el soporte físico original"
+                >
+                  👁️ Comparar factura ensamblada vs original
+                </button>
+              </div>
             </div>
           ) : (
             <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap' }}>
@@ -2268,37 +2341,135 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
               {/* Resumen de liquidación al proveedor */}
               {totalRetenido > 0 && (
-                <div
+                  <div
+                    style={{
+                      padding: '.55rem .75rem',
+                      borderRadius: '8px',
+                      background: modalidadLiquidacion === 'deduccion_pago' ? 'rgba(34, 197, 94, 0.06)' : 'rgba(56, 189, 248, 0.07)',
+                      border: `1px solid ${modalidadLiquidacion === 'deduccion_pago' ? 'rgba(34, 197, 94, 0.25)' : 'rgba(56, 189, 248, 0.3)'}`,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                      gap: '.5rem',
+                    }}
+                  >
+                    <div style={{ fontSize: '.84rem' }}>
+                      <span className="muted">Total Factura: </span>
+                      <strong className="mono">{money(totalFacturaNum, moneda)}</strong>
+                      <span className="muted"> − Retención: </span>
+                      <strong className="mono" style={{ color: 'var(--danger, #ef4444)' }}>− {money(totalRetenido, moneda)}</strong>
+                      {modalidadLiquidacion === 'deduccion_pago' ? (
+                        <>
+                          <span style={{ color: 'var(--success, #22c55e)', fontWeight: 700 }}> = Neto a pagar al proveedor: </span>
+                          <strong className="mono" style={{ color: 'var(--success, #22c55e)', fontSize: '1.02rem' }}>
+                            {money(Math.max(0, totalFacturaNum - totalRetenido), moneda)}
+                          </strong>
+                        </>
+                      ) : (
+                        <>
+                          <span style={{ color: '#38bdf8', fontWeight: 700 }}> = Por recuperar de reintegro: </span>
+                          <strong className="mono" style={{ color: '#38bdf8', fontSize: '1.02rem' }}>
+                            {money(totalRetenido, moneda)}
+                          </strong>
+                        </>
+                      )}
+                    </div>
+                    <small className="muted" style={{ fontSize: '.75rem' }}>
+                      {modalidadLiquidacion === 'deduccion_pago'
+                        ? '💡 Pago neto transferido al proveedor (retención descontada al pagar).'
+                        : '🔄 Pago realizado al 100%. El proveedor debe devolver la retención a banco o caja.'}
+                    </small>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* ── Modalidad de Liquidación / Retención (Deducción vs Reintegro) ── */}
+          {direccion === 'practicada' && (
+            <div
+              style={{
+                marginTop: '.65rem',
+                padding: '.7rem .85rem',
+                borderRadius: '8px',
+                border: '1px solid var(--border)',
+                background: 'rgba(255, 255, 255, 0.02)',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.45rem', flexWrap: 'wrap', gap: '.4rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
+                  <span style={{ fontSize: '.95rem' }}>⚖️</span>
+                  <strong style={{ fontSize: '.84rem', color: 'var(--text-normal)' }}>
+                    Modalidad de liquidación del pago al proveedor:
+                  </strong>
+                </div>
+                <span className="muted" style={{ fontSize: '.74rem' }}>
+                  {modalidadLiquidacion === 'deduccion_pago' ? '🔻 Retiene ahora (pago neto)' : '🔺 Retiene después (reembolso post-pago)'}
+                </span>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '.5rem' }}>
+                <label
                   style={{
-                    padding: '.55rem .75rem',
-                    borderRadius: '8px',
-                    background: 'rgba(34, 197, 94, 0.06)',
-                    border: '1px solid rgba(34, 197, 94, 0.25)',
                     display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    flexWrap: 'wrap',
-                    gap: '.5rem',
+                    alignItems: 'flex-start',
+                    gap: '.55rem',
+                    padding: '.55rem .75rem',
+                    borderRadius: '6px',
+                    border: modalidadLiquidacion === 'deduccion_pago' ? '1.5px solid var(--primary, #f59e0b)' : '1px solid var(--border)',
+                    background: modalidadLiquidacion === 'deduccion_pago' ? 'rgba(245, 158, 11, 0.08)' : 'transparent',
+                    cursor: 'pointer',
                   }}
                 >
-                  <div style={{ fontSize: '.84rem' }}>
-                    <span className="muted">Total Factura: </span>
-                    <strong className="mono">{money(totalFacturaNum, moneda)}</strong>
-                    <span className="muted"> − Retención: </span>
-                    <strong className="mono" style={{ color: 'var(--danger, #ef4444)' }}>− {money(totalRetenido, moneda)}</strong>
-                    <span style={{ color: 'var(--success, #22c55e)', fontWeight: 700 }}> = Neto a pagar al proveedor: </span>
-                    <strong className="mono" style={{ color: 'var(--success, #22c55e)', fontSize: '1.02rem' }}>
-                      {money(Math.max(0, totalFacturaNum - totalRetenido), moneda)}
-                    </strong>
+                  <input
+                    type="radio"
+                    name="modalidad_retencion"
+                    checked={modalidadLiquidacion === 'deduccion_pago'}
+                    onChange={() => setModalidadLiquidacion('deduccion_pago')}
+                    style={{ marginTop: '2px' }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '.82rem', color: modalidadLiquidacion === 'deduccion_pago' ? 'var(--primary, #f59e0b)' : 'var(--text-normal)' }}>
+                      🔻 Deducción al pagar (Pago neto)
+                    </div>
+                    <div style={{ fontSize: '.74rem', color: 'var(--text-muted)', lineHeight: 1.35, marginTop: '2px' }}>
+                      Se descontó la retención al pagarle al proveedor. Monto neto cancelado. La cuenta queda saldada inmediatamente (sin reintegro pendiente).
+                    </div>
                   </div>
-                  <small className="muted" style={{ fontSize: '.75rem' }}>
-                    💡 Monto neto exacto que Tesorería transferirá por banco al proveedor.
-                  </small>
-                </div>
-              )}
+                </label>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '.55rem',
+                    padding: '.55rem .75rem',
+                    borderRadius: '6px',
+                    border: modalidadLiquidacion === 'espera_reintegro' ? '1.5px solid #38bdf8' : '1px solid var(--border)',
+                    background: modalidadLiquidacion === 'espera_reintegro' ? 'rgba(56, 189, 248, 0.08)' : 'transparent',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <input
+                    type="radio"
+                    name="modalidad_retencion"
+                    checked={modalidadLiquidacion === 'espera_reintegro'}
+                    onChange={() => setModalidadLiquidacion('espera_reintegro')}
+                    style={{ marginTop: '2px' }}
+                  />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '.82rem', color: modalidadLiquidacion === 'espera_reintegro' ? '#38bdf8' : 'var(--text-normal)' }}>
+                      🔺 Espera reintegro del proveedor (Pago 100%)
+                    </div>
+                    <div style={{ fontSize: '.74rem', color: 'var(--text-muted)', lineHeight: 1.35, marginTop: '2px' }}>
+                      Se canceló el 100% de la factura antes de retener. La emisión genera una devolución pendiente en el módulo de Reintegros para cobranza y conciliación.
+                    </div>
+                  </div>
+                </label>
+              </div>
             </div>
           )}
-        </div>
       </div>
 
       {/* ── 5. Impuestos a retener al proveedor ── */}
@@ -2606,6 +2777,22 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         </small>
       )}
       {avisoRecibida && <div className="lfv8-alerta-media" style={{ marginTop: '.5rem' }}><span>⚠️ {avisoRecibida}</span></div>}
+
+      {verComparativaEnsamblada && (
+        <FacturaEnsambladaModal
+          facturaNro={facturaNro}
+          facturaControl={facturaControl}
+          facturaFecha={facturaFecha}
+          proveedorNombre={contraparte}
+          proveedorRif={rif}
+          moneda={moneda}
+          renglones={renglonesValery}
+          calculoValery={calculoValery}
+          archivoUrl={archivoFacturaUrl || soporteRemotoUrl || soporteOrigenUrl}
+          archivoNombre={archivoFactura?.name || soporteActivo?.nombre}
+          onClose={() => setVerComparativaEnsamblada(false)}
+        />
+      )}
     </Modal>
   );
 }

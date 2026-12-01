@@ -47,7 +47,7 @@ export function usePuedePracticarEmpresa(
   return useCallback(
     (tipo: TipoImpuesto, config: ConfigRetencion) => {
       if (esGt) {
-        // Golden Touch es Contribuyente Ordinario ante el SENIAT: NO retiene IVA a proveedores salvo designación formal como Contribuyente Especial
+        // Empresa anfitriona: el IVA se rige por su designación formal vigente como Contribuyente Especial
         if (tipo === 'iva') return config.esContribuyenteEspecial === true;
         if (tipo === 'municipal') return config.retieneMunicipal !== false;
         return puedePracticar(tipo, config);

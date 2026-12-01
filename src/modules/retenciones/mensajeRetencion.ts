@@ -46,6 +46,12 @@ export interface DatosMensajeRetencion {
   pagada?: boolean;
   montoPagado?: number | null;
   monedaPago?: string | null;
+  /** Si la retención espera reintegro del proveedor (post-pago o cancelada al 100%) */
+  esperaReintegro?: boolean;
+  /** Monto específico por reintegrar en Bs */
+  montoAReintegrar?: number | null;
+  /** Monto en divisas / USD por reintegrar */
+  montoAReintegrarUsd?: number | null;
 }
 
 /** El símbolo de una moneda ('Bs' o '$'). */
@@ -83,6 +89,35 @@ export function mensajeRetencion(d: DatosMensajeRetencion): string {
   }
 
   lineas.push(`💵 *Tesorería:* ${textoPago({ pagada: !!d.pagada, montoPagado: d.montoPagado, monedaPago: d.monedaPago })}`);
+
+  const tieneReintegro = Boolean(
+    d.montoAReintegrar != null
+      ? d.montoAReintegrar > 0
+      : (d.esperaReintegro || d.pagada)
+  );
+
+  if (tieneReintegro) {
+    const totalBsRet = d.aplicadas.reduce((s, a) => s + (a.montoBs ?? 0), 0);
+    const totalMonedaRet = d.aplicadas.reduce((s, a) => s + (a.montoRetenido ?? 0), 0);
+    const montoBsCalc = d.montoAReintegrar != null ? d.montoAReintegrar : (totalBsRet > 0 ? totalBsRet : (d.moneda === 'Bs' ? totalMonedaRet : 0));
+    const montoUsdCalc = d.montoAReintegrarUsd ?? (d.moneda === 'USD' ? (d.montoAReintegrar ?? totalMonedaRet) : null);
+
+    let textoReintegro = '';
+    if (montoBsCalc > 0 && montoUsdCalc && montoUsdCalc > 0) {
+      textoReintegro = `Bs ${montoVe(montoBsCalc)} ($ ${montoVe(montoUsdCalc)})`;
+    } else if (montoBsCalc > 0) {
+      textoReintegro = `Bs ${montoVe(montoBsCalc)}`;
+    } else if (montoUsdCalc && montoUsdCalc > 0) {
+      textoReintegro = `$ ${montoVe(montoUsdCalc)}`;
+    } else if (totalMonedaRet > 0) {
+      textoReintegro = `${sig(d.moneda)} ${montoVe(totalMonedaRet)}`;
+    }
+
+    if (textoReintegro) {
+      lineas.push(`🔄 *Monto a reintegrar:* ${textoReintegro}`);
+    }
+  }
+
   return lineas.join('\n');
 }
 
@@ -99,6 +134,9 @@ export function datosMensajeDeRetenciones(
     pagada?: boolean;
     montoPagado?: number | null;
     monedaPago?: string | null;
+    esperaReintegro?: boolean;
+    montoAReintegrar?: number | null;
+    montoAReintegrarUsd?: number | null;
   },
 ): DatosMensajeRetencion {
   const primera = lineas[0];
@@ -122,5 +160,8 @@ export function datosMensajeDeRetenciones(
     pagada: extra.pagada,
     montoPagado: extra.montoPagado ?? null,
     monedaPago: extra.monedaPago ?? null,
+    esperaReintegro: extra.esperaReintegro,
+    montoAReintegrar: extra.montoAReintegrar,
+    montoAReintegrarUsd: extra.montoAReintegrarUsd,
   };
 }

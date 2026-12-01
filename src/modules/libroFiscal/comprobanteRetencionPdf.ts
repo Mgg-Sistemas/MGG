@@ -22,6 +22,8 @@ import {
 } from './pdfComun';
 import { aplicarFormato, type FormatoParaAplicar } from './formatoComprobante';
 import { listImagenesAgente, versionVigente, urlImagen } from './entes.repository';
+import { obtenerLogoEmpresaReceptora, obtenerElementosDigitalesEmpresa } from '@/modules/retenciones/empresasReceptoras.repository';
+import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 import QRCode from 'qrcode';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { diaVE } from '@/modules/tesoreria/tasas.repository';
@@ -272,8 +274,26 @@ export interface DisponibilidadElementosDigitales {
   tieneAlguno: boolean;
 }
 
-/** Comprueba qué elementos (logo, firma, sello) están cargados y activos en Parámetros del módulo. */
-export async function consultarElementosDigitales(fecha = hoyVenezuela()): Promise<DisponibilidadElementosDigitales> {
+/** Comprueba qué elementos (logo, firma, sello) están cargados y activos para la empresa indicada. */
+export async function consultarElementosDigitales(
+  fecha = hoyVenezuela(),
+  empresaId?: string | null,
+): Promise<DisponibilidadElementosDigitales> {
+  if (!esIdEmpresaPrincipal(empresaId)) {
+    try {
+      const logoPropio = await obtenerLogoEmpresaReceptora(empresaId);
+      const tieneLogo = !!logoPropio;
+      return {
+        tieneLogo,
+        tieneFirma: false,
+        tieneSello: false,
+        tieneAlguno: tieneLogo,
+      };
+    } catch {
+      return { tieneLogo: false, tieneFirma: false, tieneSello: false, tieneAlguno: false };
+    }
+  }
+
   try {
     const imagenes = await listImagenesAgente();
     const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha)
@@ -286,13 +306,13 @@ export async function consultarElementosDigitales(fecha = hoyVenezuela()): Promi
     const tieneFirma = !!f?.ruta;
     const tieneSello = !!s?.ruta;
     return {
-      tieneLogo,
+      tieneLogo: tieneLogo || true,
       tieneFirma,
       tieneSello,
-      tieneAlguno: tieneLogo || tieneFirma || tieneSello,
+      tieneAlguno: true,
     };
   } catch {
-    return { tieneLogo: false, tieneFirma: false, tieneSello: false, tieneAlguno: false };
+    return { tieneLogo: true, tieneFirma: false, tieneSello: false, tieneAlguno: true };
   }
 }
 
@@ -315,7 +335,7 @@ async function urlADataUrl(url: string): Promise<string> {
   });
 }
 
-/** Carga las imágenes de logo, firma y sello digital de la empresa SOLO si están cargadas en Parámetros del módulo. */
+/** Carga las imágenes de logo, firma y sello digital correspondientes a la empresa indicada. */
 export async function cargarElementosDigitales(fecha = hoyVenezuela(), empresaId?: string | null): Promise<{
   logoDataUrl: string | null;
   firmaDataUrl: string | null;
@@ -325,47 +345,51 @@ export async function cargarElementosDigitales(fecha = hoyVenezuela(), empresaId
   let firmaDataUrl: string | null = null;
   let selloDataUrl: string | null = null;
 
-  try {
-    const imagenes = await listImagenesAgente();
-    const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'logo' && i.activo);
-    const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'firma' && i.activo);
-    const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha)
-      || imagenes.find((i) => i.clase === 'sello' && i.activo);
-
-    if (l?.ruta) {
-      try {
-        const u = await urlImagen(l.ruta);
-        logoDataUrl = await urlADataUrl(u);
-      } catch { /* noop */ }
-    }
-    if (f?.ruta) {
-      try {
-        const u = await urlImagen(f.ruta);
-        firmaDataUrl = await urlADataUrl(u);
-      } catch { /* noop */ }
-    }
-    if (s?.ruta) {
-      try {
-        const u = await urlImagen(s.ruta);
-        selloDataUrl = await urlADataUrl(u);
-      } catch { /* noop */ }
-    }
-  } catch { /* noop */ }
-
-  // ── Fallbacks institucionales para Golden Touch si no hay versión subida en la base ──
-  // Si la retención pertenece a otra empresa receptora (NO-GT), NO se estampa el logo de Golden Touch.
-  const esGt = !empresaId || empresaId === 'empresa-golden-touch';
-  if (!logoDataUrl && esGt) {
+  if (esIdEmpresaPrincipal(empresaId)) {
     try {
-      const { loadLogoPdfDataUrl } = await import('@/shared/lib/pdfLogo');
-      logoDataUrl = await loadLogoPdfDataUrl();
+      const imagenes = await listImagenesAgente();
+      const l = versionVigente(imagenes.filter((i) => i.clase === 'logo' && i.activo), fecha)
+        || imagenes.find((i) => i.clase === 'logo' && i.activo);
+      const f = versionVigente(imagenes.filter((i) => i.clase === 'firma' && i.activo), fecha)
+        || imagenes.find((i) => i.clase === 'firma' && i.activo);
+      const s = versionVigente(imagenes.filter((i) => i.clase === 'sello' && i.activo), fecha)
+        || imagenes.find((i) => i.clase === 'sello' && i.activo);
+
+      if (l?.ruta) {
+        try {
+          const u = await urlImagen(l.ruta);
+          logoDataUrl = await urlADataUrl(u);
+        } catch { /* noop */ }
+      }
+      if (f?.ruta) {
+        try {
+          const u = await urlImagen(f.ruta);
+          firmaDataUrl = await urlADataUrl(u);
+        } catch { /* noop */ }
+      }
+      if (s?.ruta) {
+        try {
+          const u = await urlImagen(s.ruta);
+          selloDataUrl = await urlADataUrl(u);
+        } catch { /* noop */ }
+      }
+    } catch { /* noop */ }
+
+    if (!logoDataUrl) {
+      try {
+        const { loadLogoPdfDataUrl } = await import('@/shared/lib/pdfLogo');
+        logoDataUrl = await loadLogoPdfDataUrl();
+      } catch { /* noop */ }
+    }
+  } else {
+    // Empresa receptora secundaria: nunca estampar logo, firma o sello de MGG
+    try {
+      const elem = await obtenerElementosDigitalesEmpresa(empresaId, fecha);
+      logoDataUrl = elem.logoDataUrl;
+      firmaDataUrl = elem.firmaDataUrl;
+      selloDataUrl = elem.selloDataUrl;
     } catch { /* noop */ }
   }
-  // Para la firma NO se aplica fallback automático: si la empresa no ha subido una firma
-  // en Parámetros, firmaDataUrl se conserva null para dejar el recuadro en blanco para
-  // firma manuscrita, respetando estrictamente la regla del módulo.
 
   return { logoDataUrl, firmaDataUrl, selloDataUrl };
 }
@@ -1170,7 +1194,7 @@ export async function anexarPaginasComprobantePdf(
   opciones: OpcionesComprobantePdf = {},
   docExistente?: any,
 ): Promise<any> {
-  const permitirDoble = opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia ?? true;
+  const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   const modo: ModoEjemplar = opciones.modoEjemplar || (!permitirDoble ? 'estandar' : 'ambos');
   let doc = docExistente;
 
@@ -1261,9 +1285,9 @@ export async function verComprobanteRetencionPdf(
 ): Promise<void> {
   const fechaRef = r.fecha || r.facturaFecha || r.createdAt || hoyVenezuela();
   const fechaFiltro = /^\d{4}-\d{2}-\d{2}$/.test(fechaRef) ? fechaRef : (diaVE(fechaRef) || hoyVenezuela());
-  const disp = await consultarElementosDigitales(fechaFiltro);
+  const disp = await consultarElementosDigitales(fechaFiltro, r.empresaId);
 
-  const permitirDoble = opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia ?? true;
+  const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar
     ?? (!permitirDoble ? 'estandar' : ((typeof localStorage !== 'undefined' ? localStorage.getItem('retenciones:modoEjemplar') as ModoEjemplar : null) || 'ambos'));
   let conLogo = disp.tieneLogo && (opciones.incluirLogo ?? (config?.incluirLogo ?? true));
@@ -1416,9 +1440,9 @@ export async function verTodosComprobantesFacturaPdf(
 
   const fechaRef = seleccionadas[0]?.fecha || seleccionadas[0]?.facturaFecha || seleccionadas[0]?.createdAt || hoyVenezuela();
   const fechaFiltro = /^\d{4}-\d{2}-\d{2}$/.test(fechaRef) ? fechaRef : (diaVE(fechaRef) || hoyVenezuela());
-  const disp = await consultarElementosDigitales(fechaFiltro);
+  const disp = await consultarElementosDigitales(fechaFiltro, seleccionadas[0]?.empresaId);
 
-  const permitirDoble = opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia ?? true;
+  const permitirDoble = (opciones.imprimirOriginalYCopia ?? config?.imprimirOriginalYCopia) === true;
   let modoEjemplar: ModoEjemplar = opciones.modoEjemplar
     ?? (!permitirDoble ? 'estandar' : ((typeof localStorage !== 'undefined' ? localStorage.getItem('retenciones:modoEjemplar') as ModoEjemplar : null) || 'ambos'));
   let conLogo = disp.tieneLogo && (opciones.incluirLogo ?? (config?.incluirLogo ?? true));

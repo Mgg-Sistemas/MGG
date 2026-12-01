@@ -72,7 +72,7 @@ export async function reporteExcel(t: TablaReporte, c: CabeceraReporte, configEm
     cel.font = { name: 'Arial', size: tam, bold: negrita, color: { argb: color } };
     cel.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
   };
-  const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Golden Touch';
+  const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Mineral Group Guayana';
   linea(1, `${c.titulo} · ${empresa}`, 14, 'FFFF8A00', true);
   linea(2, `Del ${fechaPdf(c.rango.desde)} al ${fechaPdf(c.rango.hasta)} · ${c.filtros} · ${c.registros} registro(s)`, 10, 'FF5C6673');
   linea(3, lineaTotales(c.totales), 10, 'FF1F2328', true);
@@ -124,7 +124,7 @@ export async function reportePdf(t: TablaReporte, c: CabeceraReporte, configEmpr
   doc.setTextColor(255, 138, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
   doc.text(textoPdf(c.titulo.toUpperCase()), W / 2, y + 12, { align: 'center' });
   doc.setTextColor(40, 40, 40); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-  const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Golden Touch';
+  const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Mineral Group Guayana';
   doc.text(textoPdf(empresa), W / 2, y + 25, { align: 'center' });
   doc.text(textoPdf(`Del ${fechaPdf(c.rango.desde)} al ${fechaPdf(c.rango.hasta)} · ${c.registros} registro(s)`), W / 2, y + 36, { align: 'center' });
   doc.setFontSize(7.5); doc.setTextColor(100, 100, 100);
