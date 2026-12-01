@@ -27,7 +27,7 @@ export const CATEGORIA_VIVERES = 'VIVERES';
 // La lista de categorías vive en `categoriasCocina.ts` (la comparte Salidas);
 // acá se re-exporta para no mover a quien ya la importaba de este archivo.
 import { asegurarCategoriasCocina, esCategoriaCocina } from './categoriasCocina';
-import { fechaComidaEnCiclo, inicioExactoDe } from './mercadoComparar';
+import { cicloCerradoDe, fechaComidaEnCiclo, inicioExactoDe, notaConFechaOriginal } from './mercadoComparar';
 export { CATEGORIAS_COCINA, esCategoriaCocina } from './categoriasCocina';
 
 /* ───────── Cocinas (cada una vinculada a un almacén/subalmacén) ───────── */
@@ -492,13 +492,27 @@ export async function crearComida(input: CrearComidaInput): Promise<CocinaComida
   const hoyStr = new Date().toISOString().slice(0, 10);
   const fecha = input.fecha && /^\d{4}-\d{2}-\d{2}$/.test(input.fecha) ? input.fecha : null;
   let atOverride = fecha && fecha !== hoyStr ? new Date(`${fecha}T12:00:00`).toISOString() : null;
-  // Si ese día es el de apertura del mercado abierto y la apertura fue después del
-  // mediodía, la comida se corre al inicio del ciclo (si no, el mercado no la cuenta).
+  let notaFinal = input.nota?.trim() || null;
+  // Si hay un mercado abierto y la fecha elegida cae ANTES de su inicio (ya sea del
+  // mismo día antes de la apertura o de un día anterior a un cierre ya congelado),
+  // se ubica dentro del ciclo abierto (+1s): el inventario se descuenta HOY y dejarla
+  // fuera descuadraba el libro (01-12-2026: Los Pinos −95,76 y Resguardo −6).
   if (atOverride && input.cocinaId) {
-    const { data: abierto } = await supabase.from('mercados_cocina').select('historial')
+    const { data: abierto } = await supabase.from('mercados_cocina').select('historial, fecha_inicio')
       .eq('cocina_id', input.cocinaId).eq('estado', 'abierto').maybeSingle();
-    const hist = (abierto as { historial?: Parameters<typeof inicioExactoDe>[0] } | null)?.historial;
-    atOverride = fechaComidaEnCiclo(atOverride, inicioExactoDe(Array.isArray(hist) ? hist : []));
+    const row = abierto as { historial?: Parameters<typeof inicioExactoDe>[0]; fecha_inicio?: string | null } | null;
+    const hist = Array.isArray(row?.historial) ? row.historial : [];
+    const inicioCiclo = inicioExactoDe(hist)
+      ?? (row?.fecha_inicio ? new Date(`${row.fecha_inicio}T00:00:00`).toISOString() : null);
+    const ajustado = fechaComidaEnCiclo(atOverride, inicioCiclo, { forzarEnCiclo: true });
+    if (ajustado !== atOverride && fecha && inicioCiclo) {
+      const i = new Date(inicioCiclo);
+      const inicioDia = `${i.getFullYear()}-${String(i.getMonth() + 1).padStart(2, '0')}-${String(i.getDate()).padStart(2, '0')}`;
+      if (fecha < inicioDia) {
+        notaFinal = notaConFechaOriginal(notaFinal, fecha, cicloCerradoDe(hist));
+      }
+    }
+    atOverride = ajustado;
   }
   const codigo = await nextCodigoCocina(fecha ? Number(fecha.slice(0, 4)) : undefined);
 
@@ -508,7 +522,7 @@ export async function crearComida(input: CrearComidaInput): Promise<CocinaComida
     platos,
     items,
     valor_total: valorTotal,
-    nota: input.nota?.trim() || null,
+    nota: notaFinal,
     cocina_id: input.cocinaId ?? null,
     ...(atOverride ? { at: atOverride } : {}),
     actor: input.actor,
@@ -629,10 +643,23 @@ export async function editarComida(comidaId: string, input: CrearComidaInput): P
   if (fecha && fecha !== fechaPrev) {
     let at = new Date(`${fecha}T12:00:00`).toISOString();
     if (comidaPrev.cocina_id) {
-      const { data: abierto } = await supabase.from('mercados_cocina').select('historial')
+      const { data: abierto } = await supabase.from('mercados_cocina').select('historial, fecha_inicio')
         .eq('cocina_id', comidaPrev.cocina_id).eq('estado', 'abierto').maybeSingle();
-      const hist = (abierto as { historial?: Parameters<typeof inicioExactoDe>[0] } | null)?.historial;
-      at = fechaComidaEnCiclo(at, inicioExactoDe(Array.isArray(hist) ? hist : []));
+      const row = abierto as { historial?: Parameters<typeof inicioExactoDe>[0]; fecha_inicio?: string | null } | null;
+      const hist = Array.isArray(row?.historial) ? row.historial : [];
+      const inicioCiclo = inicioExactoDe(hist)
+        ?? (row?.fecha_inicio ? new Date(`${row.fecha_inicio}T00:00:00`).toISOString() : null);
+      // Solo forzamos dentro del ciclo abierto si la comida previa YA pertenecía al ciclo abierto.
+      const prevEnCiclo = !inicioCiclo || !comidaPrev.at || Date.parse(comidaPrev.at) >= Date.parse(inicioCiclo);
+      const ajustado = fechaComidaEnCiclo(at, inicioCiclo, { forzarEnCiclo: prevEnCiclo });
+      if (ajustado !== at && inicioCiclo && prevEnCiclo) {
+        const i = new Date(inicioCiclo);
+        const inicioDia = `${i.getFullYear()}-${String(i.getMonth() + 1).padStart(2, '0')}-${String(i.getDate()).padStart(2, '0')}`;
+        if (fecha < inicioDia) {
+          patch.nota = notaConFechaOriginal(patch.nota as string | null, fecha, cicloCerradoDe(hist));
+        }
+      }
+      at = ajustado;
     }
     patch.at = at;
   }

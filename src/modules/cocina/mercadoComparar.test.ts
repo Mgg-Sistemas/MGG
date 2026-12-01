@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  cicloQueSePisa, completarStock, explicarSobrante, fechaComidaEnCiclo, inicioExactoDe, mermasPorViver, ventanaCicloDe,
+  cicloCerradoDe, cicloQueSePisa, completarStock, explicarSobrante, fechaComidaEnCiclo, inicioExactoDe,
+  mermasPorViver, notaConFechaOriginal, ventanaCicloDe,
   compararConsumos, describirEvento, diferenciasPorViver, productosAjustados,
   deltaEfectivo, separarMovidos, totalesDeMercado, trasladosSinLlegada,
 } from './mercadoComparar';
@@ -541,9 +542,33 @@ describe('fechaComidaEnCiclo', () => {
     // Los Pinos #3 abrió el 29-09 a las 16:08:17Z; COC-0423 del 29 quedaba a las 16:00Z.
     expect(fechaComidaEnCiclo('2026-09-29T16:00:00.000Z', '2026-09-29T16:08:17.517Z')).toBe('2026-09-29T16:08:18.517Z');
   });
-  it('un día anterior a la apertura se respeta (es del ciclo viejo); después de la apertura no se toca', () => {
+  it('un día anterior a la apertura se respeta sin forzarEnCiclo; después de la apertura no se toca', () => {
     expect(fechaComidaEnCiclo('2026-09-27T16:00:00.000Z', '2026-09-29T16:08:17.517Z')).toBe('2026-09-27T16:00:00.000Z');
     expect(fechaComidaEnCiclo('2026-09-30T16:00:00.000Z', '2026-09-29T16:08:17.517Z')).toBe('2026-09-30T16:00:00.000Z');
     expect(fechaComidaEnCiclo('2026-09-29T16:00:00.000Z', null)).toBe('2026-09-29T16:00:00.000Z');
+  });
+  it('caso real 01-12: con forzarEnCiclo, comida de un día anterior cargada tras cierre se corre al inicio del ciclo abierto', () => {
+    // Los Pinos #5 abrió el 26-11 a las 16:19:04.914Z; COC-0744 del 25-11 quedaba fuera de ambos ciclos.
+    expect(fechaComidaEnCiclo('2026-11-25T16:00:00.000Z', '2026-11-26T16:19:04.914Z', { forzarEnCiclo: true }))
+      .toBe('2026-11-26T16:19:05.914Z');
+    // Si ya cae dentro del ciclo abierto, no se toca.
+    expect(fechaComidaEnCiclo('2026-11-27T16:00:00.000Z', '2026-11-26T16:19:04.914Z', { forzarEnCiclo: true }))
+      .toBe('2026-11-27T16:00:00.000Z');
+  });
+});
+
+describe('notaConFechaOriginal y cicloCerradoDe', () => {
+  it('construye la nota con fecha original y mercado cerrado sin duplicar', () => {
+    expect(notaConFechaOriginal(null, '2026-11-25', 4))
+      .toBe('Fecha original 25/11/2026 · cargada tras el cierre del mercado #4');
+    const conTexto = notaConFechaOriginal('ENVIADO PARA LOS PINOS', '2026-11-24', 4);
+    expect(conTexto).toBe('ENVIADO PARA LOS PINOS (fecha original 24/11/2026 · cargada tras el cierre del mercado #4)');
+    expect(notaConFechaOriginal(conTexto, '2026-11-24', 4)).toBe(conTexto);
+    expect(notaConFechaOriginal('', '2026-11-25', null))
+      .toBe('Fecha original 25/11/2026 · cargada tras la apertura del ciclo');
+  });
+  it('cicloCerradoDe lee al_cerrar de generado_al_cerrar', () => {
+    expect(cicloCerradoDe([{ at: '2026-11-26T16:19:07Z', evento: 'generado_al_cerrar', actor: 'a', al_cerrar: 4 }])).toBe(4);
+    expect(cicloCerradoDe([{ at: '2026-11-26T16:19:07Z', evento: 'abierta', actor: 'a' }])).toBeNull();
   });
 });

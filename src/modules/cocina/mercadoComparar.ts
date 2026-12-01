@@ -219,6 +219,32 @@ export function inicioExactoDe(historial: EventoMercado[] | null | undefined): s
   return ev?.desde ?? null;
 }
 
+/** Número del mercado cerrado que originó el abierto (`generado_al_cerrar`), si aplica. */
+export function cicloCerradoDe(historial: EventoMercado[] | null | undefined): number | null {
+  const ev = (historial ?? []).find((e) => e.evento === 'generado_al_cerrar' && typeof e.al_cerrar === 'number');
+  return typeof ev?.al_cerrar === 'number' ? ev.al_cerrar : null;
+}
+
+/**
+ * Anota en `nota` la fecha original de una comida cargada con fecha anterior al
+ * inicio del mercado abierto, para no perder trazabilidad al ubicarla dentro del ciclo.
+ */
+export function notaConFechaOriginal(
+  nota: string | null | undefined,
+  fechaOriginalYmd: string,
+  cicloCerradoNro?: number | null,
+): string {
+  const base = (nota ?? '').trim();
+  const [a, m, d] = fechaOriginalYmd.split('-');
+  const fechaFmt = a && m && d ? `${d}/${m}/${a}` : fechaOriginalYmd;
+  if (base.toLowerCase().includes(`fecha original ${fechaFmt.toLowerCase()}`)) return base;
+  const motivo = cicloCerradoNro != null
+    ? `fecha original ${fechaFmt} · cargada tras el cierre del mercado #${cicloCerradoNro}`
+    : `fecha original ${fechaFmt} · cargada tras la apertura del ciclo`;
+  if (!base) return motivo.charAt(0).toUpperCase() + motivo.slice(1);
+  return `${base} (${motivo})`;
+}
+
 /**
  * Fecha de una comida cargada con día desfasado, ajustada al ciclo abierto.
  *
@@ -226,14 +252,25 @@ export function inicioExactoDe(historial: EventoMercado[] | null | undefined): s
  * abrió el mercado y la apertura fue después del mediodía, la comida caía antes
  * del inicio: el inventario la descontaba y el mercado no la contaba (30-09-2026:
  * COC-0422/0423/0424 del 29 en Los Pinos, abierto a las 12:08 → «faltan 11»).
- * Ese caso se corre a un segundo después de la apertura. Un día ANTERIOR a la
- * apertura se respeta: pertenece al ciclo viejo.
+ * Ese caso se corre a un segundo después de la apertura.
+ *
+ * Con `forzarEnCiclo: true` (comidas nuevas cargadas cuando ya existe un mercado
+ * abierto, 01-12-2026: COC-0744/0745/0747 en Los Pinos → −95,76 y COC-0758 en
+ * Resguardo → −6), un día ANTERIOR a la apertura también se corre a `inicio + 1s`:
+ * el ciclo previo ya está cerrado/congelado y el movimiento descuenta el stock real
+ * del ciclo abierto, así que dejarla antes de `inicio` la perdía en el limbo entre
+ * ambos ciclos. Sin `forzarEnCiclo`, el comportamiento anterior se preserva.
  */
-export function fechaComidaEnCiclo(atIso: string, inicioIso: string | null | undefined): string {
+export function fechaComidaEnCiclo(
+  atIso: string,
+  inicioIso: string | null | undefined,
+  opciones?: { forzarEnCiclo?: boolean },
+): string {
   if (!inicioIso) return atIso;
   const a = new Date(atIso);
   const i = new Date(inicioIso);
   if (!Number.isFinite(a.getTime()) || !Number.isFinite(i.getTime()) || a.getTime() >= i.getTime()) return atIso;
+  if (opciones?.forzarEnCiclo) return new Date(i.getTime() + 1000).toISOString();
   const mismoDia = a.getFullYear() === i.getFullYear() && a.getMonth() === i.getMonth() && a.getDate() === i.getDate();
   return mismoDia ? new Date(i.getTime() + 1000).toISOString() : atIso;
 }
