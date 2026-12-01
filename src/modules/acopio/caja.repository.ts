@@ -920,6 +920,24 @@ export async function editarMovimientoCajaCerrada(
   return data as { saldo_antes: number; saldo_despues: number; delta: number; arrastres: Array<{ caja: string; delta: number }> };
 }
 
+/**
+ * Agrega un movimiento nuevo a una caja CERRADA, con motivo obligatorio (01-12-2026).
+ * La base registra el alta en `acopio_cajas.ediciones`, recalcula el saldo final
+ * y corrige el saldo arrastrado a la caja siguiente.
+ */
+export async function agregarMovimientoCajaCerrada(
+  cajaId: string, mov: CajaMovimientoInput, motivo: string,
+): Promise<{ mov_id: string; saldo_antes: number; saldo_despues: number; delta: number; arrastres: Array<{ caja: string; delta: number }> }> {
+  const m = motivo.trim();
+  if (m.length < 5) throw new Error('Indica el motivo por el que se edita la caja cerrada (mínimo 5 letras).');
+  if (!mov.fecha) throw new Error('Indicá la fecha del movimiento.');
+  const { data, error } = await supabase.rpc('acopio_caja_cerrada_agregar', {
+    p_caja_id: cajaId, p_mov: mov, p_motivo: m,
+  });
+  if (error) throw error;
+  return data as { mov_id: string; saldo_antes: number; saldo_despues: number; delta: number; arrastres: Array<{ caja: string; delta: number }> };
+}
+
 export async function eliminarMovimientoCaja(id: string): Promise<void> {
   const { error } = await supabase.from('acopio_caja_movimientos').delete().eq('id', id);
   if (error) throw error;

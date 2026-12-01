@@ -23,7 +23,7 @@ import {
   type RecepcionInput,
   type LoteInput,
 } from './acopio.repository';
-import { listCajas, crearMovimientoCaja, listClasificacionesAll, resumenCajaAcopio, esClasifVehiculo, consumoPorVehiculoAcopio, listMovimientosCategoria, cerrarYAbrirCaja, listCajaMovimientos, siguienteNumeroCaja, listEntrantesAcopioPorConfirmar, aceptarEntradaEnCajaAcopio, editarMovimientoCajaCerrada, CENTRO_ACOPIO_EXTERNO, type CajaMovimientoInput, type ResumenCajaAcopio, type MovimientoCategoria } from './caja.repository';
+import { listCajas, crearMovimientoCaja, listClasificacionesAll, resumenCajaAcopio, resumirCaja, esClasifVehiculo, consumoPorVehiculoAcopio, listMovimientosCategoria, cerrarYAbrirCaja, listCajaMovimientos, siguienteNumeroCaja, listEntrantesAcopioPorConfirmar, aceptarEntradaEnCajaAcopio, editarMovimientoCajaCerrada, agregarMovimientoCajaCerrada, CENTRO_ACOPIO_EXTERNO, type CajaMovimientoInput, type ResumenCajaAcopio, type MovimientoCategoria } from './caja.repository';
 import type { GrupoClasificacion, CajaMovimiento, TransferenciaInter } from '@/shared/lib/types';
 import { listVehiculos } from '@/modules/combustible/combustible.repository';
 import { ConsumoChartModal } from '@/shared/ui/ConsumoChartModal';
@@ -765,7 +765,7 @@ function CerrarCajaModal({ centro, cajaActual, resumen, actor, actorName, onClos
   );
 
   return (
-    <Modal title={`🔒 Cerrar caja · ${centro}`} size="md" onClose={onClose} footer={footer}>
+    <Modal title={`🔒 Cerrar caja · ${centro}`} size="lg" onClose={onClose} footer={footer}>
       {error && <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: '.6rem' }}><strong>Error:</strong> {error}</div>}
       {!cajaActual ? (
         <p className="hint muted" style={{ margin: 0 }}>No hay una caja abierta para cerrar.</p>
@@ -774,6 +774,36 @@ function CerrarCajaModal({ centro, cajaActual, resumen, actor, actorName, onClos
           <p className="hint muted" style={{ marginTop: 0, fontSize: '.84rem' }}>
             Se cerrará <strong>{cajaActual.numero}</strong> ({date(cajaActual.fecha_inicio)} → hoy) y se abrirá una nueva automáticamente.
           </p>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '.55rem', marginBottom: '.85rem' }}>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem', borderColor: 'var(--primary)' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>💲 Tasa del material</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--primary-3)' }}>{money(tasa)} <span style={{ fontSize: '.74rem', fontWeight: 500 }}>/Kg</span></div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem', borderColor: 'var(--success)' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>💵 USD entregados</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--success)' }}>{money(resumen.usdEntregado)}</div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>$Usd Facturados</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary-3)' }}>{money(resumen.facturado)}</div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem', borderColor: saldoUsd < 0 ? 'var(--danger)' : undefined }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>Saldo de caja</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: saldoUsd < 0 ? 'var(--danger)' : undefined }}>{money(saldoUsd)}</div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>Saldo en Kg</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: saldoKg < 0 ? 'var(--danger)' : undefined }}>{num(saldoKg)} Kg</div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>Gastos</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--danger)' }}>{money((Number(resumen.gastos) || 0) + (Number(resumen.nominas) || 0))}</div>
+            </div>
+            <div className="card" style={{ margin: 0, padding: '.55rem .7rem' }}>
+              <div className="card-title" style={{ fontSize: '.72rem' }}><span>Traspaso de Caja</span></div>
+              <div className="mono" style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--primary-3)' }}>{money(Number(resumen.trasladoCaja) || 0)}</div>
+            </div>
+          </div>
           <div className="form-row" style={{ marginBottom: '.6rem' }}>
             <label>Número de la caja nueva</label>
             <input className="input" value={numeroNueva} onChange={(e) => setNumeroNueva(e.target.value)} placeholder="Caja #1" disabled={saving} />
@@ -862,16 +892,19 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
   const [selId, setSelId] = useState<string | null>(null);
   const [movs, setMovs] = useState<CajaMovimiento[]>([]);
   const [cargandoMovs, setCargandoMovs] = useState(false);
-  // Edición de una caja CERRADA (11-11-2026): primero el motivo, después se habilitan ✎ / 🗑.
+  // Edición de una caja CERRADA (11-11-2026): primero el motivo, después se habilitan ＋ / ✎ / 🗑.
   const [pidiendoMotivo, setPidiendoMotivo] = useState(false);
   const [motivoTxt, setMotivoTxt] = useState('');
   const [motivo, setMotivo] = useState<string | null>(null);
   const [movEdit, setMovEdit] = useState<CajaMovimiento | null>(null);
+  const [agregandoMov, setAgregandoMov] = useState(false);
   const [borrando, setBorrando] = useState<string | null>(null);
   const sel = useMemo(() => cajas.find((c) => c.id === selId) ?? null, [cajas, selId]);
+  const resCaja = useMemo(() => resumirCaja(movs), [movs]);
+  const muestraNomina = centro === 'LA ESPERANZA' || centro === 'LOS PIJIGUAOS';
   const setSel = (c: CajaCierre | null) => {
     setSelId(c?.id ?? null);
-    setPidiendoMotivo(false); setMotivo(null); setMotivoTxt(''); setMovEdit(null);
+    setPidiendoMotivo(false); setMotivo(null); setMotivoTxt(''); setMovEdit(null); setAgregandoMov(false);
   };
 
   const cargar = useCallback(() => { listCajas(centro).then(setCajas).catch(() => setCajas([])); }, [centro]);
@@ -890,6 +923,11 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
   async function guardarEdicion(mov: CajaMovimiento, input: CajaMovimientoInput) {
     if (!motivo) throw new Error('Indica el motivo antes de editar.');
     const r = await editarMovimientoCajaCerrada(mov.id, 'editar', input, motivo);
+    avisoSaldo(r);
+  }
+  async function guardarNuevoEnCerrada(input: CajaMovimientoInput) {
+    if (!sel || !motivo) throw new Error('Indica el motivo antes de agregar un movimiento.');
+    const r = await agregarMovimientoCajaCerrada(sel.id, input, motivo);
     avisoSaldo(r);
   }
   async function borrarEnCerrada(m: CajaMovimiento) {
@@ -920,7 +958,7 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
   }
 
   return (
-    <Modal title={`🗂 Cierres de caja · ${centro}`} size="lg" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
+    <Modal title={`🗂 Cierres de caja · ${centro}`} size="xl" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
       {!sel ? (
         <>
           <input className="input" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="🔍 Buscar cierre (fecha, número, recepción…)" style={{ marginBottom: '.6rem' }} />
@@ -971,9 +1009,51 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
             </div>
           )}
           {motivo && (
-            <div className="aviso warning sm" style={{ marginBottom: '.6rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+            <div className="aviso warning sm" style={{ marginBottom: '.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
               <span>✎ Editando la caja cerrada · <strong>Motivo:</strong> {motivo}</span>
-              <button className="btn btn-sm btn-ghost" onClick={() => { setMotivo(null); setMotivoTxt(''); }}>Terminar edición</button>
+              <span style={{ display: 'inline-flex', gap: '.4rem', flexWrap: 'wrap' }}>
+                <button className="btn btn-sm btn-primary" onClick={() => setAgregandoMov(true)}>＋ Agregar movimiento</button>
+                <button className="btn btn-sm btn-ghost" onClick={() => { setMotivo(null); setMotivoTxt(''); setAgregandoMov(false); }}>Terminar edición</button>
+              </span>
+            </div>
+          )}
+          {!cargandoMovs && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '.65rem', marginBottom: '.9rem' }}>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem', borderColor: 'var(--primary)', background: 'linear-gradient(135deg, var(--surface-2), var(--surface))' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>💲 Tasa del material</span></div>
+                <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--primary-3)' }}>{money(resCaja.tasa)}<span style={{ fontSize: '.78rem', fontWeight: 500 }}> /Kg</span></div>
+                <div className="muted" style={{ fontSize: '.68rem', marginTop: '.15rem' }}>{muestraNomina ? '(Facturado + Gastos + Nómina) ÷ Kg cerrados' : '(Facturado + Gastos) ÷ Kg cerrados'}</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem', borderColor: 'var(--success)' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>💵 USD entregados</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--success)' }}>{money(resCaja.usdEntregado)}</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>entradas del período</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>$Usd Facturados</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--primary-3)' }}>{money(resCaja.facturados)}</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>total facturado</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem', borderColor: (movs.length ? resCaja.saldoUsd : Number(sel.saldo_final ?? 0)) < 0 ? 'var(--danger)' : undefined }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>Saldo de caja</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: (movs.length ? resCaja.saldoUsd : Number(sel.saldo_final ?? 0)) < 0 ? 'var(--danger)' : undefined }}>{money(movs.length ? resCaja.saldoUsd : Number(sel.saldo_final ?? 0))}</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>saldo final $ Usd</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>Saldo en Kg</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: resCaja.saldoKg < 0 ? 'var(--danger)' : undefined }}>{num(resCaja.saldoKg)} Kg</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>saldo de casiterita</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>Gastos</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--danger)' }}>{money(resCaja.gastos + resCaja.nominas)}</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>incluye la nómina</div>
+              </div>
+              <div className="card" style={{ margin: 0, padding: '.6rem .75rem' }}>
+                <div className="card-title" style={{ fontSize: '.74rem' }}><span>Traspaso de Caja</span></div>
+                <div className="mono" style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--primary-3)' }}>{money(resCaja.traslado)}</div>
+                <div className="muted" style={{ fontSize: '.68rem' }}>traspasos del período</div>
+              </div>
             </div>
           )}
           {cargandoMovs ? (
@@ -1020,7 +1100,7 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
                 {[...sel.ediciones].reverse().map((ed, k) => (
                   <li key={`${ed.at}-${k}`} style={{ marginBottom: '.3rem' }}>
                     <strong>{new Date(ed.at).toLocaleString('es-VE', { timeZone: 'America/Caracas' })}</strong> · {ed.actor_name || ed.actor || '—'} ·{' '}
-                    {ed.accion === 'borrar' ? '🗑 borró' : ed.accion === 'arrastre' ? '↪ arrastre de saldo' : '✎ editó'}
+                    {ed.accion === 'agregar' ? '＋ agregó' : ed.accion === 'borrar' ? '🗑 borró' : ed.accion === 'arrastre' ? '↪ arrastre de saldo' : '✎ editó'}
                     {ed.descripcion ? <> «{ed.descripcion}»</> : null}
                     {ed.saldo_antes != null && ed.saldo_despues != null && Number(ed.saldo_antes) !== Number(ed.saldo_despues)
                       ? <> · saldo {money(Number(ed.saldo_antes))} → {money(Number(ed.saldo_despues))}</> : null}
@@ -1038,6 +1118,17 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
               aviso={<div className="aviso warning sm" style={{ marginBottom: '.6rem' }}>🔒 Caja cerrada {sel.numero} · <strong>Motivo:</strong> {motivo}</div>}
               onClose={() => setMovEdit(null)}
               onSaved={() => { setMovEdit(null); cargar(); recargarMovs(); }}
+            />
+          )}
+          {agregandoMov && motivo && (
+            <EditarMovimientoCajaModal
+              mov={null}
+              titulo={`＋ Agregar movimiento · ${sel.numero}`}
+              fechaDefault={(sel.fecha_fin || sel.fecha_inicio || hoyISO()).slice(0, 10)}
+              guardar={guardarNuevoEnCerrada}
+              aviso={<div className="aviso warning sm" style={{ marginBottom: '.6rem' }}>🔒 Agregando movimiento a la caja cerrada {sel.numero} · <strong>Motivo:</strong> {motivo}</div>}
+              onClose={() => setAgregandoMov(false)}
+              onSaved={() => { setAgregandoMov(false); cargar(); recargarMovs(); }}
             />
           )}
         </>

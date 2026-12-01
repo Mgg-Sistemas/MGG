@@ -8,11 +8,11 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { CorreoReporteModal } from '@/shared/ui/CorreoReporteModal';
-import type { ContratoAcopio, CajaMovimiento, GrupoClasificacion } from '@/shared/lib/types';
+import type { ContratoAcopio, CajaMovimiento, ClasificacionAcopio, GrupoClasificacion } from '@/shared/lib/types';
 // Desacoplado: el módulo de producción/contratos aún no existe en este sistema.
 // Stub local que devuelve []. Reemplazar al construir contratos. (Centro de Acopio standalone)
 import { listContratos } from './contratos.stub';
-import { listCajaMovimientos, actualizarMovimientoCaja, eliminarMovimientoCaja, GRUPOS, type CajaMovimientoInput } from './caja.repository';
+import { listCajaMovimientos, listClasificacionesAll, actualizarMovimientoCaja, eliminarMovimientoCaja, GRUPOS, type CajaMovimientoInput } from './caja.repository';
 // descargarMovAcopioPdf / descargarMovAcopioExcel / enviarMovAcopioPorCorreo se importan dinámicamente (al generar) para no cargar jsPDF/xlsx al abrir.
 
 /**
@@ -370,52 +370,71 @@ export function MovimientosAcopioView({ onResumen, visible = true, centro, cajaI
   );
 }
 
-/* ───────────── Editar un movimiento de la caja del acopio ───────────── */
-export function EditarMovimientoCajaModal({ mov, onClose, onSaved, guardar, aviso }: {
-  mov: CajaMovimiento; onClose: () => void; onSaved: () => void;
+/* ───────────── Editar / agregar un movimiento de la caja del acopio ───────────── */
+export function EditarMovimientoCajaModal({ mov, onClose, onSaved, guardar, aviso, titulo, fechaDefault }: {
+  mov: CajaMovimiento | null; onClose: () => void; onSaved: () => void;
   /** Guardado alterno (caja cerrada: va por la RPC con motivo). */
   guardar?: (input: CajaMovimientoInput) => Promise<void>;
   aviso?: ReactNode;
+  titulo?: string;
+  fechaDefault?: string;
 }) {
-  const [fecha, setFecha] = useState((mov.fecha ?? '').slice(0, 10));
-  const [descripcion, setDescripcion] = useState(mov.descripcion ?? '');
-  const [usdEntregado, setUsdEntregado] = useState(String(mov.usd_entregado ?? 0));
-  const [kgCerrados, setKgCerrados] = useState(String(mov.kg_cerrados ?? 0));
-  const [facturados, setFacturados] = useState(String(mov.facturados ?? 0));
-  const [gastos, setGastos] = useState(String(mov.gastos ?? 0));
-  const [nominas, setNominas] = useState(String(mov.nominas ?? 0));
-  const [traslado, setTraslado] = useState(String(mov.traslado ?? 0));
-  const [compraMaterial, setCompraMaterial] = useState(String(mov.compra_material ?? 0));
-  const [compraMaterialKg, setCompraMaterialKg] = useState(String(mov.compra_material_kg ?? 0));
-  const [compraMaterialTasa, setCompraMaterialTasa] = useState(String(mov.compra_material_tasa ?? 0));
-  const [kgRecibidos, setKgRecibidos] = useState(String(mov.kg_recibidos ?? 0));
-  const [grupo, setGrupo] = useState<GrupoClasificacion | ''>((mov.clasif_grupo as GrupoClasificacion) ?? '');
-  const [clasifValor, setClasifValor] = useState(mov.clasif_valor ?? '');
+  const esNuevo = !mov;
+  const [fecha, setFecha] = useState((mov?.fecha ?? fechaDefault ?? new Date().toISOString().slice(0, 10)).slice(0, 10));
+  const [descripcion, setDescripcion] = useState(mov?.descripcion ?? '');
+  const [usdEntregado, setUsdEntregado] = useState(String(mov?.usd_entregado ?? 0));
+  const [kgCerrados, setKgCerrados] = useState(String(mov?.kg_cerrados ?? 0));
+  const [facturados, setFacturados] = useState(String(mov?.facturados ?? 0));
+  const [gastos, setGastos] = useState(String(mov?.gastos ?? 0));
+  const [nominas, setNominas] = useState(String(mov?.nominas ?? 0));
+  const [traslado, setTraslado] = useState(String(mov?.traslado ?? 0));
+  const [compraMaterial, setCompraMaterial] = useState(String(mov?.compra_material ?? 0));
+  const [compraMaterialKg, setCompraMaterialKg] = useState(String(mov?.compra_material_kg ?? 0));
+  const [compraMaterialTasa, setCompraMaterialTasa] = useState(String(mov?.compra_material_tasa ?? 0));
+  const [kgRecibidos, setKgRecibidos] = useState(String(mov?.kg_recibidos ?? 0));
+  const [grupo, setGrupo] = useState<GrupoClasificacion | ''>((mov?.clasif_grupo as GrupoClasificacion) ?? '');
+  const [clasifValor, setClasifValor] = useState(mov?.clasif_valor ?? '');
+  const [cats, setCats] = useState<ClasificacionAcopio[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nzr = (s: string) => Math.round((Number(s) || 0) * 100) / 100;
 
+  useEffect(() => {
+    listClasificacionesAll().then((xs) => setCats(xs.filter((c) => c.activo))).catch(() => setCats([]));
+  }, []);
+  const sugerenciasCat = useMemo(
+    () => (grupo ? cats.filter((c) => c.grupo === grupo) : cats),
+    [cats, grupo],
+  );
+
   async function submit(e: FormEvent) {
     e.preventDefault(); setError(null);
     if (!fecha) { setError('Indicá la fecha.'); return; }
+    const input: CajaMovimientoInput = {
+      fecha,
+      descripcion: descripcion.trim() || null,
+      usd_entregado: nzr(usdEntregado), kg_cerrados: nzr(kgCerrados), facturados: nzr(facturados),
+      gastos: nzr(gastos), nominas: nzr(nominas), traslado: nzr(traslado), compra_material: nzr(compraMaterial),
+      compra_material_kg: Number(compraMaterialKg) || 0, compra_material_tasa: nzr(compraMaterialTasa), kg_recibidos: nzr(kgRecibidos),
+      clasif_grupo: grupo || null, clasif_valor: clasifValor.trim() || null,
+      // El formulario no los muestra, pero son del movimiento: sin esto,
+      // corregir la fecha de un gasto borraba a qué equipo estaba imputado.
+      costo_clasificacion: mov?.costo_clasificacion ?? null,
+      costo_subclasificacion: mov?.costo_subclasificacion ?? null,
+      vehiculo: mov?.vehiculo ?? null,
+    };
+    if (esNuevo) {
+      const hayMonto = (input.usd_entregado || 0) !== 0 || (input.kg_cerrados || 0) !== 0 || (input.facturados || 0) !== 0
+        || (input.gastos || 0) !== 0 || (input.nominas || 0) !== 0 || (input.traslado || 0) !== 0
+        || (input.compra_material || 0) !== 0 || (input.compra_material_kg || 0) !== 0 || (input.kg_recibidos || 0) !== 0;
+      if (!hayMonto) { setError('Ingresá al menos un monto o cantidad en Kg.'); return; }
+    }
     setSaving(true);
     try {
-      const input: CajaMovimientoInput = {
-        fecha,
-        descripcion: descripcion.trim() || null,
-        usd_entregado: nzr(usdEntregado), kg_cerrados: nzr(kgCerrados), facturados: nzr(facturados),
-        gastos: nzr(gastos), nominas: nzr(nominas), traslado: nzr(traslado), compra_material: nzr(compraMaterial),
-        compra_material_kg: Number(compraMaterialKg) || 0, compra_material_tasa: nzr(compraMaterialTasa), kg_recibidos: nzr(kgRecibidos),
-        clasif_grupo: grupo || null, clasif_valor: clasifValor.trim() || null,
-        // El formulario no los muestra, pero son del movimiento: sin esto,
-        // corregir la fecha de un gasto borraba a qué equipo estaba imputado.
-        costo_clasificacion: mov.costo_clasificacion ?? null,
-        costo_subclasificacion: mov.costo_subclasificacion ?? null,
-        vehiculo: mov.vehiculo ?? null,
-      };
       if (guardar) await guardar(input);
-      else await actualizarMovimientoCaja(mov.id, input);
-      toast('Movimiento actualizado', 'success');
+      else if (mov) await actualizarMovimientoCaja(mov.id, input);
+      else throw new Error('Falta función de guardado.');
+      toast(esNuevo ? 'Movimiento agregado a la caja cerrada' : 'Movimiento actualizado', 'success');
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo guardar.'); setSaving(false); }
   }
@@ -426,9 +445,9 @@ export function EditarMovimientoCajaModal({ mov, onClose, onSaved, guardar, avis
   );
 
   return (
-    <Modal title="Editar movimiento" size="md" onClose={onClose} footer={
+    <Modal title={titulo ?? (esNuevo ? 'Agregar movimiento' : 'Editar movimiento')} size="md" onClose={onClose} footer={
       <><button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-      <button type="submit" form="acopio-mov-edit" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button></>
+      <button type="submit" form="acopio-mov-edit" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : (esNuevo ? 'Agregar' : 'Guardar')}</button></>
     }>
       <form id="acopio-mov-edit" onSubmit={submit}>
         {aviso}
@@ -442,8 +461,14 @@ export function EditarMovimientoCajaModal({ mov, onClose, onSaved, guardar, avis
             </select>
           </div>
         </div>
-        <div className="form-row"><label>Descripción</label><input className="input" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} /></div>
-        <div className="form-row"><label>Categoría (valor)</label><input className="input" value={clasifValor} onChange={(e) => setClasifValor(e.target.value)} placeholder="Categoría / clasificación" /></div>
+        <div className="form-row"><label>Descripción</label><input className="input" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Detalle del movimiento…" /></div>
+        <div className="form-row">
+          <label>Categoría (valor)</label>
+          <input className="input" list="acopio-mov-cats" value={clasifValor} onChange={(e) => setClasifValor(e.target.value)} placeholder="Categoría / clasificación" />
+          <datalist id="acopio-mov-cats">
+            {sugerenciasCat.map((c) => <option key={c.id} value={c.valor} />)}
+          </datalist>
+        </div>
         <div className="form-grid">
           {campo('$Usd entregado', usdEntregado, setUsdEntregado)}
           {campo('Kg Cerrados', kgCerrados, setKgCerrados)}

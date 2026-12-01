@@ -477,6 +477,7 @@ function CierresAliadoModal({ aliado, periodoActual, unidad, onClose }: {
   const [sel, setSel] = useState<AliadoCierre | null>(null);
   const [movs, setMovs] = useState<AliadoFila[]>([]);
   const [cargandoMovs, setCargandoMovs] = useState(false);
+  const resCierre = useMemo(() => resumirAliado(movs), [movs]);
 
   const cargar = useCallback(() => { listAliadoCierres(aliado.id).then(setCierres).catch(() => setCierres([])); }, [aliado.id]);
   useEffect(() => { cargar(); }, [cargar]);
@@ -496,7 +497,7 @@ function CierresAliadoModal({ aliado, periodoActual, unidad, onClose }: {
   }
 
   return (
-    <Modal title={`🗂 Cierres de caja · ${aliado.nombre}`} size="lg" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
+    <Modal title={`🗂 Cierres de caja · ${aliado.nombre}`} size="xl" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
       {!sel ? (
         <>
           <p className="hint muted" style={{ marginTop: 0, fontSize: '.82rem' }}>Periodo en curso: <strong>#{periodoActual}</strong> (no cerrado). Los cierres anteriores se listan abajo.</p>
@@ -527,6 +528,17 @@ function CierresAliadoModal({ aliado, periodoActual, unidad, onClose }: {
             <strong>{etiqueta(sel)}{sel.almacen ? ` · → ${sel.almacen}` : ''}</strong>
             <button className="btn btn-sm btn-ghost" onClick={() => { setSel(null); setMovs([]); }}>← Volver al listado</button>
           </div>
+          {!cargandoMovs && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.6rem', marginBottom: '.85rem' }}>
+              <Kpi titulo="💵 USD entregados" valor={money(resCierre.totalEntregado)} color="var(--success)" />
+              <Kpi titulo={`⚖ ${unidad} cerrados`} valor={`${num(resCierre.totalKgCerrados)} ${unidad}`} color="var(--primary-3)" />
+              <Kpi titulo={`💲 Precio $Usd /${unidad}`} valor={`${money(resCierre.precioProm)} /${unidad}`} color="var(--primary-3)" />
+              <Kpi titulo="🧾 $Usd Facturados" valor={money(resCierre.totalFacturado)} />
+              <Kpi titulo="🏦 Saldo en $ Usd" valor={money(movs.length ? resCierre.saldoUsd : Number(sel.saldo_usd ?? 0))} color={(movs.length ? resCierre.saldoUsd : Number(sel.saldo_usd ?? 0)) < 0 ? 'var(--danger)' : undefined} />
+              <Kpi titulo={`📥 ${unidad} Recibidos`} valor={`${num(resCierre.totalKgRecibidos)} ${unidad}`} />
+              <Kpi titulo={`📦 Saldo en ${unidad}`} valor={`${num(movs.length ? resCierre.saldoKg : Number(sel.saldo_kg ?? 0))} ${unidad}`} color={(movs.length ? resCierre.saldoKg : Number(sel.saldo_kg ?? 0)) < 0 ? 'var(--danger)' : 'var(--primary)'} destacar />
+            </div>
+          )}
           {cargandoMovs ? (
             <p className="hint muted" style={{ margin: 0 }}>Cargando movimientos…</p>
           ) : !movs.length ? (
