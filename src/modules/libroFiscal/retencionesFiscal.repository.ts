@@ -36,13 +36,28 @@ import { faltaEnLaCarga } from './validarCarga';
 import { errorRetencion } from './erroresRetencion';
 import { configDeFecha } from './parametros.repository';
 import { serieDeImpuesto } from './impuestos.repository';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
+import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 
 const T_RETENCIONES = 'retenciones';
+const T_CONCEPTOS_MGG = 'retencion_conceptos';
 const T_CONCEPTOS = 'retenciones_conceptos';
+const T_CONFIG_MGG = 'retencion_config';
 const CLAVE_CONFIG = 'retenciones.parametros';
 const BUCKET = 'compras-oc';
+
+const hayTabla = (t: string) => disp.tablaDisponible(t);
+const hayColumna = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
+const hayRegimenPorEmpresa = () =>
+  Object.keys(disp).includes('regimenPorEmpresaDisponible') ? disp.regimenPorEmpresaDisponible() : Promise.resolve(false);
+const esColumnaInexistente = (err: unknown) => {
+  const e = err as { code?: string; message?: string } | null;
+  const code = e?.code;
+  const msg = String(e?.message ?? '');
+  return code === '42703' || code === 'PGRST204' || /column .* does not exist/i.test(msg) || /Could not find the .* column/i.test(msg);
+};
 
 const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const r2 = (v: number) => Math.round((Number(v) || 0) * 100) / 100;
@@ -157,22 +172,57 @@ async function leerJsonParametros(): Promise<JsonParametros | null> {
 }
 
 export async function getConfigRetencion(): Promise<ConfigRetencion> {
-  const cfg = configDeJson(await leerJsonParametros());
-  try {
-    const { data: conds } = await supabase.from('retencion_agente_condiciones')
-      .select('condicion, valor, desde, hasta, empresa_id')
-      .or('empresa_id.is.null,empresa_id.eq.empresa-mgg')
-      .eq('condicion', 'contribuyente_especial');
-    if (conds && conds.length > 0) {
-      const hoy = hoyVenezuela().slice(0, 10);
-      const vigente = conds
-        .filter((c) => String(c.desde) <= hoy && (!c.hasta || String(c.hasta) >= hoy))
-        .sort((a, b) => String(b.desde).localeCompare(String(a.desde)))[0];
-      cfg.esContribuyenteEspecial = vigente ? vigente.valor === true : false;
-      cfg.esAgenteRetencionIva = cfg.esContribuyenteEspecial;
+  let mggData: Record<string, unknown> | null = null;
+  if (await hayTabla(T_CONFIG_MGG)) {
+    try {
+      const res = await supabase.from(T_CONFIG_MGG).select('*').eq('id', true).maybeSingle();
+      if (!res.error) mggData = (res.data as Record<string, unknown> | null) ?? null;
+    } catch {
+      mggData = null;
     }
-  } catch {
-    /* fallback seguro */
+  }
+  const json = await leerJsonParametros().catch(() => null);
+  const cfg = configDeJson(json);
+  if (mggData) {
+    cfg.rif = texto(mggData.rif) ?? cfg.rif;
+    cfg.razonSocial = texto(mggData.razon_social) ?? cfg.razonSocial;
+    cfg.direccionFiscal = texto(mggData.direccion_fiscal) ?? cfg.direccionFiscal;
+    cfg.municipio = texto(mggData.municipio) ?? cfg.municipio;
+    cfg.estado = texto(mggData.estado) ?? cfg.estado;
+    if (mggData.es_contribuyente_especial != null) {
+      cfg.esContribuyenteEspecial = !!mggData.es_contribuyente_especial;
+      cfg.esAgenteRetencionIva = json?.agente_retencion_iva != null
+        ? !!json.agente_retencion_iva
+        : !!mggData.es_contribuyente_especial;
+    }
+    if (n(mggData.pct_iva_general) > 0) cfg.pctIvaGeneral = n(mggData.pct_iva_general);
+    if (n(mggData.pct_iva_especial) > 0) cfg.pctIvaEspecial = n(mggData.pct_iva_especial);
+    if (n(mggData.valor_ut) > 0) cfg.valorUt = n(mggData.valor_ut);
+    if (n(mggData.pct_igtf) > 0) cfg.pctIgtf = n(mggData.pct_igtf);
+    if (mggData.retiene_municipal != null && json?.retiene_municipal == null) {
+      cfg.retieneMunicipal = !!mggData.retiene_municipal;
+    }
+  }
+  if (await hayTabla('retencion_agente_condiciones')) {
+    try {
+      const porEmp = await hayRegimenPorEmpresa();
+      let q = (supabase.from('retencion_agente_condiciones')
+        .select(porEmp ? 'condicion, valor, desde, hasta, empresa_id' : 'condicion, valor, desde, hasta') as any)
+        .eq('condicion', 'contribuyente_especial');
+      if (porEmp) q = q.or('empresa_id.is.null,empresa_id.eq.empresa-mgg');
+      const { data: conds } = await q;
+      const condsRows = (conds ?? []) as unknown as Record<string, unknown>[];
+      if (condsRows.length > 0) {
+        const hoy = hoyVenezuela().slice(0, 10);
+        const vigente = condsRows
+          .filter((c) => String(c.desde) <= hoy && (!c.hasta || String(c.hasta) >= hoy))
+          .sort((a, b) => String(b.desde).localeCompare(String(a.desde)))[0];
+        cfg.esContribuyenteEspecial = vigente ? vigente.valor === true : false;
+        cfg.esAgenteRetencionIva = cfg.esContribuyenteEspecial;
+      }
+    } catch {
+      /* fallback seguro */
+    }
   }
   return cfg;
 }
@@ -224,6 +274,28 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
     .select('key');
   if (error) throw errorRetencion(error, 'No se pudieron guardar los parámetros fiscales.');
   if (!data?.length) throw new Error('Los parámetros fiscales aún no se pueden guardar con este permiso: falta aplicar un cambio pendiente en la base.');
+
+  // En MGG nativo también sincronizamos retencion_config para mantener 1 sola verdad fiscal
+  if (await hayTabla(T_CONFIG_MGG)) {
+    try {
+      const filaMgg: Record<string, unknown> = {
+        id: true,
+        rif: c.rif?.trim() || null,
+        razon_social: c.razonSocial?.trim() || null,
+        direccion_fiscal: c.direccionFiscal?.trim() || null,
+        municipio: c.municipio?.trim() || null,
+        estado: c.estado?.trim() || null,
+        es_contribuyente_especial: c.esContribuyenteEspecial === true,
+        pct_iva_general: c.pctIvaGeneral,
+        pct_iva_especial: c.pctIvaEspecial,
+        valor_ut: n(c.valorUt),
+        pct_igtf: n(c.pctIgtf),
+      };
+      await supabase.from(T_CONFIG_MGG).upsert(filaMgg, { onConflict: 'id' });
+    } catch {
+      /* si alguna columna opcional difiere o solo tiene permiso en config, no bloquea */
+    }
+  }
 }
 
 /* ───────────────── Tipos de licencia (en el JSON hasta R3; con R3, su tabla) ───────────────── */
@@ -245,7 +317,7 @@ export function tiposLicenciaDeJson(j: JsonParametros | null | undefined): TipoL
 }
 
 export async function listTiposLicencia(): Promise<TipoLicencia[]> {
-  if (await tablaDisponible(T_LICENCIA_TIPOS)) {
+  if (await hayTabla(T_LICENCIA_TIPOS)) {
     const { data, error } = await supabase.from(T_LICENCIA_TIPOS).select('id, nombre, activo').order('orden').order('nombre');
     if (error) throw errorRetencion(error, 'No se pudieron leer los tipos de licencia.');
     return ((data ?? []) as { id: string; nombre: string; activo: boolean }[]).map((t) => ({ id: t.id, nombre: t.nombre, activo: t.activo !== false }));
@@ -279,7 +351,7 @@ export async function guardarTiposLicencia(tipos: TipoLicencia[]): Promise<void>
   const nombres = tipos.map((t) => t.nombre.trim().toLocaleLowerCase('es'));
   if (nombres.some((x) => !x)) throw new Error('Un tipo de licencia no puede quedar sin nombre.');
   if (new Set(nombres).size !== nombres.length) throw new Error('Ese tipo de licencia ya existe.');
-  if (await tablaDisponible(T_LICENCIA_TIPOS)) {
+  if (await hayTabla(T_LICENCIA_TIPOS)) {
     await guardarTiposLicenciaR3(tipos);
     return;
   }
@@ -335,14 +407,53 @@ export function conceptosLocales(j: JsonParametros | null | undefined): Concepto
   ];
 }
 
+export function aConceptoMgg(r: Record<string, unknown>): ConceptoRetencion {
+  const tipoRaw = String(r.tipo ?? 'islr').toLowerCase();
+  const tipo: ConceptoRetencion['tipo'] = tipoRaw === 'municipal' || tipoRaw === 'regional' ? tipoRaw : 'islr';
+  const sujeto = (['pn_residente', 'pj_domiciliada', 'pn_no_residente', 'pj_no_domiciliada', 'todos'] as const).includes(r.sujeto as SujetoRetenido)
+    ? (r.sujeto as SujetoRetenido)
+    : 'todos';
+  return {
+    id: String(r.id),
+    tipo,
+    codigo: texto(r.codigo),
+    nombre: String(r.nombre ?? r.concepto ?? ''),
+    sujeto,
+    porcentaje: n(r.porcentaje),
+    basePct: n(r.base_pct ?? r.basePct) || 100,
+    aplicaSustraendo: Boolean(r.aplica_sustraendo ?? r.aplicaSustraendo),
+    baseMinimaUt: n(r.base_minima_ut ?? r.baseMinimaUt),
+    fundamento: texto(r.fundamento ?? r.nota),
+    activo: r.activo !== false,
+    orden: n(r.orden),
+  };
+}
+
 export async function listConceptos(soloActivos = false): Promise<ConceptoRetencion[]> {
-  let q = supabase.from(T_CONCEPTOS).select('codigo, concepto, pjd, pjnd, pnr, pnnr, base_pct, activo, orden, nota')
-    .order('orden', { ascending: true });
-  if (soloActivos) q = q.eq('activo', true);
-  const { data, error } = await q;
-  if (error) throw errorRetencion(error, 'No se pudo leer el catálogo de conceptos.');
-  const islr = (data ?? []).flatMap((r) => conceptosDeFilaGt(r as Record<string, unknown>));
-  return [...islr, ...conceptosLocales(await leerJsonParametros())];
+  // MGG nativo: retencion_conceptos (singular, fila por concepto/sujeto)
+  if (await hayTabla(T_CONCEPTOS_MGG)) {
+    let q = supabase.from(T_CONCEPTOS_MGG).select('*').order('orden', { ascending: true });
+    if (soloActivos) q = q.eq('activo', true);
+    const { data, error } = await q;
+    if (!error) {
+      const mggConceptos = (data ?? []).map((r) => aConceptoMgg(r as Record<string, unknown>));
+      const locales = conceptosLocales(await leerJsonParametros().catch(() => null)).filter(
+        (loc) => !mggConceptos.some((c) => c.tipo === loc.tipo),
+      );
+      return [...mggConceptos, ...locales];
+    }
+  }
+  // GT: retenciones_conceptos (plural, matricial pjd/pjnd/pnr/pnnr)
+  if (await hayTabla(T_CONCEPTOS)) {
+    let q = supabase.from(T_CONCEPTOS).select('codigo, concepto, pjd, pjnd, pnr, pnnr, base_pct, activo, orden, nota')
+      .order('orden', { ascending: true });
+    if (soloActivos) q = q.eq('activo', true);
+    const { data, error } = await q;
+    if (error) throw errorRetencion(error, 'No se pudo leer el catálogo de conceptos.');
+    const islr = (data ?? []).flatMap((r) => conceptosDeFilaGt(r as Record<string, unknown>));
+    return [...islr, ...conceptosLocales(await leerJsonParametros().catch(() => null))];
+  }
+  return conceptosLocales(await leerJsonParametros().catch(() => null));
 }
 
 /** Separa el id sintético `codigo:SUJETO` del catálogo de GT. */
@@ -352,12 +463,34 @@ export function partirIdConcepto(id: string): { codigo: string; sujeto: SujetoGt
 }
 
 /**
- * Guarda un concepto del ISLR: el % va en la columna de su sujeto; el nombre y
- * la porción de la base son del código, y valen para todos sus sujetos.
+ * Guarda un concepto del ISLR: en MGG escribe retencion_conceptos; en GT el %
+ * va en la columna de su sujeto dentro de retenciones_conceptos.
  * El ISAE y el timbre estadal se cambian en Parámetros.
  */
 export async function guardarConcepto(c: Partial<ConceptoRetencion> & { nombre: string; tipo: ConceptoRetencion['tipo'] }): Promise<void> {
   if (c.tipo !== 'islr') throw new Error('La alícuota municipal y la estadal se cambian en Parámetros.');
+  if (await hayTabla(T_CONCEPTOS_MGG)) {
+    const fila = {
+      tipo: c.tipo,
+      codigo: c.codigo?.trim() || null,
+      nombre: c.nombre.trim(),
+      sujeto: c.sujeto ?? 'todos',
+      porcentaje: n(c.porcentaje),
+      base_pct: n(c.basePct) || 100,
+      aplica_sustraendo: !!c.aplicaSustraendo,
+      base_minima_ut: n(c.baseMinimaUt),
+      fundamento: c.fundamento ?? null,
+      activo: c.activo !== false,
+      ...(c.orden != null ? { orden: n(c.orden) } : {}),
+    };
+    const esUpdateMgg = Boolean(c.id && !c.id.includes(':'));
+    const { data, error } = esUpdateMgg
+      ? await supabase.from(T_CONCEPTOS_MGG).update(fila).eq('id', c.id!).select('id')
+      : await supabase.from(T_CONCEPTOS_MGG).insert(fila).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo guardar el concepto.');
+    if (!data?.length) throw new Error(SIN_PERMISO);
+    return;
+  }
   const codigo = (c.id ? partirIdConcepto(c.id).codigo : c.codigo)?.trim();
   const sujeto = sujetoAGt(c.sujeto);
   if (!codigo) throw new Error('Código del concepto requerido (Decreto 1.808).');
@@ -373,8 +506,14 @@ export async function guardarConcepto(c: Partial<ConceptoRetencion> & { nombre: 
 
 /** En GT un concepto se activa o se apaga entero: con todos sus sujetos. */
 export async function activarConcepto(id: string, activo: boolean): Promise<void> {
-  const { codigo } = partirIdConcepto(id);
   if (id.endsWith(':todos')) throw new Error('La alícuota municipal y la estadal se cambian en Parámetros.');
+  if (!id.includes(':') && (await hayTabla(T_CONCEPTOS_MGG))) {
+    const { data, error } = await supabase.from(T_CONCEPTOS_MGG).update({ activo }).eq('id', id).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo cambiar el concepto.');
+    if (!data?.length) throw new Error(SIN_PERMISO);
+    return;
+  }
+  const { codigo } = partirIdConcepto(id);
   const { data, error } = await supabase.from(T_CONCEPTOS).update({ activo }).eq('codigo', codigo).select('codigo');
   if (error) throw errorRetencion(error, 'No se pudo cambiar el concepto.');
   if (!data?.length) throw new Error(SIN_PERMISO);
@@ -467,7 +606,7 @@ export interface RetencionPracticada {
   updatedAt: string | null;
 }
 
-/** Una fila de la tabla de GT → una retención del módulo. */
+/** Una fila de la tabla (GT o MGG nativa) → una retención del módulo. */
 export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
   const doc = (r.retencion_documentos && typeof r.retencion_documentos === 'object' && !Array.isArray(r.retencion_documentos))
     ? (r.retencion_documentos as Record<string, unknown>)
@@ -477,29 +616,47 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
   const ordenId = r.orden_id ?? doc?.orden_id;
   const compraDirectaId = r.compra_directa_id ?? doc?.compra_directa_id;
   const servicioDirectoId = r.servicio_directo_id ?? doc?.servicio_directo_id;
-  const docKind: DocKind = ordenId ? 'oc' : compraDirectaId ? 'compra_directa' : servicioDirectoId ? 'servicio_directo' : 'manual';
-  const sujeto = sujetoDeGt(r.sujeto ?? doc?.sujeto);
+  const docKind: DocKind = (r.doc_kind as DocKind)
+    ?? (ordenId ? 'oc' : compraDirectaId ? 'compra_directa' : servicioDirectoId ? 'servicio_directo' : 'manual');
+  const sujeto = sujetoDeGt(r.contraparte_sujeto ?? r.sujeto ?? doc?.sujeto);
   const fechaFactura = texto(r.factura_fecha ?? doc?.factura_fecha);
   const fechaEmision = texto(r.fecha);
   const fechaRef = String(fechaFactura ?? fechaEmision ?? '');
-  const tipoDocRaw = r.tipo_documento ?? doc?.tipo_documento;
-  const facturaAfectadaRaw = r.factura_afectada_nro ?? doc?.factura_afectada_nro;
-  const facturaTotalRaw = r.factura_total ?? doc?.factura_total;
-  const exentoRaw = r.exento ?? doc?.exento;
+  const tipoDocRaw = r.tipo_documento ?? r.documento_tipo ?? doc?.tipo_documento;
+  const facturaAfectadaRaw = r.factura_afectada_nro ?? r.documento_afectado ?? doc?.factura_afectada_nro;
+  const facturaTotalRaw = r.factura_total ?? r.monto_total_documento ?? doc?.factura_total;
+  const exentoRaw = r.exento ?? r.monto_exento ?? doc?.exento;
+  const direccion: DireccionRetencion = r.rol || doc?.rol
+    ? direccionDeGt(r.rol ?? doc?.rol)
+    : (r.direccion === 'recibida' || r.direccion === 'sufrida' ? 'recibida' : 'practicada');
+  const dirFiscalTexto = typeof r.direccion === 'string' && r.direccion !== 'recibida' && r.direccion !== 'practicada'
+    ? r.direccion
+    : null;
+  const anulada = r.anulada === true || r.estado === 'anulada';
+  const declaradaEn = texto(r.declarada_en ?? r.declarada_at);
+  const estado: EstadoRetencion = (declaradaEn || r.estado === 'declarada') ? 'declarada' : 'registrada';
+  const moneda = String(r.moneda ?? doc?.moneda ?? 'Bs');
+  const tasaRaw = r.tasa ?? doc?.tasa;
+  const tasa = tasaRaw == null ? null : n(tasaRaw);
+  const montoRetenido = n(r.monto_retenido ?? r.monto);
+  const impCausadoRaw = r.impuesto_causado ?? doc?.impuesto_causado;
   return {
-    id: String(r.id), documentoId: texto(r.documento_id), tipo: tipoDeGt(r.tipo),
-    direccion: direccionDeGt(r.rol ?? doc?.rol),
-    estado: r.declarada_at || r.estado === 'declarada' ? 'declarada' : 'registrada',
+    id: String(r.id),
+    empresaId: texto(r.empresa_id ?? (doc as Record<string, unknown> | null)?.empresa_id),
+    documentoId: texto(r.documento_id),
+    tipo: tipoDeGt(r.tipo),
+    direccion,
+    estado,
     docKind,
-    docId: texto(ordenId ?? compraDirectaId ?? servicioDirectoId),
-    docCodigo: null,
-    contraparteId: texto(r.proveedor_id ?? doc?.proveedor_id),
-    contraparteRif: texto(r.rif ?? doc?.rif),
-    contraparteNombre: texto(r.razon_social ?? doc?.razon_social),
+    docId: texto(r.doc_id ?? ordenId ?? compraDirectaId ?? servicioDirectoId),
+    docCodigo: texto(r.doc_codigo),
+    contraparteId: texto(r.contraparte_id ?? r.proveedor_id ?? doc?.proveedor_id),
+    contraparteRif: texto(r.contraparte_rif ?? r.rif ?? doc?.rif),
+    contraparteNombre: texto(r.contraparte_nombre ?? r.razon_social ?? doc?.razon_social),
     contraparteSujeto: sujeto,
-    contraparteDireccion: texto(r.direccion ?? r.proveedor_direccion ?? r.contraparte_direccion),
-    contraparteEmail: texto(r.email ?? r.proveedor_email ?? r.contraparte_email),
-    facturaNumero: texto(r.factura_nro ?? doc?.factura_nro),
+    contraparteDireccion: texto(r.contraparte_direccion ?? r.direccion_fiscal ?? dirFiscalTexto ?? r.proveedor_direccion),
+    contraparteEmail: texto(r.contraparte_email ?? r.email ?? r.proveedor_email),
+    facturaNumero: texto(r.factura_numero ?? r.factura_nro ?? doc?.factura_nro),
     facturaControl: texto(r.factura_control ?? doc?.factura_control),
     facturaFecha: fechaFactura,
     fecha: fechaEmision,
@@ -510,34 +667,35 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
     exento: exentoRaw == null ? null : n(exentoRaw),
     sinDerechoCreditoIva: (r.monto_sin_derecho_credito_iva ?? doc?.monto_sin_derecho_credito_iva) == null
       ? null : n(r.monto_sin_derecho_credito_iva ?? doc?.monto_sin_derecho_credito_iva),
-    licenciaSujeto: texto(r.licencia_numero ?? r.contraparte_licencia),
-    periodo: String(r.comprobante_periodo ?? (fechaRef.length >= 7 ? `${fechaRef.slice(0, 4)}${fechaRef.slice(5, 7)}` : '')),
+    licenciaSujeto: texto(r.contraparte_licencia ?? r.licencia_numero),
+    periodo: String(r.periodo ?? r.comprobante_periodo ?? (fechaRef.length >= 7 ? `${fechaRef.slice(0, 4)}${fechaRef.slice(5, 7)}` : '')),
     quincena: r.quincena === 1 || r.quincena === 2 ? r.quincena : null,
-    numeroComprobante: texto(r.comprobante_nro),
+    numeroComprobante: texto(r.numero_comprobante ?? r.comprobante_nro),
     numeroOrigen: r.numero_origen === 'sistema' || r.numero_origen === 'dado' ? r.numero_origen : null,
     operacionNumero: r.operacion_numero == null ? null : n(r.operacion_numero),
-    conceptoId: r.concepto_codigo ? `${r.concepto_codigo}${(r.sujeto ?? doc?.sujeto) ? `:${r.sujeto ?? doc?.sujeto}` : ''}` : null,
-    conceptoNombre: texto(r.concepto),
-    moneda: String(r.moneda ?? doc?.moneda ?? 'Bs'), tasa: (r.tasa ?? doc?.tasa) == null ? null : n(r.tasa ?? doc?.tasa),
-    baseImponible: n(r.base),
+    conceptoId: texto(r.concepto_id) ?? (r.concepto_codigo ? `${r.concepto_codigo}${(r.sujeto ?? doc?.sujeto) ? `:${r.sujeto ?? doc?.sujeto}` : ''}` : null),
+    conceptoNombre: texto(r.concepto_nombre ?? r.concepto),
+    moneda, tasa,
+    baseImponible: n(r.base_imponible ?? r.base),
     baseBs: r.base_bs == null ? null : n(r.base_bs),
-    alicuota: n(r.iva_alicuota ?? doc?.iva_alicuota), impuesto: n(r.iva_monto ?? doc?.iva_monto),
-    impuestoCausado: (r.impuesto_causado ?? doc?.impuesto_causado) == null
-      ? null : n(r.impuesto_causado ?? doc?.impuesto_causado),
-    porcentaje: n(r.porcentaje), sustraendo: n(r.sustraendo), montoRetenido: n(r.monto),
+    alicuota: n(r.alicuota ?? r.iva_alicuota ?? doc?.iva_alicuota),
+    impuesto: n(r.impuesto ?? r.iva_monto ?? doc?.iva_monto ?? r.monto_iva_documento),
+    impuestoCausado: impCausadoRaw == null ? null : n(impCausadoRaw),
+    porcentaje: n(r.porcentaje),
+    sustraendo: n(r.sustraendo),
+    montoRetenido,
     montoBs: r.monto_bs == null ? null : n(r.monto_bs),
     valorUt: r.valor_ut == null ? null : n(r.valor_ut),
     comprobantePath: texto(r.comprobante_path),
     comprobanteNombre: texto(r.comprobante_nombre),
-    observacion: texto(r.descripcion),
-    anulada: r.estado === 'anulada',
+    observacion: texto(r.observacion ?? r.descripcion),
+    anulada,
     anuladaMotivo: texto(r.anulada_motivo),
-    declaradaEn: texto(r.declarada_at),
+    declaradaEn,
     declaradaPor: texto(r.declarada_por),
     actorName: texto(r.actor_name),
-    empresaId: texto(r.empresa_id ?? (doc as any)?.empresa_id),
     createdAt: String(r.created_at ?? ''),
-    updatedAt: texto(r.updated_at),
+    updatedAt: texto(r.updated_at ?? r.actualizado_en),
   };
 }
 
@@ -560,34 +718,62 @@ export interface FiltroRetenciones {
  * así que se pagina (un año de retenciones pasa ese tope sin esfuerzo).
  */
 export async function listRetenciones(f: FiltroRetenciones = {}): Promise<RetencionPracticada[]> {
-  const conDocumentos = await tablaDisponible('retencion_documentos');
+  const conDocumentos = await hayTabla('retencion_documentos');
+  const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
+  const tienePeriodoGt = await hayColumna(T_RETENCIONES, 'comprobante_periodo');
+  const tieneEmpresaId = f.empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
+
+  // Multi-empresa en transición: si aún no existe empresa_id en retenciones, una empresa secundaria no hereda filas de MGG.
+  if (f.empresaId && !tieneEmpresaId && !esIdEmpresaPrincipal(f.empresaId)) {
+    return [];
+  }
+
   const columnas = conDocumentos
     ? '*, retencion_documentos(tipo_documento, factura_afectada_nro, factura_total, exento, orden_id, compra_directa_id, servicio_directo_id)'
     : '*';
-  const filas = await todasLasFilas<Record<string, unknown>>((desde, hasta) => {
-    let q = (supabase.from(T_RETENCIONES).select(columnas) as any)
-      .order('factura_fecha', { ascending: false, nullsFirst: false })
-      .order('created_at', { ascending: false })
-      .order('id', { ascending: false })   // desempate estable: sin esto las páginas se solapan
-      .range(desde, hasta);
-    if (f.direccion) q = q.eq('rol', rolAGt(f.direccion));
-    if (f.tipo) q = q.eq('tipo', tipoAGt(f.tipo));
-    if (f.estado) q = q.eq('estado', f.estado);
-    if (f.periodo) q = q.eq('comprobante_periodo', f.periodo);
-    if (f.desde) q = q.gte('factura_fecha', f.desde);
-    if (f.hasta) q = q.lte('factura_fecha', f.hasta);
-    if (f.docId) q = q.or(`orden_id.eq.${f.docId},compra_directa_id.eq.${f.docId},servicio_directo_id.eq.${f.docId}`);
-    // Multi-empresa: la columna la pone/copia la base (R13). Para MGG (empresa anfitriona) incluimos legados sin empresa_id.
-    if (f.empresaId) {
-      if (f.empresaId === 'empresa-mgg') {
-        q = q.or('empresa_id.eq.empresa-mgg,empresa_id.is.null');
+
+  const consultar = (esGtSchema: boolean, filtrarEmpresa: boolean) =>
+    todasLasFilas<Record<string, unknown>>((desde, hasta) => {
+      let q = (supabase.from(T_RETENCIONES).select(columnas) as any)
+        .order('factura_fecha', { ascending: false, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })   // desempate estable: sin esto las páginas se solapan
+        .range(desde, hasta);
+      if (esGtSchema) {
+        if (f.direccion) q = q.eq('rol', rolAGt(f.direccion));
+        if (f.tipo) q = q.eq('tipo', tipoAGt(f.tipo));
+        if (f.estado) q = q.eq('estado', f.estado);
+        if (f.periodo) q = q.eq(tienePeriodoGt ? 'comprobante_periodo' : 'periodo', f.periodo);
+        if (f.docId) q = q.or(`orden_id.eq.${f.docId},compra_directa_id.eq.${f.docId},servicio_directo_id.eq.${f.docId}`);
+        if (!f.incluirAnuladas) q = q.neq('estado', 'anulada');
       } else {
-        q = q.eq('empresa_id', f.empresaId);
+        // Esquema nativo MGG: direccion ('practicada' | 'recibida'), periodo, doc_id, anulada
+        if (f.direccion) q = q.eq('direccion', f.direccion);
+        if (f.tipo) q = q.eq('tipo', f.tipo.toLowerCase());
+        if (f.estado) q = q.eq('estado', f.estado);
+        if (f.periodo) q = q.eq('periodo', f.periodo);
+        if (f.docId) q = q.eq('doc_id', f.docId);
+        if (!f.incluirAnuladas) q = q.eq('anulada', false);
       }
-    }
-    if (!f.incluirAnuladas) q = q.neq('estado', 'anulada');
-    return q;
-  });
+      if (f.desde) q = q.gte('factura_fecha', f.desde);
+      if (f.hasta) q = q.lte('factura_fecha', f.hasta);
+      if (f.empresaId && filtrarEmpresa) {
+        if (esIdEmpresaPrincipal(f.empresaId)) {
+          q = q.or(`empresa_id.eq.${f.empresaId},empresa_id.is.null`);
+        } else {
+          q = q.eq('empresa_id', f.empresaId);
+        }
+      }
+      return q;
+    });
+
+  let filas: Record<string, unknown>[];
+  try {
+    filas = await consultar(tieneRol, tieneEmpresaId);
+  } catch (err) {
+    if (!esColumnaInexistente(err)) throw err;
+    filas = await consultar(false, false);
+  }
   const resultado = filas.map((r) => aRetencion(r));
   await enriquecerCodigosDocumentos(resultado).catch(() => {});
   return resultado;
@@ -615,52 +801,63 @@ export async function enriquecerCodigosDocumentos(retenciones: RetencionPractica
 
   const docIdAOrdenId = new Map<string, string>();
   if (docIds.size > 0) {
-    try {
-      const { data: puente } = await supabase
-        .from('retencion_documento_origenes')
-        .select('documento_id, orden_id, compra_directa_id, servicio_directo_id')
-        .in('documento_id', Array.from(docIds));
-      for (const p of (puente ?? []) as Record<string, unknown>[]) {
-        const docId = String(p.documento_id);
-        if (p.orden_id) {
-          ordenIds.add(String(p.orden_id));
-          docIdAOrdenId.set(docId, String(p.orden_id));
+    const [conPuente, conDocs, conPorOrigen] = await Promise.all([
+      Object.keys(disp).includes('columnaDisponible') ? hayTabla('retencion_documento_origenes') : Promise.resolve(true),
+      Object.keys(disp).includes('columnaDisponible') ? hayTabla('retencion_documentos') : Promise.resolve(true),
+      Object.keys(disp).includes('columnaDisponible') ? hayTabla('retencion_documentos_por_origen') : Promise.resolve(true),
+    ]);
+    if (conPuente) {
+      try {
+        const { data: puente } = await supabase
+          .from('retencion_documento_origenes')
+          .select('documento_id, orden_id, compra_directa_id, servicio_directo_id')
+          .in('documento_id', Array.from(docIds));
+        for (const p of (puente ?? []) as Record<string, unknown>[]) {
+          const docId = String(p.documento_id);
+          if (p.orden_id) {
+            ordenIds.add(String(p.orden_id));
+            docIdAOrdenId.set(docId, String(p.orden_id));
+          }
+          if (p.compra_directa_id) compraIds.add(String(p.compra_directa_id));
+          if (p.servicio_directo_id) servicioIds.add(String(p.servicio_directo_id));
         }
-        if (p.compra_directa_id) compraIds.add(String(p.compra_directa_id));
-        if (p.servicio_directo_id) servicioIds.add(String(p.servicio_directo_id));
-      }
-    } catch { /* best effort */ }
+      } catch { /* best effort */ }
+    }
 
-    try {
-      const { data: docs } = await supabase
-        .from('retencion_documentos')
-        .select('id, orden_id, compra_directa_id, servicio_directo_id')
-        .in('id', Array.from(docIds));
-      for (const d of (docs ?? []) as Record<string, unknown>[]) {
-        const docId = String(d.id);
-        if (d.orden_id && !docIdAOrdenId.has(docId)) {
-          ordenIds.add(String(d.orden_id));
-          docIdAOrdenId.set(docId, String(d.orden_id));
+    if (conDocs) {
+      try {
+        const { data: docs } = await supabase
+          .from('retencion_documentos')
+          .select('id, orden_id, compra_directa_id, servicio_directo_id')
+          .in('id', Array.from(docIds));
+        for (const d of (docs ?? []) as Record<string, unknown>[]) {
+          const docId = String(d.id);
+          if (d.orden_id && !docIdAOrdenId.has(docId)) {
+            ordenIds.add(String(d.orden_id));
+            docIdAOrdenId.set(docId, String(d.orden_id));
+          }
+          if (d.compra_directa_id) compraIds.add(String(d.compra_directa_id));
+          if (d.servicio_directo_id) servicioIds.add(String(d.servicio_directo_id));
         }
-        if (d.compra_directa_id) compraIds.add(String(d.compra_directa_id));
-        if (d.servicio_directo_id) servicioIds.add(String(d.servicio_directo_id));
-      }
-    } catch { /* best effort */ }
+      } catch { /* best effort */ }
+    }
 
-    try {
-      const { data: porOrigen } = await supabase
-        .from('retencion_documentos_por_origen')
-        .select('documento_id, origen_id, origen_tipo')
-        .in('documento_id', Array.from(docIds));
-      for (const po of (porOrigen ?? []) as Record<string, unknown>[]) {
-        const docId = String(po.documento_id);
-        const origId = String(po.origen_id ?? '');
-        if (po.origen_tipo === 'oc' && origId && !docIdAOrdenId.has(docId)) {
-          ordenIds.add(origId);
-          docIdAOrdenId.set(docId, origId);
+    if (conPorOrigen) {
+      try {
+        const { data: porOrigen } = await supabase
+          .from('retencion_documentos_por_origen')
+          .select('documento_id, origen_id, origen_tipo')
+          .in('documento_id', Array.from(docIds));
+        for (const po of (porOrigen ?? []) as Record<string, unknown>[]) {
+          const docId = String(po.documento_id);
+          const origId = String(po.origen_id ?? '');
+          if (po.origen_tipo === 'oc' && origId && !docIdAOrdenId.has(docId)) {
+            ordenIds.add(origId);
+            docIdAOrdenId.set(docId, origId);
+          }
         }
-      }
-    } catch { /* best effort */ }
+      } catch { /* best effort */ }
+    }
   }
 
   const codigos = new Map<string, { codigo: string; kind: DocKind }>();
@@ -719,10 +916,13 @@ export async function enriquecerCodigosDocumentos(retenciones: RetencionPractica
 
 /** Los períodos que tienen retenciones, del más nuevo al más viejo. */
 export async function listPeriodos(): Promise<string[]> {
-  const { data, error } = await supabase.from(T_RETENCIONES).select('comprobante_periodo')
-    .not('comprobante_periodo', 'is', null).order('comprobante_periodo', { ascending: false });
+  const tienePeriodoGt = await hayColumna(T_RETENCIONES, 'comprobante_periodo');
+  const col = tienePeriodoGt ? 'comprobante_periodo' : 'periodo';
+  const { data, error } = await (supabase.from(T_RETENCIONES).select(col) as any)
+    .not(col, 'is', null).order(col, { ascending: false });
   if (error) throw error;
-  return [...new Set((data ?? []).map((r) => String((r as { comprobante_periodo: string }).comprobante_periodo)))];
+  const filas = (data ?? []) as unknown as Record<string, unknown>[];
+  return [...new Set(filas.map((r) => String(r[col] ?? '')).filter(Boolean))];
 }
 
 export interface NuevaRetencion {
@@ -788,9 +988,17 @@ async function retencionVigenteDeLaFactura(input: NuevaRetencion): Promise<Reten
   const factura = normalizarFactura(input.facturaNumero);
   if (input.tipo === 'igtf' || !factura || !input.contraparteRif?.trim()) return null;
   const cola = factura.match(/\d+$/)?.[0] ?? factura;
+  const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
+  if (tieneRol) {
+    const { data, error } = await supabase.from(T_RETENCIONES).select('*')
+      .eq('rol', rolAGt(input.direccion)).eq('tipo', tipoAGt(input.tipo)).neq('estado', 'anulada')
+      .ilike('factura_nro', `%${cola}%`);
+    if (error) throw error;
+    return retencionYaRegistrada((data ?? []).map((r) => aRetencion(r as Record<string, unknown>)), input);
+  }
   const { data, error } = await supabase.from(T_RETENCIONES).select('*')
-    .eq('rol', rolAGt(input.direccion)).eq('tipo', tipoAGt(input.tipo)).neq('estado', 'anulada')
-    .ilike('factura_nro', `%${cola}%`);
+    .eq('direccion', input.direccion).eq('tipo', input.tipo.toLowerCase()).eq('anulada', false)
+    .ilike('factura_numero', `%${cola}%`);
   if (error) throw error;
   return retencionYaRegistrada((data ?? []).map((r) => aRetencion(r as Record<string, unknown>)), input);
 }
@@ -798,6 +1006,43 @@ async function retencionVigenteDeLaFactura(input: NuevaRetencion): Promise<Reten
 /** ¿Lleva número propio? Toda practicada lo lleva, menos el IGTF (es una percepción). */
 export const llevaNumeroPropio = (i: Pick<NuevaRetencion, 'direccion' | 'tipo'> & { montoRetenido?: number }) =>
   i.direccion === 'practicada' && i.tipo !== 'igtf' && (i.montoRetenido == null || i.montoRetenido > 0);
+
+/** La fila nativa de MGG para una retención nueva. */
+export function filaMggDeNueva(input: NuevaRetencion, numero: { entero: number | null; texto: string | null }, conEmpresaId = false): Record<string, unknown> {
+  return {
+    tipo: input.tipo.toLowerCase(),
+    direccion: input.direccion,
+    doc_kind: input.docKind ?? 'manual',
+    doc_id: input.docId ?? null,
+    doc_codigo: input.docCodigo ?? null,
+    contraparte_id: input.direccion === 'practicada' ? input.contraparteId ?? null : null,
+    contraparte_rif: input.contraparteRif ? normalizarRif(input.contraparteRif) : null,
+    contraparte_nombre: input.contraparteNombre?.trim() || null,
+    contraparte_sujeto: input.contraparteSujeto ?? null,
+    factura_numero: input.facturaNumero?.trim() || null,
+    factura_control: input.facturaControl?.trim() || null,
+    factura_fecha: input.facturaFecha || null,
+    periodo: input.periodo,
+    quincena: input.quincena ?? null,
+    numero_comprobante: numero.texto ?? null,
+    concepto_id: input.conceptoId && !input.conceptoId.includes(':') ? input.conceptoId : null,
+    concepto_nombre: input.conceptoNombre?.trim() || null,
+    moneda: input.moneda || 'Bs',
+    tasa: input.tasa ?? null,
+    base_imponible: r2(input.baseImponible),
+    alicuota: input.tipo === 'iva' ? input.alicuota ?? null : null,
+    impuesto: input.tipo === 'iva' ? input.impuesto ?? null : null,
+    porcentaje: n(input.porcentaje),
+    sustraendo: input.sustraendo ?? null,
+    monto_retenido: r2(input.montoRetenido),
+    observacion: input.observacion?.trim() || null,
+    anulada: false,
+    estado: 'registrada',
+    actor: input.actor,
+    actor_name: input.actorName ?? null,
+    ...(conEmpresaId && input.empresaId ? { empresa_id: input.empresaId } : {}),
+  };
+}
 
 /** La fila de GT de una retención nueva (sin el número propio, que se pide aparte). */
 export function filaGtDeNueva(input: NuevaRetencion, numero: { entero: number | null; texto: string | null }): Record<string, unknown> {
@@ -883,12 +1128,39 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
   // R3: la UT (y los % del IVA) de la fecha de la factura. Antes de pedir el número: si falta, no se gasta.
   const vigente = await configDeFecha(config, (input.facturaFecha ?? '').slice(0, 10), [input.tipo]);
 
-  // La base numera cada practicada al insertar (único lugar donde dos usuarios no
-  // sacan el mismo). El número solo viaja desde el front si se escribió a mano: «dado».
-  const numero: { entero: number | null; texto: string | null } = { entero: null, texto: input.numeroComprobante?.trim() || null };
+  const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
+  const tieneEmpresaId = input.empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
+  let numero: { entero: number | null; texto: string | null } = { entero: null, texto: input.numeroComprobante?.trim() || null };
+
+  if (!tieneRol) {
+    // Esquema nativo MGG (`retenciones` sin columnas `rol`/`comprobante_nro`)
+    const periodoFinal = input.periodo;
+    if (!numero.texto && llevaNumeroPropio(input)) {
+      try {
+        const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
+        if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
+      } catch { /* fallback */ }
+    }
+    try {
+      const pDatos = filaMggDeNueva(input, numero, tieneEmpresaId);
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('retencion_registrar', {
+        p_datos: { ...pDatos, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null },
+        p_actor: input.actor,
+        p_actor_name: input.actorName ?? '',
+        p_numero: numero.texto,
+        p_editar_numero: false,
+        p_sin_numero: false,
+      });
+      if (!rpcErr && rpcData) return aRetencion(rpcData as Record<string, unknown>);
+    } catch { /* fallback a insert directo */ }
+    const filaMgg = { ...filaMggDeNueva(input, numero, tieneEmpresaId), valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null };
+    const { data: dMgg, error: errMgg } = await supabase.from(T_RETENCIONES).insert(filaMgg).select('*').single();
+    if (errMgg) throw errorLegible(errMgg);
+    return aRetencion(dMgg as Record<string, unknown>);
+  }
+
+  // Esquema GT: la base numera cada practicada al insertar. El número solo viaja si se escribió a mano.
   if (numero.texto && input.direccion === 'practicada') {
-    // El número «dado» se valida con la serie (si numera y su formato) de
-    // retencion_impuestos; sin R2, con las reglas fijas del impuesto.
     const serie = await serieDeImpuesto(tipoAGt(input.tipo));
     const numera = serie ? serie.numera : llevaNumeroPropio(input);
     const formato = serie ? serie.formato : formatoSerie(input.tipo);
@@ -899,10 +1171,9 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
       throw new Error(`El número del comprobante empieza con ${numero.texto.slice(0, 6)} y debe coincidir con el período ${input.periodo} (AAAAMMSSSSSSSS).`);
     }
   }
-  // VU: la UT con la que se calculó queda en la fila (el trigger de la base es solo respaldo).
-  // R7: la regla y la foto viajan solo si la retención se calculó con una regla y la base las tiene.
-  const conRegla = input.regla && (await tablaDisponible('retencion_reglas')) ? input.regla : null;
-  const fila = { ...filaGtDeNueva(input, numero), valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null, ...(conRegla ?? {}) };
+  const conRegla = input.regla && (await hayTabla('retencion_reglas')) ? input.regla : null;
+  const baseFila = filaGtDeNueva(tieneEmpresaId ? input : { ...input, empresaId: undefined }, numero);
+  const fila = { ...baseFila, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null, ...(conRegla ?? {}) };
   const { data, error } = await supabase.from(T_RETENCIONES).insert(fila).select('*').single();
   if (error) throw errorLegible(error);
   return aRetencion(data as Record<string, unknown>);
@@ -920,6 +1191,16 @@ function exigirFilas(data: unknown[] | null): void {
 export async function anularRetencion(id: string, motivo: string): Promise<void> {
   const m = motivo.trim();
   if (!m) throw new Error('Motivo de anulación requerido: queda en el libro como constancia.');
+  const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
+  if (!tieneRol) {
+    const ahora = new Date().toISOString();
+    const { data, error } = await supabase.from(T_RETENCIONES)
+      .update({ anulada: true, anulada_motivo: m, anulada_en: ahora, estado: 'anulada' })
+      .eq('id', id).eq('anulada', false).select('id');
+    if (error) throw error;
+    exigirFilas(data);
+    return;
+  }
   const { data, error } = await supabase.from(T_RETENCIONES)
     .update({ estado: 'anulada', anulada_motivo: m, updated_at: new Date().toISOString() })
     .eq('id', id).neq('estado', 'anulada').select('id');
@@ -930,6 +1211,17 @@ export async function anularRetencion(id: string, motivo: string): Promise<void>
 /** Marca como declarada (o la devuelve a registrada) una retención del libro. */
 export async function marcarDeclarada(id: string, declarada: boolean, actor: string): Promise<void> {
   const ahora = new Date().toISOString();
+  const tieneDeclaradaAt = await hayColumna(T_RETENCIONES, 'declarada_at');
+  if (!tieneDeclaradaAt) {
+    const { data, error } = await supabase.from(T_RETENCIONES).update({
+      estado: declarada ? 'declarada' : 'registrada',
+      declarada_en: declarada ? ahora : null,
+      declarada_por: declarada ? actor : null,
+    }).eq('id', id).eq('anulada', false).select('id');
+    if (error) throw error;
+    exigirFilas(data);
+    return;
+  }
   const { data, error } = await supabase.from(T_RETENCIONES).update({
     estado: declarada ? 'declarada' : 'registrada',
     declarada_at: declarada ? ahora : null,
@@ -1050,34 +1342,43 @@ export async function consultarCorrelativoEstimado(
   const conPeriodo = fmt === 'AAAAMM8';
 
   try {
-    let q = supabase
-      .from(T_RETENCIONES)
-      .select('numero, comprobante_nro')
-      .eq('rol', 'practicada')
-      .eq('tipo', tipoGt);
+    const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
+    const tienePeriodoGt = await hayColumna(T_RETENCIONES, 'comprobante_periodo');
+    const tieneEmpresaId = empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
+
+    let q = tieneRol
+      ? supabase
+          .from(T_RETENCIONES)
+          .select('numero, comprobante_nro')
+          .eq('rol', 'practicada')
+          .eq('tipo', tipoGt)
+      : supabase
+          .from(T_RETENCIONES)
+          .select('numero_comprobante')
+          .eq('direccion', 'practicada')
+          .eq('tipo', tipo.toLowerCase());
 
     if (conPeriodo && periodo) {
-      q = q.eq('comprobante_periodo', periodo);
+      q = q.eq(tienePeriodoGt ? 'comprobante_periodo' : 'periodo', periodo);
     }
-    // B2 (multi-empresa): cada empresa lleva su propia serie (R14). Si viene la empresa,
-    // el estimado cuenta solo sus retenciones, para que coincida con el número que asignará la base.
-    if (empresaId) {
+    if (empresaId && tieneEmpresaId) {
       q = q.eq('empresa_id', empresaId);
     }
 
-    const { data } = await q
-      .order('numero', { ascending: false, nullsFirst: false })
-      .limit(20);
+    const { data } = await (tieneRol
+      ? q.order('numero', { ascending: false, nullsFirst: false }).limit(20)
+      : q.order('created_at', { ascending: false }).limit(50));
 
     let maxNum = 0;
     if (data && data.length > 0) {
-      for (const fila of data as { numero: unknown; comprobante_nro: unknown }[]) {
+      for (const fila of data as { numero?: unknown; comprobante_nro?: unknown; numero_comprobante?: unknown }[]) {
         const numFila = fila.numero != null ? Number(fila.numero) : null;
         if (numFila != null && !Number.isNaN(numFila) && numFila > maxNum) {
           maxNum = numFila;
         }
-        if (fila.comprobante_nro) {
-          const digitos = String(fila.comprobante_nro).replace(/\D/g, '');
+        const rawNro = fila.comprobante_nro ?? fila.numero_comprobante;
+        if (rawNro) {
+          const digitos = String(rawNro).replace(/\D/g, '');
           if (conPeriodo && digitos.length >= 14 && digitos.startsWith(periodo)) {
             const sec = Number(digitos.slice(6));
             if (!Number.isNaN(sec) && sec > maxNum) maxNum = sec;

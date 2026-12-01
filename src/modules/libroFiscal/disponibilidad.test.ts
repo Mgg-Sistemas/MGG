@@ -62,10 +62,14 @@ describe('¿está la tabla en la base?', () => {
     expect(preguntas).toHaveLength(2);
   });
 
-  it('R1 está si están entes y perfiles', async () => {
+  it('R1 está si están entes y perfiles (GT o MGG)', async () => {
     expect(await r1Disponible()).toBe(true);
     olvidarDisponibilidad();
     respuestas.set('retencion_contraparte_perfiles', { error: { code: 'PGRST205', message: 'Could not find the table' } });
+    // Con retencion_perfil_proveedor (esquema nativo MGG) sigue disponible
+    expect(await r1Disponible()).toBe(true);
+    olvidarDisponibilidad();
+    respuestas.set('retencion_perfil_proveedor', { error: { code: 'PGRST205', message: 'Could not find the table' } });
     expect(await r1Disponible()).toBe(false);
   });
 });

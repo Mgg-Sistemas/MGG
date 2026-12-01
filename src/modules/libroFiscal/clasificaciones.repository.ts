@@ -22,7 +22,13 @@ const T_CLASIFICACIONES = 'retencion_clasificaciones';
 const T_CODIGOS = 'retencion_clasificacion_codigos';
 const T_VALORES = 'retencion_clasificacion_valores';
 
-export const r4Disponible = () => tablaDisponible(T_CLASIFICACIONES);
+export const r4Disponible = async () => {
+  const [clasif, codigos] = await Promise.all([
+    tablaDisponible(T_CLASIFICACIONES),
+    tablaDisponible(T_CODIGOS),
+  ]);
+  return Boolean(clasif && codigos);
+};
 
 export type SujetoGt = 'PJD' | 'PJND' | 'PNR' | 'PNNR';
 export type UnidadMinimo = 'UT' | 'Bs' | 'MMV';

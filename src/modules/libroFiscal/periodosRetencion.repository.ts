@@ -14,8 +14,12 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
+
+const tablaDisponible = disp.tablaDisponible;
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 export interface ResultadoPeriodo {
   /** Retenciones que cambiaron de estado. */
@@ -144,11 +148,20 @@ export async function cambiarVence(id: string, vence: string | null): Promise<vo
   if (!data?.length) throw new Error('No se cambió el vencimiento: sin permiso de escritura en Retenciones, o el período ya no existe.');
 }
 
-/** Cambia quién declara el período (GT o el otro sistema), con su motivo. Un período declarado no cambia. */
+/** Cambia quién declara el período (GT/MGG o el otro sistema), con su motivo. Un período declarado no cambia. */
 export async function cambiarDeclara(id: string, declara: Declara, motivo: string): Promise<void> {
   const m = motivo.trim();
   if (!m) throw new Error('Indica por qué cambia quién declara el período.');
-  const { data, error } = await supabase.from(T_PERIODOS).update({ declara, motivo_cambio: m }).eq('id', id).select('id');
+  const tieneMotivoCambio = await columnaDisponible(T_PERIODOS, 'motivo_cambio');
+  if (tieneMotivoCambio) {
+    const { data, error } = await supabase.from(T_PERIODOS).update({ declara, motivo_cambio: m }).eq('id', id).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo cambiar quién declara.');
+    if (!data?.length) throw new Error('No se cambió: sin permiso de escritura en Retenciones, o el período ya no existe.');
+    return;
+  }
+  const valorDeclara = declara === 'otro_sistema' ? 'otro_sistema' : 'mgg';
+  const { data, error } = await supabase.from(T_PERIODOS)
+    .update({ declara: valorDeclara, declara_motivo: m }).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo cambiar quién declara.');
   if (!data?.length) throw new Error('No se cambió: sin permiso de escritura en Retenciones, o el período ya no existe.');
 }

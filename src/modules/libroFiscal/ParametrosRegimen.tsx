@@ -17,6 +17,9 @@ import { regimenPorEmpresaDisponible } from './disponibilidad';
 import { fechaCorta } from './parametrosR1';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { rotuloAutor, rotuloMotivo } from './rotulos';
+import { getConfigRetencion } from './retencionesFiscal.repository';
+import { listEmpresasReceptoras } from '@/modules/retenciones/empresasReceptoras.repository';
+import { esEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 
 /** Hoy en Venezuela (no en UTC: después de las 20:00 ya sería mañana). */
 const hoyIso = hoyVenezuela;
@@ -50,26 +53,41 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
   onRegimenCambiado?: () => void;
 }) {
   const [historial, setHistorial] = useState<CondicionRegistrada[] | null>(null);
+  const [fallbackEspecial, setFallbackEspecial] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  // D2: el régimen por empresa (la base trae empresa_id). Sin esto, todo es GT como hoy.
+  // D2: el régimen por empresa. Incluso sin retencion_agente_condiciones.empresa_id,
+  // aplicarRegimenMaestro sincroniza retencion_empresas_receptoras / retencion_config.
   const [d2, setD2] = useState(false);
   useEffect(() => { regimenPorEmpresaDisponible().then(setD2).catch(() => setD2(false)); }, []);
-  const porEmpresa = d2 && empresas.length > 1;
+  const porEmpresa = empresas.length > 1;
   const [empresaId, setEmpresaId] = useState<string | null>(empresaIdInicial ?? empresas[0]?.id ?? null);
 
   const cargar = useCallback(async () => {
-    try { setHistorial(await listCondiciones(porEmpresa ? empresaId : null)); setError(null); } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer el régimen.'); }
-  }, [porEmpresa, empresaId]);
+    try {
+      const lista = await listCondiciones(d2 && porEmpresa ? empresaId : null);
+      setHistorial(lista);
+      const esPrinc = !empresaId || esEmpresaPrincipal({ id: empresaId });
+      if (esPrinc) {
+        const cfg = await getConfigRetencion().catch(() => null);
+        setFallbackEspecial(Boolean(cfg?.esContribuyenteEspecial));
+      } else {
+        const emps = await listEmpresasReceptoras().catch(() => []);
+        const emp = emps.find((e) => e.id === empresaId || e.clave === empresaId);
+        setFallbackEspecial(Boolean(emp?.esContribuyenteEspecial));
+      }
+      setError(null);
+    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer el régimen.'); }
+  }, [d2, porEmpresa, empresaId]);
   useEffect(() => { void cargar(); }, [cargar]);
-  useRealtime(['retencion_agente_condiciones'], () => { void cargar(); });
+  useRealtime(['retencion_agente_condiciones', 'retencion_config', 'retencion_empresas_receptoras'], () => { void cargar(); });
 
   const hoy = hoyIso();
   const empresaNombre = empresas.find((e) => e.id === empresaId)?.nombre ?? 'Mineral Group Guayana C.A.';
 
-  // Condiciones vigentes hoy: en Venezuela, solo la calificación formal como Contribuyente Especial otorga la cualidad
+  // Condiciones vigentes hoy: si retencion_agente_condiciones está vacío/no existe en MGG, usar retencion_config / empresa receptora
   const vIva = historial ? condicionVigente(historial, 'IVA', 'agente_retencion', hoy) : null;
   const vEsp = historial ? condicionVigente(historial, null, 'contribuyente_especial', hoy) : null;
-  const esEspecialActual = Boolean(vEsp?.valor);
+  const esEspecialActual = vEsp ? Boolean(vEsp.valor) : fallbackEspecial;
   const esOrdinarioActual = !esEspecialActual;
 
   const [targetRegimen, setTargetRegimen] = useState<'ordinario' | 'especial'>('ordinario');

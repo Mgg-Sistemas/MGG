@@ -1,0 +1,167 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const tablasFaltantes = new Set<string>([
+  'retenciones_conceptos',
+  'retencion_contraparte_perfiles',
+  'retencion_documentos',
+  'retencion_agente_condiciones',
+  'retencion_impuesto_versiones',
+  'retencion_documento_origenes',
+  'retencion_documentos_por_origen',
+]);
+
+const columnasFaltantes = new Set<string>([
+  'retenciones.rol',
+  'retenciones.comprobante_periodo',
+  'retenciones.empresa_id',
+  'retenciones.declarada_at',
+]);
+
+type Resp = { data: unknown; error: unknown };
+const colasPorTabla = new Map<string, Resp[]>();
+const llamadas: { tabla: string; metodos: unknown[][] }[] = [];
+
+function encolar(tabla: string, resp: Resp) {
+  const arr = colasPorTabla.get(tabla) ?? [];
+  arr.push(resp);
+  colasPorTabla.set(tabla, arr);
+}
+
+function consulta(tabla: string) {
+  const reg = { tabla, metodos: [] as unknown[][] };
+  llamadas.push(reg);
+  let selectCols = '';
+
+  const q: Record<string, unknown> = new Proxy({}, {
+    get(_t, prop) {
+      if (prop === 'then') {
+        let resp: Resp;
+        if (tablasFaltantes.has(tabla)) {
+          resp = { data: null, error: { code: 'PGRST205', message: `Could not find the table 'public.${tabla}' in the schema cache` } };
+        } else {
+          const colKey = selectCols && selectCols !== '*' && !selectCols.includes(',') && !selectCols.includes('(')
+            ? `${tabla}.${selectCols.trim()}`
+            : '';
+          if (colKey && columnasFaltantes.has(colKey)) {
+            resp = { data: null, error: { code: '42703', message: `column ${colKey} does not exist` } };
+          } else if (reg.metodos.some((m) => m[0] === 'limit' && m[1] === 0)) {
+            resp = { data: [], error: null };
+          } else {
+            const arr = colasPorTabla.get(tabla);
+            resp = arr?.shift() ?? { data: [], error: null };
+          }
+        }
+        return (ok: (v: Resp) => unknown, ko: (e: unknown) => unknown) => Promise.resolve(resp).then(ok, ko);
+      }
+      return (...args: unknown[]) => {
+        if (prop === 'select' && typeof args[0] === 'string') selectCols = args[0];
+        reg.metodos.push([prop, ...args]);
+        return q;
+      };
+    },
+  });
+  return q;
+}
+
+vi.mock('@/shared/lib/supabase', () => ({
+  supabase: {
+    from: (tabla: string) => consulta(tabla),
+    rpc: vi.fn(),
+    storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'x' }, error: null }) }) },
+  },
+}));
+
+import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './disponibilidad';
+import { aRetencion, getConfigRetencion, listConceptos, listRetenciones } from './retencionesFiscal.repository';
+
+beforeEach(() => {
+  colasPorTabla.clear();
+  llamadas.length = 0;
+  olvidarDisponibilidad();
+});
+
+describe('esquema MGG end-to-end con disponibilidad real', () => {
+  it('r1Disponible y multiEmpresaDisponible responden true con tablas nativas MGG', async () => {
+    expect(await r1Disponible()).toBe(true);
+    expect(await multiEmpresaDisponible()).toBe(true);
+  });
+
+  it('listConceptos consulta retencion_conceptos (singular) sin consultar retenciones_conceptos', async () => {
+    encolar('retencion_conceptos', {
+      data: [
+        { id: 'c-1', tipo: 'islr', codigo: '001', nombre: 'Honorarios', sujeto: 'pj_domiciliada', porcentaje: 5, base_pct: 100, activo: true, orden: 1 },
+      ],
+      error: null,
+    });
+    encolar('config', { data: { value: { municipal_alicuota: 1, estadal_alicuota: 0.5 } }, error: null });
+    const cs = await listConceptos(true);
+    const llamadasReales = llamadas.filter((l) => !l.metodos.some((m) => m[0] === 'limit' && m[1] === 0));
+    expect(llamadasReales.some((l) => l.tabla === 'retencion_conceptos')).toBe(true);
+    expect(llamadasReales.some((l) => l.tabla === 'retenciones_conceptos')).toBe(false);
+    expect(cs.some((c) => c.id === 'c-1' && c.porcentaje === 5)).toBe(true);
+  });
+
+  it('getConfigRetencion lee retencion_config para poblar régimen especial y datos base', async () => {
+    encolar('retencion_config', {
+      data: {
+        id: true,
+        rif: 'J-50221930-7',
+        razon_social: 'Mineral Group Guayana C.A.',
+        es_contribuyente_especial: true,
+        pct_iva_general: 75,
+        pct_iva_especial: 100,
+        valor_ut: 43,
+        pct_igtf: 3,
+      },
+      error: null,
+    });
+    encolar('config', { data: { value: {} }, error: null });
+    const cfg = await getConfigRetencion();
+    expect(cfg.rif).toBe('J-50221930-7');
+    expect(cfg.esContribuyenteEspecial).toBe(true);
+    expect(cfg.esAgenteRetencionIva).toBe(true);
+    expect(cfg.valorUt).toBe(43);
+  });
+
+  it('listRetenciones carga filas MGG usando direccion/anulada y omite empresa_id si no existe en DB', async () => {
+    encolar('retenciones', {
+      data: [
+        {
+          id: 'ret-1',
+          tipo: 'iva',
+          direccion: 'practicada',
+          estado: 'registrada',
+          anulada: false,
+          periodo: '202612',
+          numero_comprobante: '20261200000001',
+          factura_numero: '000456',
+          base_imponible: 1000,
+          monto_retenido: 120,
+          moneda: 'Bs',
+          contraparte_nombre: 'Suplidor Prueba',
+          contraparte_rif: 'J-00000001-0',
+          created_at: '2026-12-01T10:00:00Z',
+        },
+      ],
+      error: null,
+    });
+    const res = await listRetenciones({ direccion: 'practicada', empresaId: 'empresa-mgg' });
+    const queryReal = llamadas.find((l) => l.tabla === 'retenciones' && l.metodos.some((m) => m[0] === 'range'));
+    expect(queryReal?.metodos).toContainEqual(['select', '*']);
+    expect(queryReal?.metodos).toContainEqual(['eq', 'direccion', 'practicada']);
+    expect(queryReal?.metodos).toContainEqual(['eq', 'anulada', false]);
+    expect(queryReal?.metodos.some((m) => m[0] === 'eq' && m[1] === 'empresa_id')).toBe(false);
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({ tipo: 'iva', numeroComprobante: '20261200000001', montoRetenido: 120 });
+  });
+
+  it('listRetenciones aísla empresas secundarias cuando retenciones aún no tiene empresa_id', async () => {
+    expect(await listRetenciones({ direccion: 'practicada', empresaId: 'empresa-golden-touch' })).toEqual([]);
+  });
+
+  it('aRetencion no confunde direccion="practicada" con contraparteDireccion', () => {
+    const r = aRetencion({ id: 'r', tipo: 'islr', direccion: 'practicada', base_imponible: 100, monto_retenido: 5 });
+    expect(r.direccion).toBe('practicada');
+    expect(r.contraparteDireccion).toBeNull();
+  });
+});

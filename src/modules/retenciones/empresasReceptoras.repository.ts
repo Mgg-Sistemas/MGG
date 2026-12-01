@@ -12,7 +12,7 @@
 import { supabase } from '@/shared/lib/supabase';
 import { rifEmpresaParaGuardar } from '@/modules/libroFiscal/parametrosEmpresa';
 import { errorRetencion } from '@/modules/libroFiscal/erroresRetencion';
-import { columnaDisponible } from '@/modules/libroFiscal/disponibilidad';
+import { columnaDisponible, tablaDisponible } from '@/modules/libroFiscal/disponibilidad';
 import { errorPorcentajesIva } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 
@@ -413,8 +413,12 @@ async function urlADataUrlSeguro(url: string): Promise<string | null> {
   }
 }
 
-export function fichaFiscalEmpresaDisponible(): Promise<boolean> {
-  return columnaDisponible(TABLA, 'pct_iva_especial');
+export async function fichaFiscalEmpresaDisponible(): Promise<boolean> {
+  const [conCols, conTabla] = await Promise.all([
+    columnaDisponible(TABLA, 'pct_iva_especial'),
+    tablaDisponible(TABLA),
+  ]);
+  return conCols || conTabla;
 }
 
 export interface EmpresaReceptora {
@@ -448,8 +452,13 @@ export type EmpresaReceptoraInput = Omit<EmpresaReceptora, 'id' | 'clave' | 'ord
 
 const texto = (v: unknown): string | undefined => (v == null || v === '' ? undefined : String(v));
 
-function mapearFilaEmpresa(r: Record<string, unknown>, idx: number, logosMap?: Record<string, string>): EmpresaReceptora {
-  const impOrigCopia = r.imprimir_original_y_copia === true;
+function mapearFilaEmpresa(
+  r: Record<string, unknown>,
+  idx: number,
+  logosMap?: Record<string, string>,
+  extra?: Partial<EmpresaReceptora>,
+): EmpresaReceptora {
+  const impOrigCopia = (r.imprimir_original_y_copia ?? extra?.imprimirOriginalYCopia) === true;
   const idStr = String(r.id);
   const claveStr = String(r.clave || r.id);
   const rifClean = r.rif ? String(r.rif).replace(/[^A-Za-z0-9]/g, '').toLowerCase() : '';
@@ -464,19 +473,19 @@ function mapearFilaEmpresa(r: Record<string, unknown>, idx: number, logosMap?: R
     colorBadge: String(r.color_badge || '#64748b'),
     activo: r.activo !== false,
     orden: Number(r.orden ?? idx + 1),
-    email: texto(r.email),
-    telefono: texto(r.telefono),
-    direccionFiscal: texto(r.direccion_fiscal),
-    municipio: texto(r.municipio),
-    estado: texto(r.estado),
-    licenciaMunicipal: texto(r.licencia_municipal),
-    pctIvaGeneral: r.pct_iva_general != null ? Number(r.pct_iva_general) : 75,
-    pctIvaEspecial: r.pct_iva_especial != null ? Number(r.pct_iva_especial) : undefined,
-    pctIgtf: r.pct_igtf != null ? Number(r.pct_igtf) : undefined,
-    ivaAlicuota: r.iva_alicuota != null ? Number(r.iva_alicuota) : undefined,
-    alicuotaMunicipal: r.alicuota_municipal != null ? Number(r.alicuota_municipal) : undefined,
+    email: texto(r.email) ?? extra?.email ?? undefined,
+    telefono: texto(r.telefono) ?? extra?.telefono ?? undefined,
+    direccionFiscal: texto(r.direccion_fiscal ?? r.domicilio) ?? extra?.direccionFiscal ?? undefined,
+    municipio: texto(r.municipio) ?? extra?.municipio ?? undefined,
+    estado: texto(r.estado) ?? extra?.estado ?? undefined,
+    licenciaMunicipal: texto(r.licencia_municipal) ?? extra?.licenciaMunicipal ?? undefined,
+    pctIvaGeneral: r.pct_iva_general != null ? Number(r.pct_iva_general) : (extra?.pctIvaGeneral ?? 75),
+    pctIvaEspecial: r.pct_iva_especial != null ? Number(r.pct_iva_especial) : extra?.pctIvaEspecial,
+    pctIgtf: r.pct_igtf != null ? Number(r.pct_igtf) : extra?.pctIgtf,
+    ivaAlicuota: r.iva_alicuota != null ? Number(r.iva_alicuota) : extra?.ivaAlicuota,
+    alicuotaMunicipal: r.alicuota_municipal != null ? Number(r.alicuota_municipal) : extra?.alicuotaMunicipal,
     imprimirOriginalYCopia: impOrigCopia,
-    esContribuyenteEspecial: r.es_contribuyente_especial === true,
+    esContribuyenteEspecial: (r.es_contribuyente_especial ?? extra?.esContribuyenteEspecial) === true,
     logoUrl: texto(r.logo_url) ?? logoDeConfig,
   };
 }
@@ -490,37 +499,52 @@ export async function listEmpresasReceptoras(): Promise<EmpresaReceptora[]> {
     .order('nombre', { ascending: true });
   if (error) throw errorRetencion(error, 'No se pudieron leer las empresas.');
 
-  const logosMap = await obtenerLogosConfig().catch(() => ({} as Record<string, string>));
+  let logosMap: Record<string, string> = { ...logosMemoriaCache };
+  let extrasMap: Record<string, Partial<EmpresaReceptora>> = {};
+  try {
+    const { data: cfgData } = await supabase.from('config').select('value').eq('key', CLAVE_CONFIG_RETENCIONES).maybeSingle();
+    const val = (cfgData?.value as Record<string, unknown>) || {};
+    logosMap = { ...logosMap, ...((val.logos_empresas as Record<string, string>) || {}) };
+    extrasMap = (val.empresas_fiscal_extra as Record<string, Partial<EmpresaReceptora>>) || {};
+  } catch { /* fallback seguro */ }
 
   const hoy = hoyVenezuela().slice(0, 10);
   let mapaEspecial: Map<string, boolean> | null = null;
-  try {
-    const { data: conds } = await supabase
-      .from('retencion_agente_condiciones')
-      .select('empresa_id, valor, desde, hasta')
-      .eq('condicion', 'contribuyente_especial');
-    if (conds && conds.length > 0) {
-      mapaEspecial = new Map();
-      const validas = conds
-        .filter((c) => String(c.desde) <= hoy && (!c.hasta || String(c.hasta) >= hoy))
-        .sort((a, b) => String(a.desde).localeCompare(String(b.desde)));
-      for (const c of validas) {
-        const val = c.valor === true;
-        if (c.empresa_id) {
-          mapaEspecial.set(String(c.empresa_id).trim().toLowerCase(), val);
-        } else {
-          mapaEspecial.set('empresa-mgg', val);
-          mapaEspecial.set('mgg', val);
-          mapaEspecial.set('null', val);
+  if (await tablaDisponible('retencion_agente_condiciones')) {
+    try {
+      const porEmp = await columnaDisponible('retencion_agente_condiciones', 'empresa_id');
+      const { data: conds } = await (supabase
+        .from('retencion_agente_condiciones')
+        .select(porEmp ? 'empresa_id, valor, desde, hasta' : 'valor, desde, hasta') as any)
+        .eq('condicion', 'contribuyente_especial');
+      const condsRows = (conds ?? []) as unknown as Record<string, unknown>[];
+      if (condsRows.length > 0) {
+        mapaEspecial = new Map();
+        const validas = condsRows
+          .filter((c) => String(c.desde) <= hoy && (!c.hasta || String(c.hasta) >= hoy))
+          .sort((a, b) => String(a.desde).localeCompare(String(b.desde)));
+        for (const c of validas) {
+          const val = c.valor === true;
+          if (c.empresa_id) {
+            mapaEspecial.set(String(c.empresa_id).trim().toLowerCase(), val);
+          } else {
+            mapaEspecial.set('empresa-mgg', val);
+            mapaEspecial.set('mgg', val);
+            mapaEspecial.set('null', val);
+          }
         }
       }
+    } catch {
+      /* fallback seguro */
     }
-  } catch {
-    /* si la tabla no está disponible, se preserva el valor de retencion_empresas_receptoras */
   }
 
   return (data ?? []).map((r, idx) => {
-    const emp = mapearFilaEmpresa(r as Record<string, unknown>, idx, logosMap);
+    const raw = r as Record<string, unknown>;
+    const idStr = String(raw.id ?? '');
+    const claveStr = String(raw.clave ?? '');
+    const extra = extrasMap[idStr] || extrasMap[claveStr];
+    const emp = mapearFilaEmpresa(raw, idx, logosMap, extra);
     if (mapaEspecial) {
       const idClean = String(emp.id).trim().toLowerCase();
       const claveClean = String(emp.clave || '').trim().toLowerCase();
@@ -579,6 +603,13 @@ export function faltaEnEmpresa(empresa: EmpresaReceptoraInput): string | null {
  * Guarda una empresa nueva o los cambios de una existente.
  * Devuelve lo que quedó en la base.
  */
+function esErrorColumnaEmpresa(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const code = String(err.code ?? '');
+  const msg = String(err.message ?? '').toLowerCase();
+  return code === '42703' || code === 'PGRST204' || msg.includes('column') || msg.includes('schema cache');
+}
+
 export async function guardarEmpresaReceptora(empresa: EmpresaReceptoraInput): Promise<EmpresaReceptora> {
   const falta = faltaEnEmpresa(empresa);
   if (falta) throw new Error(falta);
@@ -586,50 +617,110 @@ export async function guardarEmpresaReceptora(empresa: EmpresaReceptoraInput): P
   if (faltaIva) throw new Error(faltaIva);
   const nombre = empresa.nombre.trim();
 
-  const filaBase = {
-    clave: empresa.clave || claveDeEmpresa(empresa.nombreCorto || nombre) || `empresa_${Date.now()}`,
+  const clave = empresa.clave || claveDeEmpresa(empresa.nombreCorto || nombre) || `empresa_${Date.now()}`;
+  const filaMinima: Record<string, unknown> = {
+    clave,
     nombre,
     nombre_corto: empresa.nombreCorto?.trim() || null,
     rif: rifEmpresaParaGuardar(empresa.rif).rif,
     color_badge: empresa.colorBadge || '#2563eb',
     activo: empresa.activo !== false,
     orden: empresa.orden ?? 10,
+  };
+
+  const filaCompleta: Record<string, unknown> = {
+    ...filaMinima,
     email: empresa.email?.trim() || null,
     telefono: empresa.telefono?.trim() || null,
     direccion_fiscal: empresa.direccionFiscal?.trim() || null,
     municipio: empresa.municipio?.trim() || null,
     estado: empresa.estado?.trim() || null,
     licencia_municipal: empresa.licenciaMunicipal?.trim() || null,
+    ...(empresa.alicuotaMunicipal !== undefined ? { alicuota_municipal: empresa.alicuotaMunicipal } : {}),
+    ...(empresa.imprimirOriginalYCopia !== undefined ? { imprimir_original_y_copia: empresa.imprimirOriginalYCopia } : {}),
+    ...(empresa.esContribuyenteEspecial !== undefined ? { es_contribuyente_especial: empresa.esContribuyenteEspecial } : {}),
+    ...(empresa.pctIvaGeneral !== undefined ? { pct_iva_general: empresa.pctIvaGeneral } : {}),
+    ...(empresa.pctIvaEspecial !== undefined ? { pct_iva_especial: empresa.pctIvaEspecial } : {}),
+    ...(empresa.pctIgtf !== undefined ? { pct_igtf: empresa.pctIgtf } : {}),
+    ...(empresa.ivaAlicuota !== undefined ? { iva_alicuota: empresa.ivaAlicuota } : {}),
+    ...(empresa.logoUrl !== undefined ? { logo_url: empresa.logoUrl?.trim() || null } : {}),
   };
 
-  const filaFiscal: Record<string, unknown> = {};
-  if (empresa.alicuotaMunicipal !== undefined) filaFiscal.alicuota_municipal = empresa.alicuotaMunicipal;
-  if (empresa.imprimirOriginalYCopia !== undefined) filaFiscal.imprimir_original_y_copia = empresa.imprimirOriginalYCopia;
-  if (empresa.esContribuyenteEspecial !== undefined) filaFiscal.es_contribuyente_especial = empresa.esContribuyenteEspecial;
-  if (empresa.logoUrl !== undefined) {
-    const tieneColLogo = await columnaDisponible(TABLA, 'logo_url').catch(() => false);
-    if (tieneColLogo) filaFiscal.logo_url = empresa.logoUrl?.trim() || null;
-  }
-  const fila = { ...filaBase, ...filaFiscal };
-
   const textos = { unico: 'Ya hay una empresa con ese nombre corto: usa otro.' };
-  const { data, error } = empresa.id
-    ? await supabase.from(TABLA).update(fila).eq('id', empresa.id).select('*')
-    : await supabase.from(TABLA).insert({ id: crypto.randomUUID(), ...fila }).select('*');
+  const intentarGuardar = (fila: Record<string, unknown>) => (
+    empresa.id
+      ? supabase.from(TABLA).update(fila).eq('id', empresa.id).select('*')
+      : supabase.from(TABLA).insert({ id: crypto.randomUUID(), ...fila }).select('*')
+  );
+
+  let tieneColsFiscales = true;
+  let { data, error } = await intentarGuardar(filaCompleta);
+  if (error && esErrorColumnaEmpresa(error)) {
+    tieneColsFiscales = false;
+    const msgErr = String(error.message ?? '').toLowerCase();
+    // Si falla por columna faltante (ej. esquema MGG sin columnas extendidas o sin logo_url), reintenta con campos mínimos + domicilio si aplica
+    if (msgErr.includes('pct_iva_especial') || msgErr.includes('direccion_fiscal') || msgErr.includes('es_contribuyente_especial')) {
+      const conDomicilio = (await columnaDisponible(TABLA, 'domicilio').catch(() => false))
+        ? { ...filaMinima, domicilio: empresa.direccionFiscal?.trim() || null }
+        : filaMinima;
+      ({ data, error } = await intentarGuardar(conDomicilio));
+    } else if (msgErr.includes('logo_url')) {
+      const sinLogo = { ...filaCompleta };
+      delete sinLogo.logo_url;
+      tieneColsFiscales = true;
+      ({ data, error } = await intentarGuardar(sinLogo));
+      if (error && esErrorColumnaEmpresa(error)) {
+        tieneColsFiscales = false;
+        ({ data, error } = await intentarGuardar(filaMinima));
+      }
+    } else {
+      ({ data, error } = await intentarGuardar(filaMinima));
+    }
+  }
+
   if (error) throw errorRetencion(error, 'No se pudo guardar la empresa.', textos);
   const guardada = (data ?? [])[0] as Record<string, unknown> | undefined;
   if (!guardada) throw new Error('No se guardó la empresa: sin permiso para modificarla, o ya no existe.');
 
+  const empId = String(guardada.id ?? empresa.id ?? '');
+  const extraPayload: Partial<EmpresaReceptora> = {
+    email: empresa.email?.trim() || undefined,
+    telefono: empresa.telefono?.trim() || undefined,
+    direccionFiscal: empresa.direccionFiscal?.trim() || undefined,
+    municipio: empresa.municipio?.trim() || undefined,
+    estado: empresa.estado?.trim() || undefined,
+    licenciaMunicipal: empresa.licenciaMunicipal?.trim() || undefined,
+    pctIvaGeneral: empresa.pctIvaGeneral,
+    pctIvaEspecial: empresa.pctIvaEspecial,
+    pctIgtf: empresa.pctIgtf,
+    ivaAlicuota: empresa.ivaAlicuota,
+    alicuotaMunicipal: empresa.alicuotaMunicipal,
+    imprimirOriginalYCopia: empresa.imprimirOriginalYCopia,
+    esContribuyenteEspecial: empresa.esContribuyenteEspecial,
+  };
+  if (!tieneColsFiscales && empId) {
+    try {
+      const { data: cfgRow } = await supabase.from('config').select('value').eq('key', CLAVE_CONFIG_RETENCIONES).maybeSingle();
+      const val = (cfgRow?.value as Record<string, unknown> | undefined) ?? {};
+      const prevExtras = { ...((val.empresas_fiscal_extra as Record<string, Partial<EmpresaReceptora>>) || {}) };
+      prevExtras[empId] = { ...(prevExtras[empId] || {}), ...extraPayload };
+      await supabase.from('config').upsert({
+        key: CLAVE_CONFIG_RETENCIONES,
+        value: { ...val, empresas_fiscal_extra: prevExtras },
+      }, { onConflict: 'key' });
+    } catch { /* fallback seguro */ }
+  }
+
   if (empresa.logoUrl !== undefined) {
     await guardarLogoEnConfig(
-      guardada.id ? String(guardada.id) : empresa.id,
+      empId,
       guardada.clave ? String(guardada.clave) : empresa.clave,
       guardada.rif ? String(guardada.rif) : empresa.rif,
       empresa.logoUrl?.trim() || null,
     ).catch(() => {});
   }
 
-  return mapearFilaEmpresa(guardada, 0);
+  return mapearFilaEmpresa(guardada, 0, undefined, tieneColsFiscales ? undefined : extraPayload);
 }
 
 /** Borra una empresa sin facturas (con escritura en Retenciones). Con facturas cargadas, la base no la deja borrar: se desactiva. */
@@ -711,6 +802,7 @@ export async function sincronizarEmpresasDesdeAdmin(): Promise<{
         : (claveDeEmpresa(nombreAdm) || claveAdm.toLowerCase() || `emp_${Date.now()}`);
       const color = esMgg ? '#2563eb' : (esGt ? '#eab308' : (claveAdm.toUpperCase() === 'MTO' ? '#d97706' : '#2563eb'));
 
+      const tienePctIva = await columnaDisponible(TABLA, 'pct_iva_general');
       const filaInsert: Record<string, unknown> = {
         id: nuevoId,
         clave: nuevaClave,
@@ -720,7 +812,7 @@ export async function sincronizarEmpresasDesdeAdmin(): Promise<{
         color_badge: color,
         activo: adm.activa !== false,
         orden: Number(adm.orden ?? 10),
-        pct_iva_general: 75,
+        ...(tienePctIva ? { pct_iva_general: 75 } : {}),
       };
 
       const { error: insErr } = await supabase.from(TABLA).insert(filaInsert);

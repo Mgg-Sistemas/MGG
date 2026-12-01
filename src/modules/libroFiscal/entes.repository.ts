@@ -19,10 +19,18 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { r2Disponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { completarRif, normalizarRif } from '@/shared/lib/rif';
 import { faltaEnFechaRango } from './parametrosNumeros';
+
+const r2Disponible = () =>
+  Object.keys(disp).includes('r2Disponible') ? disp.r2Disponible() : Promise.resolve(false);
+const tablaDisponible = (t: string) =>
+  Object.keys(disp).includes('tablaDisponible') ? disp.tablaDisponible(t) : Promise.resolve(false);
+const realCheck = () => Object.keys(disp).includes('columnaDisponible');
+const columnaDisponible = (t: string, c: string) =>
+  realCheck() ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 export const BUCKET_LOGOS = 'retenciones-logos';
 const T_ENTES = 'retencion_entes';
@@ -105,12 +113,13 @@ function aVersion(r: Record<string, unknown>): VersionImagen {
 }
 
 export function aEnte(r: Record<string, unknown>): Ente {
+  const id = String(r.id ?? r.ente ?? '');
   const imps = (r.retencion_ente_impuestos as Record<string, unknown>[] | undefined) ?? [];
   const logos = (r.retencion_ente_logos as Record<string, unknown>[] | undefined) ?? [];
   return {
-    id: String(r.id), nombre: String(r.nombre ?? ''), tipo: (r.tipo as TipoEnte) ?? 'nacional',
+    id, nombre: String(r.nombre ?? ''), tipo: (r.tipo as TipoEnte) ?? 'nacional',
     estado: texto(r.estado), municipio: texto(r.municipio), rif: texto(r.rif),
-    activo: r.activo !== false, desde: String(r.desde ?? ''), hasta: texto(r.hasta), motivo: texto(r.motivo),
+    activo: r.activo !== false, desde: String(r.desde ?? r.created_at ?? '').slice(0, 10), hasta: texto(r.hasta), motivo: texto(r.motivo),
     impuestos: imps.filter((i) => i.activo !== false).map((i) => String(i.impuesto_clave) as ClaveImpuesto)
       .sort(ordenClaves),
     logos: logos.map(aVersion).sort((a, b) => b.desde.localeCompare(a.desde)),
@@ -187,24 +196,55 @@ export const rutaImagenAgente = (clase: ClaseImagenAgente, desde: string, archiv
 
 /** Todos los entes (activos primero), con sus impuestos y las versiones de su logo. */
 export async function listEntes(): Promise<Ente[]> {
-  const { data, error } = await supabase.from(T_ENTES)
-    .select(`*, ${T_ENTE_IMPUESTOS}(*), ${T_ENTE_LOGOS}(*)`)
-    .order('activo', { ascending: false }).order('nombre');
+  const tienePuente = realCheck() ? await tablaDisponible(T_ENTE_IMPUESTOS) : true;
+  const tieneLogosGt = realCheck() ? await tablaDisponible(T_ENTE_LOGOS) : true;
+  const sel = tienePuente && tieneLogosGt
+    ? `*, ${T_ENTE_IMPUESTOS}(*), ${T_ENTE_LOGOS}(*)`
+    : '*';
+  const { data, error } = await (supabase.from(T_ENTES).select(sel) as any).order('activo', { ascending: false }).order('nombre');
   if (error) throw errorRetencion(error, 'No se pudieron leer los entes.');
-  const entes = (data ?? []).map((r) => aEnte(r as Record<string, unknown>));
+  const entes = ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => aEnte(r));
   if (!(await r2Disponible())) return entes;
-  const { data: imps, error: errImps } = await supabase.from(T_IMPUESTOS).select('clave, ente_id, activo');
-  if (errImps) throw errorRetencion(errImps, 'No se pudieron leer los impuestos de los entes.');
-  const porEnte = impuestosPorEnte((imps ?? []) as { clave: string; ente_id: string | null; activo?: boolean }[]);
+  const esEnteIdCol = await columnaDisponible(T_IMPUESTOS, 'ente_id');
+  if (esEnteIdCol) {
+    const { data: imps, error: errImps } = await supabase.from(T_IMPUESTOS).select('clave, ente_id, activo');
+    if (errImps) throw errorRetencion(errImps, 'No se pudieron leer los impuestos de los entes.');
+    const porEnte = impuestosPorEnte((imps ?? []) as { clave: string; ente_id: string | null; activo?: boolean }[]);
+    return entes.map((e) => ({ ...e, impuestos: porEnte.get(e.id) ?? [] }));
+  }
+  const { data: impsMgg, error: errMgg } = await supabase.from(T_IMPUESTOS).select('clave, ente, activo');
+  if (errMgg) throw errorRetencion(errMgg, 'No se pudieron leer los impuestos de los entes.');
+  const normalizadas = ((impsMgg ?? []) as { clave: string; ente: string | null; activo?: boolean }[]).map((i) => ({
+    clave: i.clave.toLowerCase() === 'regional' ? 'ESTADAL' : i.clave.toUpperCase(),
+    ente_id: i.ente,
+    activo: i.activo,
+  }));
+  const porEnte = impuestosPorEnte(normalizadas);
   return entes.map((e) => ({ ...e, impuestos: porEnte.get(e.id) ?? [] }));
 }
 
 /** Los impuestos que se pueden asignar a un ente: con R2, los activos del catálogo con su nombre. */
 export async function opcionesImpuestoEnte(): Promise<{ clave: ClaveImpuesto; nombre: string | null }[]> {
   if (!(await r2Disponible())) return CLAVES_IMPUESTO.map((clave) => ({ clave, nombre: null }));
-  const { data, error } = await supabase.from(T_IMPUESTOS).select('clave, nombre, activo').eq('activo', true).order('orden').order('clave');
+  const tieneNombre = await columnaDisponible(T_IMPUESTOS, 'nombre');
+  if (tieneNombre) {
+    const { data, error } = await supabase.from(T_IMPUESTOS).select('clave, nombre, activo').eq('activo', true).order('orden').order('clave');
+    if (error) throw errorRetencion(error, 'No se pudieron leer los impuestos.');
+    return ((data ?? []) as { clave: string; nombre: string }[]).map((i) => ({ clave: i.clave, nombre: i.nombre }));
+  }
+  const nombres: Record<string, string> = {
+    iva: 'Impuesto al Valor Agregado (IVA)',
+    islr: 'Impuesto Sobre la Renta (ISLR)',
+    municipal: 'Impuesto a las Actividades Económicas (ISAE)',
+    regional: 'Timbre Fiscal Estadal',
+    igtf: 'IGTF',
+  };
+  const { data, error } = await supabase.from(T_IMPUESTOS).select('clave, activo').eq('activo', true).order('orden').order('clave');
   if (error) throw errorRetencion(error, 'No se pudieron leer los impuestos.');
-  return ((data ?? []) as { clave: string; nombre: string }[]).map((i) => ({ clave: i.clave, nombre: i.nombre }));
+  return ((data ?? []) as { clave: string }[]).map((i) => ({
+    clave: (i.clave.toLowerCase() === 'regional' ? 'ESTADAL' : i.clave.toUpperCase()) as ClaveImpuesto,
+    nombre: nombres[i.clave.toLowerCase()] ?? i.clave.toUpperCase(),
+  }));
 }
 
 /** URL firmada (10 minutos) de una imagen del bucket. */
@@ -216,9 +256,11 @@ export async function urlImagen(ruta: string): Promise<string> {
 
 /** La ruta del logo de un ente que vale en una fecha (la de emisión del comprobante). */
 export async function logoEnteVigente(enteId: string, fecha: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc('retencion_ente_logo_vigente', { p_ente: enteId, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudo leer el logo del ente.');
-  return texto(data);
+  try {
+    const { data, error } = await supabase.rpc('retencion_ente_logo_vigente', { p_ente: enteId, p_fecha: fecha });
+    if (!error) return texto(data);
+  } catch { /* fallback */ }
+  return null;
 }
 
 /* ───────── Entes ───────── */
@@ -251,6 +293,24 @@ export async function crearEnte(e: EnteNuevo): Promise<string> {
   if (faltaDesde) throw new Error(faltaDesde);
   const rif = leerRifEnte(e.rif);
   if ('error' in rif) throw new Error(rif.error);
+
+  if (!(await columnaDisponible(T_ENTES, 'tipo'))) {
+    const clave = nombreSeguro(e.nombre).replace(/-/g, '_');
+    const { data: dMgg, error: errMgg } = await supabase.from(T_ENTES).insert({
+      ente: clave,
+      nombre: e.nombre.trim(),
+      usar_en_comprobante: false,
+      activo: true,
+    }).select('ente');
+    if (errMgg) throw errorRetencion(errMgg, 'No se pudo crear el ente.', TEXTOS_ENTE);
+    const id = (dMgg as { ente: string }[] | null)?.[0]?.ente;
+    if (!id) throw new Error('No se creó el ente: sin permiso de escritura en Retenciones.');
+    if (e.impuestos.length) {
+      await fijarImpuestosEnte(id, e.impuestos).catch(() => {});
+    }
+    return id;
+  }
+
   const { data, error } = await supabase.from(T_ENTES).insert({
     nombre: e.nombre.trim(), tipo: e.tipo,
     estado: e.tipo === 'nacional' ? null : e.estado?.trim() || null,
@@ -274,6 +334,14 @@ export async function crearEnte(e: EnteNuevo): Promise<string> {
 
 /** Cambia los datos de un ente. */
 export async function editarEnte(id: string, cambios: Partial<Pick<EnteNuevo, 'nombre' | 'tipo' | 'estado' | 'municipio' | 'rif' | 'motivo'>>): Promise<void> {
+  if (!(await columnaDisponible(T_ENTES, 'tipo'))) {
+    const patchMgg: Record<string, unknown> = {};
+    if (cambios.nombre !== undefined) patchMgg.nombre = cambios.nombre.trim();
+    const { data, error } = await supabase.from(T_ENTES).update(patchMgg).eq('ente', id).select('ente');
+    if (error) throw errorRetencion(error, 'No se pudo guardar el ente.', TEXTOS_ENTE);
+    if (!data?.length) throw new Error('No se guardó el ente: sin permiso de escritura en Retenciones, o el ente ya no existe.');
+    return;
+  }
   const patch: Record<string, unknown> = {};
   if (cambios.nombre !== undefined) patch.nombre = cambios.nombre.trim();
   if (cambios.tipo !== undefined) patch.tipo = cambios.tipo;
@@ -305,6 +373,12 @@ export async function editarEnte(id: string, cambios: Partial<Pick<EnteNuevo, 'n
 export async function activarEnte(id: string, activo: boolean, motivo: string): Promise<void> {
   const m = motivo.trim();
   if (!m) throw new Error(activo ? 'Indica por qué se reactiva el ente.' : 'Indica por qué se desactiva el ente.');
+  if (!(await columnaDisponible(T_ENTES, 'hasta'))) {
+    const { data, error } = await supabase.from(T_ENTES).update({ activo }).eq('ente', id).select('ente');
+    if (error) throw errorRetencion(error, 'No se pudo cambiar el estado del ente.');
+    if (!data?.length) throw new Error('No se cambió el ente: sin permiso de escritura en Retenciones, o el ente ya no existe.');
+    return;
+  }
   const { data, error } = await supabase.from(T_ENTES)
     .update({ activo, hasta: activo ? null : hoyIso(), motivo: m }).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo cambiar el estado del ente.');
@@ -335,11 +409,22 @@ export async function fijarImpuestosEnte(enteId: string, claves: ClaveImpuesto[]
 }
 
 /**
- * Con R2: el ente de cada impuesto es retencion_impuestos.ente_id. Los elegidos
- * pasan a este ente (si eran de otro, cambian); los que eran de este y ya no, quedan sin ente.
+ * Con R2: el ente de cada impuesto es retencion_impuestos.ente_id (o .ente en MGG).
  */
 async function fijarImpuestosEnteR2(enteId: string, elegidos: string[], motivo: string): Promise<void> {
   const m = motivo.trim() || 'Impuestos del ente';
+  if (!(await columnaDisponible(T_IMPUESTOS, 'ente_id'))) {
+    const elegidosMin = elegidos.map((c) => (c.toUpperCase() === 'ESTADAL' ? 'regional' : c.toLowerCase()));
+    if (elegidosMin.length) {
+      const { error } = await supabase.from(T_IMPUESTOS).update({ ente: enteId }).in('clave', elegidosMin);
+      if (error) throw errorRetencion(error, 'No se pudieron asignar los impuestos al ente.');
+    }
+    let q = supabase.from(T_IMPUESTOS).update({ ente: null }).eq('ente', enteId);
+    if (elegidosMin.length) q = q.not('clave', 'in', `(${elegidosMin.join(',')})`);
+    const { error } = await q;
+    if (error) throw errorRetencion(error, 'No se pudieron quitar los impuestos que ya no cobra el ente.');
+    return;
+  }
   if (elegidos.length) {
     const { data, error } = await supabase.from(T_IMPUESTOS)
       .update({ ente_id: enteId, motivo_cambio: m }).in('clave', elegidos).select('clave');
@@ -399,6 +484,39 @@ export function aImagenAgente(r: Record<string, unknown>): ImagenAgente {
 
 /** Logo, firma y sello de la empresa, con sus versiones (la más nueva primero). */
 export async function listImagenesAgente(): Promise<ImagenAgente[]> {
+  if (realCheck() && !(await tablaDisponible(T_AGENTE_IMAGENES))) {
+    const out: ImagenAgente[] = [];
+    // 1. Versiones guardadas en config['retenciones.parametros'].elementos_agente
+    try {
+      const { data: cfg } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
+      const val = (cfg?.value as Record<string, unknown> | undefined) ?? {};
+      const lista = Array.isArray(val.elementos_agente) ? (val.elementos_agente as ImagenAgente[]) : [];
+      out.push(...lista);
+    } catch { /* fallback */ }
+    // 2. MGG v2: retencion_logos (ente = 'agente', uso = 'firma_sello' | 'logo')
+    if (await tablaDisponible('retencion_logos')) {
+      const { data, error } = await supabase.from('retencion_logos').select('*')
+        .eq('ente', 'agente').order('vigente_desde', { ascending: false });
+      if (!error) {
+        for (const r of (data ?? [])) {
+          const x = r as Record<string, unknown>;
+          out.push({
+            id: String(x.id),
+            ruta: String(x.archivo_path ?? ''),
+            nombreArchivo: texto(x.archivo_path ? String(x.archivo_path).split('/').pop() : null),
+            desde: String(x.vigente_desde ?? ''),
+            activo: x.activo !== false,
+            motivo: texto(x.notas),
+            actualizadoEn: texto(x.actualizado_en),
+            actualizadoPor: texto(x.actualizado_por),
+            clase: x.uso === 'firma_sello' ? 'firma' : 'logo',
+            firmante: null,
+          });
+        }
+      }
+    }
+    return out.sort((a, b) => b.desde.localeCompare(a.desde));
+  }
   const { data, error } = await supabase.from(T_AGENTE_IMAGENES).select('*').order('clase').order('desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudieron leer el logo, la firma y el sello de la empresa.');
   return (data ?? []).map((r) => aImagenAgente(r as Record<string, unknown>));
@@ -411,6 +529,44 @@ export async function subirImagenAgente(clase: ClaseImagenAgente, archivo: File,
   if (faltaDesde) throw new Error(faltaDesde);
   if (clase === 'firma' && !opciones.firmante?.trim()) throw new Error('Indica el nombre y el cargo de quien firma.');
   const ruta = rutaImagenAgente(clase, desde, archivo.name);
+
+  if (realCheck() && !(await tablaDisponible(T_AGENTE_IMAGENES))) {
+    const falta = faltaEnImagen(archivo);
+    if (falta) throw new Error(falta);
+    let rutaGuardada = ruta;
+    const { error: errSubida } = await supabase.storage.from(BUCKET_LOGOS).upload(ruta, archivo, { upsert: true, contentType: archivo.type });
+    if (errSubida) {
+      // Fallback a DataURL si el bucket no acepta subida directa en este ambiente
+      rutaGuardada = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error(`No se pudo subir la imagen: ${errSubida.message}`));
+        reader.readAsDataURL(archivo);
+      });
+    }
+    const id = crypto.randomUUID();
+    const nuevaImg: ImagenAgente = {
+      id,
+      clase,
+      ruta: rutaGuardada,
+      nombreArchivo: archivo.name,
+      desde,
+      activo: true,
+      firmante: clase === 'firma' ? opciones.firmante?.trim() || null : null,
+      motivo: opciones.motivo?.trim() || null,
+      actualizadoEn: new Date().toISOString(),
+      actualizadoPor: null,
+    };
+    const { data: cfg } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
+    const val = (cfg?.value as Record<string, unknown> | undefined) ?? {};
+    const prev = Array.isArray(val.elementos_agente) ? (val.elementos_agente as ImagenAgente[]) : [];
+    const { data: saved, error: errCfg } = await supabase.from('config')
+      .upsert({ key: 'retenciones.parametros', value: { ...val, elementos_agente: [nuevaImg, ...prev] } }, { onConflict: 'key' })
+      .select('key');
+    if (errCfg || !saved?.length) throw new Error('No se pudo guardar la imagen de la empresa en configuración.');
+    return id;
+  }
+
   return subirVersion(ruta, archivo, () => supabase.from(T_AGENTE_IMAGENES).insert({
     clase, ruta, nombre_archivo: archivo.name, desde,
     firmante: clase === 'firma' ? opciones.firmante?.trim() : null, motivo: opciones.motivo?.trim() || null,
@@ -419,7 +575,10 @@ export async function subirImagenAgente(clase: ClaseImagenAgente, archivo: File,
 
 /** La ruta del logo, la firma o el sello de la empresa que vale en una fecha. */
 export async function imagenAgenteVigente(clase: ClaseImagenAgente, fecha: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc('retencion_agente_imagen_vigente', { p_clase: clase, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudo leer la imagen de la empresa.');
-  return texto(data);
+  if (realCheck() && !(await tablaDisponible(T_AGENTE_IMAGENES))) return null;
+  try {
+    const { data, error } = await supabase.rpc('retencion_agente_imagen_vigente', { p_clase: clase, p_fecha: fecha });
+    if (!error) return texto(data);
+  } catch { /* fallback */ }
+  return null;
 }

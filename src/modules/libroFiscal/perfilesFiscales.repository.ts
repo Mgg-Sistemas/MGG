@@ -16,13 +16,16 @@
 import { supabase } from '@/shared/lib/supabase';
 import { norm } from '@/shared/lib/texto';
 import type { SujetoRetenido } from './retencionesCalculo';
-import { sujetoDeGt } from './retencionesFiscal.repository';
+import { sujetoAGt, sujetoDeGt } from './retencionesFiscal.repository';
 import { sujetoDesdePersona, type TipoPersona } from './residenciaSujeto';
 import { errorRetencion } from './erroresRetencion';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { faltaEnCodigo, faltaEnFechaRango, normalizarCodigo } from './parametrosNumeros';
 
+const tablaDisponible = disp.tablaDisponible;
 const T_PERFILES = 'retencion_contraparte_perfiles';
+const T_PERFILES_MGG = 'retencion_perfil_proveedor';
 const T_ACTIVIDADES = 'retencion_contraparte_actividades';
 const V_ESTADO = 'retencion_contraparte_estado';
 
@@ -124,15 +127,39 @@ export function filtrarPerfiles(filas: FilaPerfil[], f: FiltroPerfiles = {}): Fi
 /** ¿Se muestra el teléfono junto a la licencia? Cuando hay que pedirla. */
 export const pideLicencia = (r: Pick<FilaPerfil, 'licenciaEstado' | 'perfilId'>) => !r.perfilId || r.licenciaEstado === 'por_solicitar';
 
-/** Proveedores activos con el estado de su perfil fiscal hoy. */
+/** Proveedores activos con el estado de su perfil fiscal hoy (GT o MGG nativo). */
 export async function listPerfiles(): Promise<FilaPerfil[]> {
-  const [prov, est] = await Promise.all([
+  const realCheck = Object.keys(disp).includes('columnaDisponible');
+  const tieneEstadoGt = realCheck ? await tablaDisponible(V_ESTADO) : true;
+  if (tieneEstadoGt) {
+    const [prov, est] = await Promise.all([
+      supabase.from('proveedores').select('id, razon_social, rif, telefono, numero_administracion, actividad_economica, estado').order('razon_social'),
+      supabase.from(V_ESTADO).select('*'),
+    ]);
+    if (prov.error) throw errorRetencion(prov.error, 'No se pudieron leer los proveedores.');
+    if (est.error) throw errorRetencion(est.error, 'No se pudo leer el estado de los perfiles fiscales.');
+    return unirPerfiles((prov.data ?? []) as ProveedorBase[], (est.data ?? []) as Record<string, unknown>[]);
+  }
+  const tieneMgg = await tablaDisponible(T_PERFILES_MGG);
+  const [prov, mggPerfiles] = await Promise.all([
     supabase.from('proveedores').select('id, razon_social, rif, telefono, numero_administracion, actividad_economica, estado').order('razon_social'),
-    supabase.from(V_ESTADO).select('*'),
+    tieneMgg ? supabase.from(T_PERFILES_MGG).select('*') : Promise.resolve({ data: [], error: null }),
   ]);
   if (prov.error) throw errorRetencion(prov.error, 'No se pudieron leer los proveedores.');
-  if (est.error) throw errorRetencion(est.error, 'No se pudo leer el estado de los perfiles fiscales.');
-  return unirPerfiles((prov.data ?? []) as ProveedorBase[], (est.data ?? []) as Record<string, unknown>[]);
+  const estadosSinteticos = ((mggPerfiles.data ?? []) as Record<string, unknown>[]).map((r) => ({
+    proveedor_id: r.proveedor_id,
+    perfil_id: r.proveedor_id,
+    sujeto: sujetoAGt((r.persona as SujetoRetenido | null) ?? null),
+    tipo_contribuyente: r.tipo_contribuyente ?? null,
+    licencia_estado: r.licencia_actividad ? 'vigente' : 'por_solicitar',
+    actividades: r.actividad_codigo ? 1 : 0,
+    faltan: [
+      ...(r.persona ? [] : ['perfil']),
+      ...(r.actividad_codigo ? [] : ['actividad']),
+    ],
+    completo: Boolean(r.persona && r.actividad_codigo),
+  }));
+  return unirPerfiles((prov.data ?? []) as ProveedorBase[], estadosSinteticos);
 }
 
 /* ───────── El perfil y sus versiones ───────── */
@@ -186,6 +213,37 @@ export function perfilVigente(versiones: PerfilFiscal[], fecha: string = hoyIso(
 
 /** Todas las versiones del perfil de un proveedor, la más nueva primero. */
 export async function versionesPerfil(proveedorId: string): Promise<PerfilFiscal[]> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_PERFILES))) {
+    if (await tablaDisponible(T_PERFILES_MGG)) {
+      const { data } = await supabase.from(T_PERFILES_MGG).select('*').eq('proveedor_id', proveedorId);
+      return (data ?? []).map((r) => {
+        const x = r as Record<string, unknown>;
+        const persona = String(x.persona ?? '');
+        return {
+          id: String(x.proveedor_id),
+          proveedorId: String(x.proveedor_id),
+          tipoPersona: persona.startsWith('pn_') ? 'natural' : 'juridica',
+          residente: !persona.includes('no_'),
+          sujeto: (texto(x.persona) as SujetoRetenido | null) ?? null,
+          tipoContribuyente: (texto(x.tipo_contribuyente) as TipoContribuyente | null) ?? 'ordinario',
+          esAgenteRetencion: x.tipo_contribuyente === 'especial',
+          licenciaTipo: null,
+          licenciaNumero: texto(x.licencia_actividad),
+          licenciaEstado: x.licencia_actividad ? 'vigente' : 'por_solicitar',
+          licenciaVence: null,
+          licenciaEnteId: null,
+          datosSolicitadosEn: null,
+          observacion: null,
+          motivo: 'Perfil nativo MGG',
+          desde: String(x.created_at ?? '').slice(0, 10) || '2020-01-01',
+          hasta: null,
+          actualizadoEn: texto(x.actualizado_en),
+          actualizadoPor: texto(x.actualizado_por),
+        };
+      });
+    }
+    return [];
+  }
   const { data, error } = await supabase.from(T_PERFILES).select('*').eq('proveedor_id', proveedorId).order('desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudo leer el perfil fiscal.');
   return (data ?? []).map((r) => aPerfil(r as Record<string, unknown>));
@@ -238,6 +296,16 @@ export function faltaEnPerfil(p: PerfilNuevo, desde: string, motivo: string, tip
 export async function guardarPerfil(proveedorId: string, p: PerfilNuevo, desde: string, motivo: string): Promise<string> {
   const falta = faltaEnPerfil(p, desde, motivo);
   if (falta) throw new Error(falta);
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_PERFILES))) {
+    const { error } = await supabase.from(T_PERFILES_MGG).upsert({
+      proveedor_id: proveedorId,
+      tipo_contribuyente: p.tipoContribuyente,
+      persona: sujetoDelPerfil(p),
+      licencia_actividad: p.licenciaNumero?.trim() || null,
+    }, { onConflict: 'proveedor_id' });
+    if (error) throw errorRetencion(error, 'No se pudo guardar el perfil fiscal.');
+    return proveedorId;
+  }
   const { data, error } = await supabase.from(T_PERFILES).insert({
     proveedor_id: proveedorId,
     tipo_persona: p.tipoPersona, residente: p.residente,
@@ -262,6 +330,7 @@ export async function guardarPerfil(proveedorId: string, p: PerfilNuevo, desde: 
  * los datos al proveedor y la observación. No crea versión.
  */
 export async function anotarPerfil(perfilId: string, cambios: { datosSolicitadosEn?: string | null; observacion?: string | null }): Promise<void> {
+  if (typeof disp.columnaDisponible === 'function' && !(await tablaDisponible(T_PERFILES))) return;
   const patch: Record<string, unknown> = {};
   if (cambios.datosSolicitadosEn !== undefined) patch.datos_solicitados_en = cambios.datosSolicitadosEn;
   if (cambios.observacion !== undefined) patch.observacion = cambios.observacion?.trim() || null;
@@ -297,6 +366,7 @@ export function aActividad(r: Record<string, unknown>): ActividadContraparte {
 
 /** Las actividades del proveedor: activas primero, la principal arriba. */
 export async function listActividades(proveedorId: string): Promise<ActividadContraparte[]> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) return [];
   const { data, error } = await supabase.from(T_ACTIVIDADES).select('*').eq('proveedor_id', proveedorId)
     .order('activa', { ascending: false }).order('principal', { ascending: false }).order('desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudieron leer las actividades del proveedor.');

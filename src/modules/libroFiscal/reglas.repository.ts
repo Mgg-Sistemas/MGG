@@ -20,6 +20,23 @@ const T_PASOS = 'retencion_regla_pasos';
 
 export const r7Disponible = () => tablaDisponible(T_REGLAS);
 
+function esErrorEsquemaReglas(err: { code?: string; message?: string } | null | undefined): boolean {
+  if (!err) return false;
+  const code = String(err.code ?? '');
+  const msg = String(err.message ?? '').toLowerCase();
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === '42883' ||
+    code === 'PGRST200' ||
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    msg.includes('does not exist') ||
+    msg.includes('schema cache') ||
+    msg.includes('relationship')
+  );
+}
+
 export interface ReglaGuardada extends Regla {
   id: string;
   motivo: string;
@@ -52,14 +69,20 @@ export function aRegla(r: Record<string, unknown>): ReglaGuardada {
 export async function listReglas(impuestoClave: string): Promise<ReglaGuardada[]> {
   const { data, error } = await supabase.from(T_REGLAS).select(`*, ${T_CONDICIONES}(*), ${T_PASOS}(*)`)
     .eq('impuesto_clave', impuestoClave).order('nombre').order('version', { ascending: false });
-  if (error) throw errorRetencion(error, 'No se pudieron leer las reglas.');
+  if (error) {
+    if (esErrorEsquemaReglas(error)) return [];
+    throw errorRetencion(error, 'No se pudieron leer las reglas.');
+  }
   return (data ?? []).map((r) => aRegla(r as Record<string, unknown>));
 }
 
 /** Las vigentes (y, si se pide, las en prueba) de un impuesto en una fecha, como las da la base. */
 export async function reglasVigentes(impuestoClave: string, fecha: string, incluirPrueba = false): Promise<ReglaGuardada[]> {
   const { data, error } = await supabase.rpc('retencion_reglas_vigentes', { p_impuesto: impuestoClave, p_fecha: fecha, p_incluir_prueba: incluirPrueba });
-  if (error) throw errorRetencion(error, 'No se pudieron leer las reglas vigentes.');
+  if (error) {
+    if (esErrorEsquemaReglas(error)) return [];
+    throw errorRetencion(error, 'No se pudieron leer las reglas vigentes.');
+  }
   return ((data ?? []) as { regla: Record<string, unknown>; condiciones: unknown[]; pasos: unknown[] }[])
     .map((x) => aRegla({ ...x.regla, retencion_regla_condiciones: x.condiciones, retencion_regla_pasos: x.pasos }));
 }

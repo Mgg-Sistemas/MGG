@@ -12,8 +12,12 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
+
+const tablaDisponible = disp.tablaDisponible;
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 const T_MOTIVOS = 'retencion_motivos_no_aplica';
 const T_SUPUESTOS = 'retencion_supuestos';
@@ -47,18 +51,37 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const hoyIso = hoyVenezuela;
 
 const vigencia = (r: Record<string, unknown>): Vigencia => ({
-  desde: String(r.desde ?? ''), hasta: texto(r.hasta), activo: r.activo !== false,
-  orden: Number(r.orden ?? 0) || 0, fuente: texto(r.fuente), nota: texto(r.nota),
+  desde: String(r.desde ?? r.vigente_desde ?? '2020-01-01'),
+  hasta: texto(r.hasta ?? r.vigente_hasta),
+  activo: r.activo !== false,
+  orden: Number(r.orden ?? 0) || 0,
+  fuente: texto(r.fuente ?? r.fundamento),
+  nota: texto(r.nota),
 });
 
 export function aMotivo(r: Record<string, unknown>): MotivoNoAplica {
-  return { ...vigencia(r), id: String(r.id), impuestoClave: texto(r.impuesto_clave), texto: String(r.texto ?? ''),
-    requiereTexto: r.requiere_texto === true, actualizadoPor: texto(r.actualizado_por) };
+  const imp = texto(r.impuesto_clave ?? r.tipo);
+  return {
+    ...vigencia(r),
+    id: String(r.id),
+    impuestoClave: imp ? (imp.toLowerCase() === 'regional' ? 'ESTADAL' : imp.toUpperCase()) : null,
+    texto: String(r.texto ?? ''),
+    requiereTexto: r.requiere_texto === true,
+    actualizadoPor: texto(r.actualizado_por),
+  };
 }
 
 export function aSupuesto(r: Record<string, unknown>): Supuesto {
-  return { ...vigencia(r), id: String(r.id), impuestoClave: String(r.impuesto_clave ?? ''), codigo: String(r.codigo ?? ''),
-    texto: String(r.texto ?? ''), pct: Number(r.pct ?? 0), actualizadoPor: texto(r.actualizado_por) };
+  const imp = String(r.impuesto_clave ?? r.impuesto ?? '');
+  return {
+    ...vigencia(r),
+    id: String(r.id),
+    impuestoClave: imp ? (imp.toLowerCase() === 'regional' ? 'ESTADAL' : imp.toUpperCase()) : '',
+    codigo: String(r.codigo ?? ''),
+    texto: String(r.texto ?? ''),
+    pct: Number(r.pct ?? 0),
+    actualizadoPor: texto(r.actualizado_por),
+  };
 }
 
 /* ───────── Piezas puras ───────── */
@@ -111,13 +134,21 @@ export function supuestoRepetido(s: { impuestoClave: string; codigo: string }, l
 /* ───────── Lectura ───────── */
 
 export async function listMotivos(): Promise<MotivoNoAplica[]> {
-  const { data, error } = await supabase.from(T_MOTIVOS).select('*').order('impuesto_clave', { nullsFirst: true }).order('orden').order('texto');
+  const tieneGt = await columnaDisponible(T_MOTIVOS, 'impuesto_clave');
+  const q = tieneGt
+    ? supabase.from(T_MOTIVOS).select('*').order('impuesto_clave', { nullsFirst: true }).order('orden').order('texto')
+    : supabase.from(T_MOTIVOS).select('*').order('tipo', { nullsFirst: true }).order('orden').order('texto');
+  const { data, error } = await q;
   if (error) throw errorRetencion(error, 'No se pudieron leer los motivos.');
   return (data ?? []).map((r) => aMotivo(r as Record<string, unknown>));
 }
 
 export async function listSupuestos(): Promise<Supuesto[]> {
-  const { data, error } = await supabase.from(T_SUPUESTOS).select('*').order('impuesto_clave').order('orden').order('codigo');
+  const tieneGt = await columnaDisponible(T_SUPUESTOS, 'impuesto_clave');
+  const q = tieneGt
+    ? supabase.from(T_SUPUESTOS).select('*').order('impuesto_clave').order('orden').order('codigo')
+    : supabase.from(T_SUPUESTOS).select('*').order('impuesto').order('vigente_desde', { ascending: false }).order('codigo');
+  const { data, error } = await q;
   if (error) throw errorRetencion(error, 'No se pudieron leer los supuestos.');
   return (data ?? []).map((r) => aSupuesto(r as Record<string, unknown>));
 }
@@ -125,16 +156,31 @@ export async function listSupuestos(): Promise<Supuesto[]> {
 /** Los motivos de «No aplica» que valen para un impuesto en una fecha (los generales incluidos). */
 export async function motivosVigentes(impuesto: string, fecha: string): Promise<MotivoNoAplica[]> {
   const { data, error } = await supabase.rpc('retencion_motivos_vigentes', { p_impuesto: impuesto, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudieron leer los motivos.');
-  return ((data ?? []) as Record<string, unknown>[]).map(aMotivo);
+  if (!error) return ((data ?? []) as Record<string, unknown>[]).map(aMotivo);
+  if (await columnaDisponible(T_MOTIVOS, 'impuesto_clave')) {
+    throw errorRetencion(error, 'No se pudieron leer los motivos.');
+  }
+  const impMin = impuesto.toUpperCase() === 'ESTADAL' ? 'regional' : impuesto.toLowerCase();
+  const { data: dMgg, error: errMgg } = await supabase.from(T_MOTIVOS).select('*')
+    .or(`tipo.eq.${impMin},tipo.is.null`).eq('activo', true).order('orden');
+  if (errMgg) throw errorRetencion(errMgg, 'No se pudieron leer los motivos.');
+  return (dMgg ?? []).map((r) => aMotivo(r as Record<string, unknown>));
 }
 
 /** Los supuestos de un impuesto en una fecha. Sin R6, null: la pantalla usa las casillas fijas. */
 export async function supuestosVigentes(impuesto: string, fecha: string): Promise<Supuesto[] | null> {
   if (!(await r6Disponible())) return null;
   const { data, error } = await supabase.rpc('retencion_supuestos_vigentes', { p_impuesto: impuesto, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudieron leer los supuestos.');
-  return ((data ?? []) as Record<string, unknown>[]).map(aSupuesto);
+  if (!error) return ((data ?? []) as Record<string, unknown>[]).map(aSupuesto);
+  const impMin = impuesto.toUpperCase() === 'ESTADAL' ? 'regional' : impuesto.toLowerCase();
+  const res2 = await supabase.rpc('retencion_supuestos_vigentes', { p_impuesto: impMin, p_fecha: fecha });
+  if (!res2.error) return ((res2.data ?? []) as Record<string, unknown>[]).map(aSupuesto);
+  if (await columnaDisponible(T_SUPUESTOS, 'impuesto_clave')) {
+    throw errorRetencion(error, 'No se pudieron leer los supuestos.');
+  }
+  const { data: dMgg } = await supabase.from(T_SUPUESTOS).select('*')
+    .eq('impuesto', impMin).eq('activo', true);
+  return ((dMgg ?? []) as Record<string, unknown>[]).map(aSupuesto).filter((s) => vigenteEn(s, fecha));
 }
 
 /* ───────── Escritura ───────── */
@@ -161,8 +207,19 @@ const exigirFila = (data: unknown, que: string) => {
 export async function guardarMotivo(m: MotivoDatos, nota: string, id?: string): Promise<string> {
   const falta = faltaEnMotivo(m, nota);
   if (falta) throw new Error(falta);
-  const fila = filaMotivo(m, nota);
-  const q = id ? supabase.from(T_MOTIVOS).update(fila).eq('id', id) : supabase.from(T_MOTIVOS).insert(fila);
+  const tieneGt = await columnaDisponible(T_MOTIVOS, 'impuesto_clave');
+  const fila: Record<string, unknown> = tieneGt
+    ? filaMotivo(m, nota)
+    : {
+        ...(id ? {} : { codigo: `mot_${Date.now().toString(36)}` }),
+        tipo: m.impuestoClave ? (m.impuestoClave.toUpperCase() === 'ESTADAL' ? 'regional' : m.impuestoClave.toLowerCase()) : null,
+        texto: m.texto.trim(),
+        fundamento: m.fuente?.trim() || nota.trim() || null,
+        requiere_texto: m.requiereTexto,
+        activo: m.activo ?? true,
+        orden: m.orden,
+      };
+  const q = id ? (supabase.from(T_MOTIVOS) as any).update(fila).eq('id', id) : (supabase.from(T_MOTIVOS) as any).insert(fila);
   const { data, error } = await q.select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar el motivo.', { unico: 'Ya hay un motivo con ese texto para ese impuesto.', regla: 'Revisa el motivo: texto de 3 letras o más y «hasta» después de «desde».' });
   return exigirFila(data, 'el motivo');
@@ -172,8 +229,20 @@ export async function guardarMotivo(m: MotivoDatos, nota: string, id?: string): 
 export async function guardarSupuesto(s: SupuestoDatos, nota: string, id?: string): Promise<string> {
   const falta = faltaEnSupuesto(s, nota);
   if (falta) throw new Error(falta);
-  const fila = filaSupuesto(s, nota);
-  const q = id ? supabase.from(T_SUPUESTOS).update(fila).eq('id', id) : supabase.from(T_SUPUESTOS).insert(fila);
+  const tieneGt = await columnaDisponible(T_SUPUESTOS, 'impuesto_clave');
+  const fila: Record<string, unknown> = tieneGt
+    ? filaSupuesto(s, nota)
+    : {
+        impuesto: s.impuestoClave.toUpperCase() === 'ESTADAL' ? 'regional' : s.impuestoClave.toLowerCase(),
+        codigo: s.codigo.trim().toLowerCase(),
+        texto: s.texto.trim(),
+        pct: s.pct,
+        vigente_desde: s.desde,
+        vigente_hasta: s.hasta || null,
+        fuente: s.fuente?.trim() || nota.trim(),
+        activo: s.activo ?? true,
+      };
+  const q = id ? (supabase.from(T_SUPUESTOS) as any).update(fila).eq('id', id) : (supabase.from(T_SUPUESTOS) as any).insert(fila);
   const { data, error } = await q.select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar el supuesto.', { unico: 'Ese impuesto ya tiene un supuesto con ese código.', regla: 'Revisa el supuesto: % de 0 a 100 y «hasta» después de «desde».' });
   return exigirFila(data, 'el supuesto');
@@ -182,14 +251,18 @@ export async function guardarSupuesto(s: SupuestoDatos, nota: string, id?: strin
 /** Activa o desactiva (no se borra), con el motivo en la nota. */
 export async function activarMotivo(id: string, activo: boolean, nota: string): Promise<void> {
   if (!nota.trim()) throw new Error('Indica el motivo del cambio.');
-  const { data, error } = await supabase.from(T_MOTIVOS).update({ activo, nota: nota.trim() }).eq('id', id).select('id');
+  const tieneNota = await columnaDisponible(T_MOTIVOS, 'nota');
+  const patch = tieneNota ? { activo, nota: nota.trim() } : { activo };
+  const { data, error } = await supabase.from(T_MOTIVOS).update(patch).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo cambiar el motivo.');
   exigirFila(data, 'el cambio');
 }
 
 export async function activarSupuesto(id: string, activo: boolean, nota: string): Promise<void> {
   if (!nota.trim()) throw new Error('Indica el motivo del cambio.');
-  const { data, error } = await supabase.from(T_SUPUESTOS).update({ activo, nota: nota.trim() }).eq('id', id).select('id');
+  const tieneNota = await columnaDisponible(T_SUPUESTOS, 'nota');
+  const patch = tieneNota ? { activo, nota: nota.trim() } : { activo };
+  const { data, error } = await supabase.from(T_SUPUESTOS).update(patch).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo cambiar el supuesto.');
   exigirFila(data, 'el cambio');
 }

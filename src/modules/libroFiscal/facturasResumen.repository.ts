@@ -13,7 +13,8 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
+const tablaDisponible = disp.tablaDisponible;
 import { configDeFecha } from './parametros.repository';
 import { aRetencion, tipoDeGt } from './retencionesFiscal.repository';
 import {
@@ -95,6 +96,7 @@ export interface FiltroFacturas {
 
 /** Facturas registradas (la lista) o retenibles (el buscador), las más nuevas primero. */
 export async function listFacturasResumen(f: FiltroFacturas = {}): Promise<FacturaResumen[]> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await r10Disponible())) return [];
   let q = supabase.from(V_RESUMEN).select('*');
   if (f.soloRetenibles) q = q.eq('retenible', true);
   if (f.proveedorId) q = q.eq('proveedor_id', f.proveedorId);

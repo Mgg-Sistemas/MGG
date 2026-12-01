@@ -45,10 +45,14 @@ export function tablaDisponible(nombre: string): Promise<boolean> {
   return consulta;
 }
 
-/** R1 aplicado: entes y perfiles de proveedores. */
+/** R1 aplicado: entes y perfiles de proveedores (GT: retencion_contraparte_perfiles; MGG v2: retencion_perfil_proveedor). */
 export async function r1Disponible(): Promise<boolean> {
-  const [entes, perfiles] = await Promise.all([tablaDisponible('retencion_entes'), tablaDisponible('retencion_contraparte_perfiles')]);
-  return entes && perfiles;
+  const [entes, perfilesGt, perfilesMgg] = await Promise.all([
+    tablaDisponible('retencion_entes'),
+    tablaDisponible('retencion_contraparte_perfiles'),
+    tablaDisponible('retencion_perfil_proveedor'),
+  ]);
+  return entes && (perfilesGt || perfilesMgg);
 }
 
 /** R2 aplicado: el impuesto contenedor. */
@@ -119,8 +123,13 @@ export async function buzonDisponible(): Promise<boolean> {
  * (que ya implica que el paquete de base está). Sin ella, el módulo se comporta
  * single-empresa como hasta hoy (degradación segura).
  */
-export function multiEmpresaDisponible(): Promise<boolean> {
-  return columnaDisponible('retencion_documentos', 'empresa_id');
+export async function multiEmpresaDisponible(): Promise<boolean> {
+  const [porDoc, porRet, conEmpresas] = await Promise.all([
+    columnaDisponible('retencion_documentos', 'empresa_id'),
+    columnaDisponible('retenciones', 'empresa_id'),
+    tablaDisponible('retencion_empresas_receptoras'),
+  ]);
+  return porDoc || porRet || conEmpresas;
 }
 
 /**

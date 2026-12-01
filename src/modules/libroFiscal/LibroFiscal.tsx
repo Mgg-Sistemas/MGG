@@ -2900,7 +2900,9 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
     ? editorFiscalEmpresas != null   // solo con multi-empresa (Retenciones inyecta el editor)
     : s.key === 'buzon_telefono'
       ? conBuzon                      // C4a: solo con el buzón en la base
-      : CONECTADAS_PA.has(s.key) || (r1 && CONECTADAS_R1.has(s.key)) || (r6 && CONECTADAS_R6.has(s.key)) || (r8 && CONECTADAS_R8.has(s.key));
+      : s.key === 'firma'
+        ? (r1 || editorFiscalEmpresas != null)
+        : CONECTADAS_PA.has(s.key) || (r1 && CONECTADAS_R1.has(s.key)) || (r6 && CONECTADAS_R6.has(s.key)) || (r8 && CONECTADAS_R8.has(s.key));
   const AJUSTES_VIS = AJUSTES_PA.filter(visible);
   const AVANZADOS_VIS = AVANZADOS_PA.filter(visible);
 
@@ -3344,7 +3346,7 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
 
           {/* ── R1: entes y logos, firma y sello, perfiles fiscales ── */}
           {r1 && seccion === 'entes' && <ParametrosEntes puedeEditar={puedeEditar} />}
-          {r1 && seccion === 'firma' && (
+          {(r1 || editorFiscalEmpresas != null) && seccion === 'firma' && (
             <ParametrosFirmaSello
               puedeEditar={puedeEditar}
               empresaIdInicial={empresaRegimenId}

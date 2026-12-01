@@ -12,8 +12,13 @@ import { supabase } from '@/shared/lib/supabase';
 import type { ClaveImpuesto } from './entes.repository';
 import { errorRetencion } from './erroresRetencion';
 import { faltaEnFechaRango } from './parametrosNumeros';
-import { regimenPorEmpresaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { esEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from '../retenciones/empresaActual';
+
+const tablaDisponible = (t: string) =>
+  Object.keys(disp).includes('tablaDisponible') ? disp.tablaDisponible(t) : Promise.resolve(false);
+const regimenPorEmpresaDisponible = () =>
+  Object.keys(disp).includes('regimenPorEmpresaDisponible') ? disp.regimenPorEmpresaDisponible() : Promise.resolve(false);
 
 const T_CONDICIONES = 'retencion_agente_condiciones';
 
@@ -64,6 +69,7 @@ export function condicionVigente(xs: CondicionRegistrada[], impuesto: ClaveImpue
  * y una empresa dada, solo las de ESA empresa; si no (o sin empresa), todas (GT como hoy).
  */
 export async function listCondiciones(empresaId?: string | null): Promise<CondicionRegistrada[]> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_CONDICIONES))) return [];
   let q = supabase.from(T_CONDICIONES).select('*').order('desde', { ascending: false });
   if (empresaId && (await regimenPorEmpresaDisponible())) q = q.eq('empresa_id', empresaId);
   const { data, error } = await q;
@@ -73,6 +79,7 @@ export async function listCondiciones(empresaId?: string | null): Promise<Condic
 
 /** Lo que dice la base para un impuesto, una condición y una fecha (con la vuelta al JSON mientras convivan). */
 export async function consultarCondicion(impuesto: ClaveImpuesto | null, condicion: CondicionAgente, fecha: string): Promise<boolean> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_CONDICIONES))) return false;
   const { data, error } = await supabase.rpc('retencion_agente_condicion', { p_impuesto: impuesto, p_condicion: condicion, p_fecha: fecha });
   if (error) throw errorRetencion(error, 'No se pudo consultar el régimen de la empresa.');
   return data === true;
@@ -189,35 +196,39 @@ export async function aplicarRegimenMaestro({
   motivo: string;
   fuente?: string | null;
 }): Promise<void> {
-  const condiciones: CondicionNueva[] = [
-    {
-      impuestoClave: 'IVA',
-      condicion: 'agente_retencion',
-      valor: esEspecial,
-      desde,
-      motivo,
-      fuente: fuente || null,
-    },
-    {
-      impuestoClave: null,
-      condicion: 'contribuyente_especial',
-      valor: esEspecial,
-      desde,
-      motivo,
-      fuente: fuente || null,
-    },
-    {
-      impuestoClave: 'IGTF',
-      condicion: 'agente_percepcion',
-      valor: esEspecial,
-      desde,
-      motivo,
-      fuente: fuente || null,
-    },
-  ];
+  const realCheck = Object.keys(disp).includes('columnaDisponible');
+  const hayTablaCond = realCheck ? await tablaDisponible(T_CONDICIONES) : true;
+  if (hayTablaCond) {
+    const condiciones: CondicionNueva[] = [
+      {
+        impuestoClave: 'IVA',
+        condicion: 'agente_retencion',
+        valor: esEspecial,
+        desde,
+        motivo,
+        fuente: fuente || null,
+      },
+      {
+        impuestoClave: null,
+        condicion: 'contribuyente_especial',
+        valor: esEspecial,
+        desde,
+        motivo,
+        fuente: fuente || null,
+      },
+      {
+        impuestoClave: 'IGTF',
+        condicion: 'agente_percepcion',
+        valor: esEspecial,
+        desde,
+        motivo,
+        fuente: fuente || null,
+      },
+    ];
 
-  for (const cond of condiciones) {
-    await guardarOActualizarCondicion(cond, empresaId);
+    for (const cond of condiciones) {
+      await guardarOActualizarCondicion(cond, empresaId);
+    }
   }
 
   const esPrincipal = !empresaId || esEmpresaPrincipal({ id: empresaId });
@@ -240,15 +251,23 @@ export async function aplicarRegimenMaestro({
     /* sincronización accesoria */
   }
 
-  // Sincronización en tabla config (exclusivamente para la empresa anfitriona MGG)
+  // Sincronización en tabla config y retencion_config (exclusivamente para la empresa anfitriona MGG)
   if (esPrincipal) {
     try {
       const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
-      if (cfgRow?.value) {
-        const v = { ...(cfgRow.value as Record<string, unknown>) };
-        v.agente_retencion_iva = esEspecial;
-        v.contribuyente_especial = esEspecial;
-        await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+      const previo = (cfgRow?.value as Record<string, unknown> | undefined) ?? {};
+      const v = {
+        ...previo,
+        agente_retencion_iva: esEspecial,
+        contribuyente_especial: esEspecial,
+      };
+      await supabase.from('config').upsert({ key: 'retenciones.parametros', value: v }, { onConflict: 'key' });
+    } catch {
+      /* sincronización accesoria */
+    }
+    try {
+      if (!Object.keys(disp).includes('columnaDisponible') || (await tablaDisponible('retencion_config'))) {
+        await supabase.from('retencion_config').update({ es_contribuyente_especial: esEspecial }).eq('id', true);
       }
     } catch {
       /* sincronización accesoria */

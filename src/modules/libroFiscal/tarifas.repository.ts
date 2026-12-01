@@ -19,7 +19,13 @@ const T_TARIFAS = 'retencion_tarifas';
 const T_VERSIONES = 'retencion_tarifa_versiones';
 const T_TRAMOS = 'retencion_tarifa_tramos';
 
-export const r5Disponible = () => tablaDisponible(T_TARIFAS);
+export const r5Disponible = async () => {
+  const [tarifas, versiones] = await Promise.all([
+    tablaDisponible(T_TARIFAS),
+    tablaDisponible(T_VERSIONES),
+  ]);
+  return Boolean(tarifas && versiones);
+};
 
 export type UnidadTarifa = 'UT' | 'Bs';
 export const UNIDADES_TARIFA: UnidadTarifa[] = ['UT', 'Bs'];

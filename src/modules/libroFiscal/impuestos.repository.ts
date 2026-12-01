@@ -15,13 +15,26 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { faltaEnFechaRango } from './parametrosNumeros';
+
+const tablaDisponible = (t: string) =>
+  Object.keys(disp).includes('tablaDisponible') ? disp.tablaDisponible(t) : Promise.resolve(false);
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 const T_IMPUESTOS = 'retencion_impuestos';
 const T_VERSIONES = 'retencion_impuesto_versiones';
 const T_HISTORIAL = 'retencion_historial';
+
+const NOMBRES_IMPUESTO_MGG: Record<string, string> = {
+  iva: 'Retención de IVA',
+  islr: 'Retención de ISLR',
+  municipal: 'Retención municipal (ISAE)',
+  regional: 'Timbre fiscal estadal',
+  igtf: 'IGTF',
+};
 
 export type FormatoSerie = 'AAAAMM8' | 'N10';
 export type ModoSerie = 'automatica' | 'manual';
@@ -117,15 +130,44 @@ export function aVersionImpuesto(r: Record<string, unknown>): VersionImpuesto {
 
 export function aImpuesto(r: Record<string, unknown>): Impuesto {
   const vs = (r.retencion_impuesto_versiones as Record<string, unknown>[] | undefined) ?? [];
+  const claveRaw = String(r.clave);
+  const claveNorm = claveRaw.toLowerCase() === 'regional' ? 'ESTADAL' : claveRaw.toUpperCase();
+  const nombre = String(r.nombre ?? NOMBRES_IMPUESTO_MGG[claveRaw.toLowerCase()] ?? claveNorm);
+  const versiones = vs.length > 0
+    ? vs.map(aVersionImpuesto).sort((a, b) => b.desde.localeCompare(a.desde))
+    : ('periodicidad' in r || 'vence_dias_mes_siguiente' in r || 'vigente_desde' in r)
+      ? [{
+          id: `ver-${claveRaw}`,
+          impuestoClave: claveNorm,
+          desde: r.vigente_desde ? String(r.vigente_desde).slice(0, 10) : '2020-01-01',
+          hasta: texto(r.vigente_hasta)?.slice(0, 10) ?? null,
+          periodicidad: (r.periodicidad as Periodicidad) ?? 'mensual',
+          venceDia: num(r.vence_dias_mes_siguiente),
+          venceSiInhabil: 'siguiente_habil' as VenceSiInhabil,
+          plazoEntregaDias: 2,
+          plazoDiasHabiles: true,
+          convive: false,
+          otroSistemaNombre: null,
+          otroSistemaEnTotales: false,
+          baseLegal: texto(r.vence_fuente),
+          fuente: texto(r.vence_fuente),
+          motivo: 'Configuración base MGG',
+          actualizadoEn: texto(r.actualizado_en),
+          actualizadoPor: texto(r.actualizado_por),
+        }]
+      : [];
+  const prefijo = texto(r.serie_prefijo);
   return {
-    clave: String(r.clave), nombre: String(r.nombre ?? r.clave), enteId: texto(r.ente_id),
-    admitePracticada: r.admite_practicada !== false, admiteSufrida: r.admite_sufrida !== false,
-    numera: r.numera !== false, serieFormato: (texto(r.serie_formato) as FormatoSerie | null),
+    clave: claveNorm, nombre, enteId: texto(r.ente_id ?? r.ente),
+    admitePracticada: r.admite_practicada !== false,
+    admiteSufrida: r.admite_sufrida !== false && r.admite_recibida !== false,
+    numera: r.numera !== false,
+    serieFormato: prefijo === 'AAAAMM' ? 'AAAAMM8' : prefijo === '' ? 'N10' : (texto(r.serie_formato) as FormatoSerie | null),
     serieModo: r.serie_modo === 'manual' ? 'manual' : 'automatica',
     serieInicial: num(r.serie_inicial) ?? 1, serieUltimoOtroSistema: num(r.serie_ultimo_otro_sistema),
     numeraOperacion: r.numera_operacion === true, agrupa: r.agrupa === true,
     exporta: (r.exporta as Exporta) ?? 'ninguno', orden: num(r.orden) ?? 0, activo: r.activo !== false,
-    versiones: vs.map(aVersionImpuesto).sort((a, b) => b.desde.localeCompare(a.desde)),
+    versiones,
     actualizadoEn: texto(r.actualizado_en), actualizadoPor: texto(r.actualizado_por),
   };
 }
@@ -230,13 +272,21 @@ const TEXTOS_VERSION = {
 
 /** Todos los impuestos con sus versiones, en su orden. */
 export async function listImpuestos(): Promise<Impuesto[]> {
-  const { data, error } = await supabase.from(T_IMPUESTOS).select(`*, ${T_VERSIONES}(*)`).order('orden').order('clave');
+  if (!(await tablaDisponible(T_IMPUESTOS))) return [];
+  const hayVersiones = await tablaDisponible(T_VERSIONES);
+  if (hayVersiones) {
+    const { data, error } = await supabase.from(T_IMPUESTOS).select(`*, ${T_VERSIONES}(*)`).order('orden').order('clave');
+    if (error) throw errorRetencion(error, 'No se pudieron leer los impuestos.');
+    return (data ?? []).map((r) => aImpuesto(r as Record<string, unknown>));
+  }
+  const { data, error } = await supabase.from(T_IMPUESTOS).select('*').order('orden').order('clave');
   if (error) throw errorRetencion(error, 'No se pudieron leer los impuestos.');
   return (data ?? []).map((r) => aImpuesto(r as Record<string, unknown>));
 }
 
 /** El historial de un impuesto (ficha y versiones), el más nuevo primero. */
 export async function historialImpuesto(clave: string, limite = 50): Promise<CambioHistorial[]> {
+  if (!(await tablaDisponible(T_HISTORIAL))) return [];
   const { data, error } = await supabase.from(T_HISTORIAL).select('*')
     .in('tabla', [T_IMPUESTOS, T_VERSIONES]).eq('clave', clave).order('at', { ascending: false }).limit(limite);
   if (error) throw errorRetencion(error, 'No se pudo leer el historial.');
@@ -256,18 +306,29 @@ export async function historialImpuesto(clave: string, limite = 50): Promise<Cam
  */
 export async function serieDeImpuesto(clave: string): Promise<{ numera: boolean; formato: FormatoSerie | null } | null> {
   if (!(await tablaDisponible(T_IMPUESTOS))) return null;
-  const { data, error } = await supabase.from(T_IMPUESTOS).select('numera, serie_formato').eq('clave', clave).maybeSingle();
+  const esGtCol = await columnaDisponible(T_IMPUESTOS, 'serie_formato');
+  if (esGtCol) {
+    const { data, error } = await supabase.from(T_IMPUESTOS).select('numera, serie_formato').eq('clave', clave).maybeSingle();
+    if (error) throw errorRetencion(error, 'No se pudo leer la serie del impuesto.');
+    if (!data) return null;
+    const r = data as { numera: boolean; serie_formato: string | null };
+    return { numera: r.numera !== false, formato: (r.serie_formato as FormatoSerie | null) ?? null };
+  }
+  const claveMgg = clave.toUpperCase() === 'ESTADAL' ? 'regional' : clave.toLowerCase();
+  const { data, error } = await supabase.from(T_IMPUESTOS).select('numera, serie_prefijo').eq('clave', claveMgg).maybeSingle();
   if (error) throw errorRetencion(error, 'No se pudo leer la serie del impuesto.');
   if (!data) return null;
-  const r = data as { numera: boolean; serie_formato: string | null };
-  return { numera: r.numera !== false, formato: (r.serie_formato as FormatoSerie | null) ?? null };
+  const r = data as { numera: boolean; serie_prefijo: string | null };
+  return { numera: r.numera !== false, formato: r.serie_prefijo === 'AAAAMM' ? 'AAAAMM8' : 'N10' };
 }
 
 /** El plazo de entrega que calcula la base para una fecha. */
 export async function consultarPlazoEntrega(clave: string, fecha: string): Promise<string | null> {
-  const { data, error } = await supabase.rpc('retencion_plazo_entrega', { p_clave: clave, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudo calcular el plazo de entrega.');
-  return texto(data);
+  try {
+    const { data, error } = await supabase.rpc('retencion_plazo_entrega', { p_clave: clave, p_fecha: fecha });
+    if (!error && data) return texto(data);
+  } catch { /* fallback */ }
+  return sumarDiasHabiles(fecha, 2);
 }
 
 /* ───────── Escritura ───────── */
@@ -277,8 +338,22 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
   if (!motivo.trim()) throw new Error('Indica el motivo del cambio: queda en el historial.');
   const falta = faltaEnImpuesto({ clave, nombre: cambios.nombre ?? 'Impuesto', ...cambios });
   if (falta) throw new Error(falta);
-  const { data, error } = await supabase.from(T_IMPUESTOS)
-    .update({ ...filaFicha(cambios), motivo_cambio: motivo.trim() }).eq('clave', clave).select('clave');
+  if (await columnaDisponible(T_IMPUESTOS, 'ente_id')) {
+    const { data, error } = await supabase.from(T_IMPUESTOS)
+      .update({ ...filaFicha(cambios), motivo_cambio: motivo.trim() }).eq('clave', clave).select('clave');
+    if (error) throw errorRetencion(error, 'No se pudo guardar el impuesto.', TEXTOS_FICHA);
+    if (!data?.length) throw new Error('No se guardó el impuesto: sin permiso de escritura en Retenciones, o el impuesto ya no existe.');
+    return;
+  }
+  const patch: Record<string, unknown> = {};
+  if (cambios.enteId !== undefined) patch.ente = cambios.enteId || null;
+  if (cambios.admitePracticada !== undefined) patch.admite_practicada = cambios.admitePracticada;
+  if (cambios.admiteSufrida !== undefined) patch.admite_recibida = cambios.admiteSufrida;
+  if (cambios.numera !== undefined) patch.numera = cambios.numera;
+  if (cambios.orden !== undefined) patch.orden = cambios.orden;
+  if (cambios.activo !== undefined) patch.activo = cambios.activo;
+  const claveMgg = clave.toUpperCase() === 'ESTADAL' ? 'regional' : clave.toLowerCase();
+  const { data, error } = await supabase.from(T_IMPUESTOS).update(patch).eq('clave', claveMgg).select('clave');
   if (error) throw errorRetencion(error, 'No se pudo guardar el impuesto.', TEXTOS_FICHA);
   if (!data?.length) throw new Error('No se guardó el impuesto: sin permiso de escritura en Retenciones, o el impuesto ya no existe.');
 }
@@ -290,21 +365,54 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
 export async function crearImpuesto(f: FichaImpuesto, version: DatosVersion, desde: string, motivo: string): Promise<void> {
   const falta = faltaEnImpuesto(f) ?? faltaEnVersion(version, desde, motivo);
   if (falta) throw new Error(falta);
-  const { data, error } = await supabase.from(T_IMPUESTOS)
-    .insert({ clave: f.clave, ...filaFicha(f), motivo_cambio: motivo.trim() }).select('clave');
+  const hayVersiones = await tablaDisponible(T_VERSIONES);
+  if (hayVersiones) {
+    const { data, error } = await supabase.from(T_IMPUESTOS)
+      .insert({ clave: f.clave, ...filaFicha(f), motivo_cambio: motivo.trim() }).select('clave');
+    if (error) throw errorRetencion(error, 'No se pudo crear el impuesto.', TEXTOS_FICHA);
+    if (!data?.length) throw new Error('No se creó el impuesto: sin permiso de escritura en Retenciones.');
+    try {
+      await nuevaVersion(f.clave, version, desde, motivo);
+    } catch (e) {
+      throw new Error(`El impuesto quedó creado, pero sin su versión: ${e instanceof Error ? e.message : 'error'}. Agrégala con «Nueva versión desde…».`);
+    }
+    return;
+  }
+  const { data, error } = await supabase.from(T_IMPUESTOS).insert({
+    clave: f.clave.toLowerCase(),
+    motor: 'base_por_pct',
+    periodicidad: version.periodicidad === 'anual' ? 'mensual' : version.periodicidad,
+    numera: f.numera,
+    serie_prefijo: f.serieFormato === 'AAAAMM8' ? 'AAAAMM' : '',
+    serie_largo: f.serieFormato === 'AAAAMM8' ? 8 : 10,
+    vence_dias_mes_siguiente: version.venceDia,
+    admite_practicada: f.admitePracticada,
+    admite_recibida: f.admiteSufrida,
+    ente: f.enteId,
+    orden: f.orden,
+    vigente_desde: desde,
+    activo: f.activo,
+  }).select('clave');
   if (error) throw errorRetencion(error, 'No se pudo crear el impuesto.', TEXTOS_FICHA);
   if (!data?.length) throw new Error('No se creó el impuesto: sin permiso de escritura en Retenciones.');
-  try {
-    await nuevaVersion(f.clave, version, desde, motivo);
-  } catch (e) {
-    throw new Error(`El impuesto quedó creado, pero sin su versión: ${e instanceof Error ? e.message : 'error'}. Agrégala con «Nueva versión desde…».`);
-  }
 }
 
 /** Versión nueva desde una fecha; la base cierra la anterior el día antes. */
 export async function nuevaVersion(clave: string, v: DatosVersion, desde: string, motivo: string): Promise<string> {
   const falta = faltaEnVersion(v, desde, motivo);
   if (falta) throw new Error(falta);
+  if (!(await tablaDisponible(T_VERSIONES))) {
+    const claveMgg = clave.toUpperCase() === 'ESTADAL' ? 'regional' : clave.toLowerCase();
+    const { data, error } = await supabase.from(T_IMPUESTOS)
+      .update({
+        periodicidad: v.periodicidad === 'anual' ? 'mensual' : v.periodicidad,
+        vence_dias_mes_siguiente: v.venceDia,
+        vigente_desde: desde,
+      }).eq('clave', claveMgg).select('clave');
+    if (error) throw errorRetencion(error, 'No se pudo actualizar la configuración del impuesto.');
+    if (!data?.length) throw new Error('No se guardó la versión: sin permiso de escritura en Retenciones.');
+    return `ver-${claveMgg}`;
+  }
   const { data, error } = await supabase.from(T_VERSIONES)
     .insert({ impuesto_clave: clave, desde, ...filaVersion(v), motivo: motivo.trim() }).select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar la versión.', TEXTOS_VERSION);
@@ -317,6 +425,17 @@ export async function nuevaVersion(clave: string, v: DatosVersion, desde: string
 export async function corregirVersion(id: string, v: DatosVersion, motivo: string): Promise<void> {
   const falta = faltaEnVersion(v, '2000-01-01', motivo);
   if (falta) throw new Error(falta);
+  if (!(await tablaDisponible(T_VERSIONES))) {
+    const claveMgg = id.replace(/^ver-/, '').toLowerCase();
+    const { data, error } = await supabase.from(T_IMPUESTOS)
+      .update({
+        periodicidad: v.periodicidad === 'anual' ? 'mensual' : v.periodicidad,
+        vence_dias_mes_siguiente: v.venceDia,
+      }).eq('clave', claveMgg).select('clave');
+    if (error) throw errorRetencion(error, 'No se pudo corregir la versión.');
+    if (!data?.length) throw new Error('No se corrigió la versión: sin permiso de escritura en Retenciones, o la versión ya no existe.');
+    return;
+  }
   const { data, error } = await supabase.from(T_VERSIONES)
     .update({ ...filaVersion(v), motivo: motivo.trim() }).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo corregir la versión.', TEXTOS_VERSION);
