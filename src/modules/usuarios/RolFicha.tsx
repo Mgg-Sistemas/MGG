@@ -1,4 +1,3 @@
-import { PushRolPanel } from './PushRolPanel';
 /* ============================================================
    MGG · Roles y permisos › Ficha de un rol (Nivelado visual exacto a GT)
    Antes cada rol era una tarjeta con muchas filas × 3 casillas, y se
@@ -26,7 +25,7 @@ import {
 } from './permisos.repository';
 import { alcanceDeGrupo, gruposConTodos, INFO_MODULO } from './gruposModulos';
 
-type Tema = 'modulos' | 'push' | 'telefono' | 'almacenes';
+type Tema = 'modulos' | 'telefono' | 'almacenes';
 
 export type EstadoAutoguardado = 'idle' | 'guardando' | 'guardado' | 'error';
 
@@ -131,9 +130,6 @@ export function RolFicha({
         >
           Módulos
         </button>
-        <button type="button" role="tab" aria-selected={tema === 'push'} className={tema === 'push' ? 'active' : ''} onClick={() => setTema('push')}>
-          Notificaciones push
-        </button>
         {rol.key !== 'admin' && (
           <button
             type="button"
@@ -155,8 +151,6 @@ export function RolFicha({
           📦 Almacenes y Sedes
         </button>
       </div>
-
-      {tema === 'push' && <PushRolPanel key={rol.key} rol={rol.key} permisos={permisos} readOnly={noEditable} />}
 
       {tema === 'modulos' && (
         <div>

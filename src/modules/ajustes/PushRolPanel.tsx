@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { useSession } from '@/modules/auth/authStore';
 import { mensajeError } from '@/shared/lib/errores';
 import type { CategoriaPushRol, ConfigPushRol } from '@/shared/lib/pushRol';
-import { MODULES, loadPushRol, savePushRol, type RolePermisos } from './permisos.repository';
+import { MODULES, loadPushRol, savePushRol, type RolePermisos } from '@/modules/usuarios/permisos.repository';
 
-export function PushRolPanel({ rol, permisos, readOnly }: {
-  rol: string; permisos?: RolePermisos; readOnly: boolean;
+export function PushRolPanel({ rol, permisos }: {
+  rol: string; permisos: RolePermisos;
 }) {
   const { user } = useSession();
   const [config, setConfig] = useState<ConfigPushRol | null>(null);
@@ -22,7 +22,7 @@ export function PushRolPanel({ rol, permisos, readOnly }: {
   }, [rol]);
 
   async function guardar() {
-    if (!config || guardando || readOnly || !user) return;
+    if (!config || guardando || !user) return;
     setGuardando(true);
     setError('');
     setMensaje('');
@@ -45,18 +45,18 @@ export function PushRolPanel({ rol, permisos, readOnly }: {
   if (!config) return error ? <p role="alert">{error}</p> : <p>Cargando avisos del rol…</p>;
   const categorias: { key: CategoriaPushRol; label: string }[] = [
     { key: 'general', label: 'Avisos generales' },
-    ...MODULES.filter(({ key }) => rol === 'admin' || permisos?.[key]?.lectura || permisos?.[key]?.full),
+    ...MODULES.filter(({ key }) => rol === 'admin' || permisos[key]?.lectura || permisos[key]?.full),
   ];
 
   return (
-    <div className="card">
+    <div>
       <p className="muted">Cada usuario también debe permitir las notificaciones en su navegador y activarlas en Ajustes del dispositivo.</p>
       <label>
-        <input type="checkbox" checked={config.habilitado} disabled={readOnly || guardando}
+        <input type="checkbox" checked={config.habilitado} disabled={guardando}
           onChange={(e) => cambiar({ ...config, habilitado: e.target.checked })} />
         {' '}Permitir notificaciones push para este rol
       </label>
-      <fieldset disabled={readOnly || guardando || !config.habilitado} style={{ marginTop: '1rem' }}>
+      <fieldset disabled={guardando || !config.habilitado} style={{ marginTop: '1rem' }}>
         <legend>Avisos que recibe el rol</legend>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13rem), 1fr))', gap: '.55rem' }}>
           {categorias.map(({ key, label }) => (
@@ -68,10 +68,10 @@ export function PushRolPanel({ rol, permisos, readOnly }: {
           ))}
         </div>
       </fieldset>
-      {!readOnly && <button type="button" className="btn btn-primary" style={{ marginTop: '1rem' }}
+      <button type="button" className="btn btn-primary" style={{ marginTop: '1rem' }}
         onClick={() => void guardar()} disabled={guardando || !modificado || !user}>
         {guardando ? 'Guardando…' : 'Guardar notificaciones'}
-      </button>}
+      </button>
       {mensaje && <p role="status">{mensaje}</p>}
       {error && <p role="alert">{error}</p>}
     </div>
