@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { configurarPushSesion } from './pushRol';
 import {
   soportaPush,
   isPushHabilitado,
@@ -20,6 +21,28 @@ describe('webpush · Notificaciones Push y del Dispositivo (MGG)', () => {
   beforeEach(async () => {
     await togglePushHabilitado(true);
     setTodosModulosNotif(true);
+  });
+
+  it('aplica el permiso del rol antes de mostrar un aviso en el dispositivo', async () => {
+    const showNotification = vi.fn().mockResolvedValue(undefined);
+    const getRegistration = vi.fn().mockResolvedValue({ showNotification, active: {} });
+    const notification = { permission: 'granted' };
+    vi.stubGlobal('window', { Notification: notification, PushManager: true });
+    vi.stubGlobal('Notification', notification);
+    vi.stubGlobal('navigator', { serviceWorker: { getRegistration } });
+    vi.stubGlobal('localStorage', { getItem: () => null });
+    try {
+      const aviso = { titulo: 'Stock bajo', cuerpo: 'Revisar saldo', url: '/app/inventario' };
+      configurarPushSesion({ habilitado: true, modulos: { inventario: false } }, () => true);
+      expect(await emitirWebPush(aviso)).toBe(false);
+      expect(showNotification).not.toHaveBeenCalled();
+      configurarPushSesion({ habilitado: true, modulos: {} }, (m) => m === 'inventario');
+      expect(await emitirWebPush(aviso)).toBe(true);
+      expect(showNotification).toHaveBeenCalledOnce();
+    } finally {
+      configurarPushSesion(null);
+      vi.unstubAllGlobals();
+    }
   });
 
   it('detecta soporte de push según las APIs del navegador', () => {

@@ -1,3 +1,5 @@
+import { rolPermitePush } from './pushRol';
+import { moduloDeNotificacion } from '@/modules/notificaciones/notifPermisos';
 /* ============================================================
    Mineral Group Guayana · Web Push (cliente)
    Permite que la PWA reciba notificaciones push nativas y avisos del sistema:
@@ -176,6 +178,7 @@ export interface OpcionesWebPush {
   cuerpo: string;
   url?: string;
   modulo?: ModuloNotifKey;
+  categoriasRol?: readonly import('@/modules/usuarios/permisos.repository').ModuleKey[];
   tag?: string;
   vibrar?: boolean;
 }
@@ -216,6 +219,12 @@ async function mostrarNotificacionNativa(titulo: string, options: NotificationOp
 export async function emitirWebPush(opciones: OpcionesWebPush): Promise<boolean> {
   if (typeof window === 'undefined') return false;
   if (!('Notification' in window)) return false;
+  const inferidas = [moduloDeNotificacion({ link: opciones.url ?? null, title: opciones.titulo, message: opciones.cuerpo, dedup_key: null })].filter((m) => m != null);
+  const modulos: readonly import('@/modules/usuarios/permisos.repository').ModuleKey[] = opciones.categoriasRol ?? (opciones.modulo && !opciones.url?.includes('/carga-pesada')
+    ? [opciones.modulo === 'compras' ? 'pedidos' : opciones.modulo]
+    : opciones.url?.includes('/carga-pesada') ? ['carga_pesada'] : inferidas);
+  if (!rolPermitePush(modulos)) return false;
+
   if (!isPushPreferenciaActiva()) return false;
 
   // Si se especifica un módulo, verificar si el usuario tiene activas sus alertas

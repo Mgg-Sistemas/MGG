@@ -1,3 +1,4 @@
+import { normalizarPushRol, type ConfigPushRol } from '@/shared/lib/pushRol';
 import { supabase } from '@/shared/lib/supabase';
 
 export type RoleKey = string;
@@ -278,12 +279,12 @@ function vistasDe(r: FilaTelefono): string[] {
 }
 
 /** Lo que la sesión necesita de su rol: la matriz y sus pantallas de teléfono. `null` si no hay fila. */
-export async function loadAccesoRol(role: RoleKey): Promise<{ permisos: RolePermisos | null; vistas: string[] } | null> {
-  const { data, error } = await supabase.from(TABLE).select('permisos, vistas_telefono').eq('role', role).maybeSingle();
+export async function loadAccesoRol(role: RoleKey): Promise<{ permisos: RolePermisos | null; push: ConfigPushRol; vistas: string[] } | null> {
+  const { data, error } = await supabase.from(TABLE).select('permisos, notificaciones_push, vistas_telefono').eq('role', role).maybeSingle();
   if (error) throw error;
   if (!data) return null;
   const fila = data as FilaTelefono;
-  return { permisos: fila.permisos ?? null, vistas: vistasDe(fila) };
+  return { permisos: fila.permisos ?? null, push: normalizarPushRol(data.notificaciones_push), vistas: vistasDe(fila) };
 }
 
 /** Las pantallas de teléfono de todos los roles, para el panel de Roles y Permisos. */
@@ -307,4 +308,19 @@ export async function saveTelefonoRol(role: RoleKey, vistas: string[], actorEmai
   if (data?.length) return;
   const { error: eIns } = await supabase.from(TABLE).insert({ role, permisos: permisosSiFalta, ...cambios });
   if (eIns) throw eIns;
+}
+
+export async function loadPushRol(role: RoleKey): Promise<ConfigPushRol> {
+  const { data, error } = await supabase.from(TABLE).select('notificaciones_push').eq('role', role).maybeSingle();
+  if (error) throw error;
+  return normalizarPushRol(data?.notificaciones_push);
+}
+
+export async function savePushRol(role: RoleKey, config: ConfigPushRol, actorEmail: string): Promise<void> {
+  const cambios = { notificaciones_push: normalizarPushRol(config), updated_by: actorEmail, updated_at: new Date().toISOString() };
+  const { data, error } = await supabase.from(TABLE).update(cambios).eq('role', role).select('role').maybeSingle();
+  if (error) throw error;
+  if (data) return;
+  const { error: errorInsert } = await supabase.from(TABLE).insert({ role, permisos: defaultsFor(role), ...cambios });
+  if (errorInsert) throw errorInsert;
 }

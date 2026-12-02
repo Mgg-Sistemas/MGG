@@ -1,3 +1,4 @@
+import { rolPermitePush } from '@/shared/lib/pushRol';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { AvisoReloj } from './AvisoReloj';
@@ -177,7 +178,10 @@ export function AppShell() {
         if (!esNotifParaPush(n, user.id, user.email, role)) continue;
         notifPushEmitidasRef.current.add(n.id);
         if (fueNotifLocalReciente(n.title)) continue;
-        const modKey = aModuloNotifKey(moduloDeNotificacion(n));
+        const moduloRol = n.link?.includes('/carga-pesada') ? 'carga_pesada' : moduloDeNotificacion(n);
+        const categoriasRol = moduloRol ? [moduloRol] : [];
+        if (!rolPermitePush(categoriasRol)) continue;
+        const modKey = moduloRol === 'carga_pesada' ? 'delivery' : aModuloNotifKey(moduloRol);
         if (modKey && !isModuloNotifActivo(modKey)) continue;
         playNotificationSound();
         void emitirWebPush({
@@ -185,6 +189,7 @@ export function AppShell() {
           cuerpo: n.message || n.title,
           url: n.link || '#/app/dashboard',
           modulo: modKey,
+          categoriasRol,
           tag: n.dedup_key || `mgg-notif-${n.id}`,
           vibrar: true,
         });

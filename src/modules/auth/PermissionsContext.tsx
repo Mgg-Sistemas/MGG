@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { configurarPushSesion, normalizarPushRol, type ConfigPushRol } from '@/shared/lib/pushRol';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
 import { getAppUser, useSession, type AppUser } from './authStore';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -23,6 +24,7 @@ interface PermissionsValue {
   /** Usuario actual (de la tabla `usuarios`). Compartido para evitar re-consultarlo por página. */
   appUser: AppUser | null;
   permisos: RolePermisos | null;
+  push: ConfigPushRol | null;
   isAdmin: boolean;
   /** ¿El rol actual tiene `level` (por defecto lectura) sobre `module`? */
   can: (module: ModuleKey, level?: PermLevel) => boolean;
@@ -47,6 +49,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<string | null>(null);
   const [appUser, setAppUser] = useState<AppUser | null>(null);
   const [permisos, setPermisos] = useState<RolePermisos | null>(null);
+  const [pushCargado, setPush] = useState<{ userId: string; role: string; config: ConfigPushRol } | null>(null);
   const [vistasRol, setVistasRol] = useState<string[]>([]);
   const [soloTelefono, setSoloTelefono] = useState(false);
 
@@ -58,6 +61,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
       setRole(null);
       setAppUser(null);
       setPermisos(null);
+      setPush(null);
       setVistasRol([]);
       setSoloTelefono(false);
       setLoading(false);
@@ -70,6 +74,7 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     setRole(r);
     if (!r) {
       setPermisos(null);
+      setPush(null);
       setVistasRol([]);
       setSoloTelefono(false);
       setLoading(false);
@@ -81,9 +86,11 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     try {
       const [acceso, marca] = await Promise.all([loadAccesoRol(r), soloTelefonoDeRol(r).catch(() => null)]);
       stored = acceso?.permisos ?? null;
+      setPush({ userId: user.id, role: r, config: acceso?.push ?? normalizarPushRol(null) });
       vistas = acceso?.vistas ?? [];
       marcaTelefono = marca;
     } catch {
+      setPush(null);
       stored = null; // RLS/offline: caemos a los defaults del rol
     }
     // La marca «solo teléfono» vive en el rol (custom_roles); las pantallas, en roles_permisos.
@@ -101,6 +108,8 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
   // recargamos en vivo —sin volver a entrar—.
   useRealtime(['roles_permisos', 'usuarios', 'custom_roles'], () => { void cargar(false); }, { enabled: !!user });
 
+  const push = pushCargado && pushCargado.userId === user?.id && pushCargado.role === role ? pushCargado.config : null;
+
   const value = useMemo<PermissionsValue>(() => {
     const isAdmin = role === 'admin';
     const can = (module: ModuleKey, level: PermLevel = 'lectura') => {
@@ -115,8 +124,14 @@ export function PermissionsProvider({ children }: { children: ReactNode }) {
     const vistasTelefono = vistasPermitidas(vistasRol, (m) => can(m, 'lectura'), isAdmin);
     const puedeVista = (vista: VistaTelefonoKey) => vistasTelefono.some((v) => v.key === vista);
     // El administrador nunca queda encerrado en el teléfono.
-    return { loading, role, appUser, permisos, isAdmin, can, allowedModules, vistasTelefono, puedeVista, soloTelefono: !isAdmin && soloTelefono };
-  }, [loading, role, appUser, permisos, vistasRol, soloTelefono]);
+    return { loading, role, appUser, permisos, push, isAdmin, can, allowedModules, vistasTelefono, puedeVista, soloTelefono: !isAdmin && soloTelefono };
+  }, [loading, role, appUser, permisos, push, vistasRol, soloTelefono]);
+
+  useLayoutEffect(() => {
+    configurarPushSesion(!sessionLoading && !value.loading && value.appUser?.id === user?.id
+      ? value.push : null, value.can);
+    return () => configurarPushSesion(null);
+  }, [sessionLoading, user?.id, value]);
 
   return <PermissionsContext.Provider value={value}>{children}</PermissionsContext.Provider>;
 }

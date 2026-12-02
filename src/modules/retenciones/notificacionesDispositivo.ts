@@ -1,3 +1,4 @@
+import { rolPermitePush } from '@/shared/lib/pushRol';
 /* ============================================================
    Golden Touch · Retenciones · Notificaciones en Pantalla / Móvil
    (Web Notifications API + Vibración + Sonido + Título de Pestaña)
@@ -160,7 +161,8 @@ export function lanzarAvisoFactura(
   activarAlertaTitulo(`(1) 🧾 ${empresa}: ${proveedor}`);
 
   // 5. Notificación nativa del sistema operativo (móvil y escritorio)
-  if (isNotificacionesSoportadas() && Notification.permission === 'granted') {
+  if (rolPermitePush(['retenciones']) && isPushPreferenciaActiva() && isModuloNotifActivo('retenciones') &&
+      isNotificacionesSoportadas() && Notification.permission === 'granted') {
     const tag = fac.id ? `mgg-factura-${fac.id}` : 'mgg-factura-nueva';
     const notifOptions: NotificationOptions & { renotify?: boolean; vibrate?: number[] } = {
       body: cuerpo,
