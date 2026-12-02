@@ -54,15 +54,16 @@ export function analizarTextoActaWord(parrafos: readonly string[]): ActaWord {
   const texto = parrafos.join('\n');
   const encabezado = parrafos.find((p) => /\basignaci[oó]n\s+(?:n[°ºo.]\s*)?\d{3,}-\d{4}\b/i.test(p)) ?? '';
   const numero = encabezado.match(/\b\d{3,}-\d{4}\b/)?.[0] ?? '';
-  const entrega = texto.match(/quien\s+suscribe[,\s]+([^,\n]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)\s*,\s*(.*?)(?:\s+de\s+la\s+empresa\s+|\s+empresa\s+)(.+?)\s*[.,]?\s*(?:(?:le\s+)?hace\s+entrega|(?:hago|realizo)\s+entrega)/is);
+  const entrega = texto.match(/quien\s+suscribe[,\s]+([^,\n]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)\s*,\s*(.*?)(?:\s+de\s+la\s+empresa\s+|\s+empresa\s+)(.+?)\s*[.,]?\s*(?:(?:le\s+)?hace\s+entrega|(?:hago|realizo)\s+entrega|identificad[ao]\s+con\s+el\s+rif)/is);
   const recibe = texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?[ \t]*(?:la\s+ciudadana\s*:?|el\s+ciudadano\s*:?)?\s*([^,\n:]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)/i)
     ?? texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?\s*([^,\n:(]+)\s*[(,]\s*C[.]?\s*I[.]?\s*:?\s*([VEJPG][-\s]?[\d.]+)\)?/i);
-  const campo = (patron: string) => texto.match(new RegExp('(?:^|\\n)\\s*(?:' + patron + ')\\s*[:\\t]\\s*([^\\n]+)', 'i'))?.[1]?.trim() ?? '';
+  const campo = (patron: string) => texto.match(new RegExp('(?:^|\\n)[ \\t]*(?:' + patron + ')[ ]*[:\\t][ \\t]*([^\\n]+)', 'i'))?.[1]?.trim() ?? '';
   const epigrafe = recibe ? texto.slice((recibe.index ?? 0) + recibe[0].length) : texto;
   const item = epigrafe.match(/(?:\(\s*(\d+)\s*\)|\b(\d+)\b)\s+([^.;\n]+?)(?=\s+(?:la|las|el|los)\s+cual(?:es)?\b|\s*[,;.]|\n|$)/i);
+  const equipoTabular = campo('equipo');
   const descripcion = campo('descripci[oó]n(?: del equipo)?|equipo(?: entregado)?|bien(?: entregado)?|art[ií]culo|modelo') || (recibe ? item?.[3]?.trim() ?? '' : '');
   const categoria = /\bl[ií]neas?\s+(?:telef[oó]nic|digitel|movistar|movilnet)/i.test(descripcion) ? 'linea'
-    : /\b(?:equipo|celular|tel[eé]fono|smartphone|redmi|xiaomi|samsung|iphone|laptop|computadora|tablet)\b/i.test(descripcion) ? 'equipo' : '';
+    : equipoTabular || /\b(?:equipo|celular|tel[eé]fono|smartphone|redmi|xiaomi|samsung|iphone|laptop|computadora|tablet)\b/i.test(descripcion) ? 'equipo' : '';
   const linea = [...epigrafe.matchAll(/\b(?:n[uú]mero\s+de\s+l[ií]nea|l[ií]nea)\s*:\s*(\+?\d[\d .()-]{5,}\d)/gi)];
   const nro = categoria === 'linea' ? epigrafe.match(/\bnro\.?\s*:\s*(\+?\d[\d .()-]{5,}\d)/i)?.[1] : '';
   const serial = [...new Set([...epigrafe.matchAll(/\b(?:n[uú]mero de serie|n[°º.]?\s*de\s*serie|serial)\s*[:\t]\s*([\da-z-]+)/gi)].map((m) => m[1]))];
@@ -71,13 +72,13 @@ export function analizarTextoActaWord(parrafos: readonly string[]): ActaWord {
   const textoDevolucion = epigrafe.match(/(?:devoluci[oó]n|devolver)[^.\n]+/i)?.[0] ?? '';
   return {
     numero, fecha: leerFecha(texto), categoria, empresaNombre: entrega?.[4]?.trim().replace(/[.,]$/, '') || campo('empresa(?: emisora)?|raz[oó]n social'),
-    trabajador: recibe?.[1]?.trim() || campo('trabajador|destinatari[oa]|recibe|nombre del trabajador'), cedula: recibe?.[2]?.trim() || campo('c[eé]dula(?: del trabajador| de identidad)?|c[.]?i[.]?'),
+    trabajador: recibe?.[1]?.trim() || campo('trabajador|destinatari[oa]|recibe|asignado a|nombre del trabajador'), cedula: recibe?.[2]?.trim() || campo('c[eé]dula(?: del trabajador| de identidad)?|c[.]?i[.]?'),
     entregaNombre: entrega?.[1]?.trim() ?? '', entregaCedula: entrega?.[2]?.trim() ?? '',
     entregaCargo: entrega?.[3]?.trim() ?? '',
     descripcion, cantidad: Number(campo('cantidad') || (recibe && (item?.[1] ?? item?.[2])) || (descripcion && categoria === 'equipo' ? 1 : 0)),
     serial: serial.length === 1 ? serial[0] : imei,
     linea: linea.length === 1 ? linea[0][1].trim() : nro?.trim() ?? '',
-    operador, retornable: Boolean(textoDevolucion), observaciones: textoDevolucion,
+    operador, retornable: Boolean(textoDevolucion), observaciones: [campo('nota'), textoDevolucion].filter(Boolean).join(' '),
   };
 }
 
@@ -95,7 +96,7 @@ export function resolverActaWord(
   const persona = candidatasPersona.length === 1 ? candidatasPersona[0] : null;
   const problemas: string[] = [];
   if (!empresa?.activa) problemas.push('La empresa emisora debe coincidir con una empresa activa de Administración.');
-  if (!persona) problemas.push('La cédula del destinatario debe coincidir con una sola ficha de Personal.');
+  if (!persona) problemas.push('Selecciona la ficha de Personal del responsable que recibe el bien.');
   else if (!borrador.personaId && nombre && normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
     problemas.push('El nombre del documento difiere del nombre de la ficha con esa cédula.');
   }
@@ -179,15 +180,36 @@ export async function leerActaWord(file: File): Promise<{ borrador: ActaWord; an
       anexos.push(new File([new Uint8Array(data).buffer], `Anexo-${anexos.length + 1}.${target.split('.').pop()}`, { type }));
     }
   }
-  const filas = new Map<Element, string[]>();
+  const filasPorTabla = new Map<Element, Map<Element, Map<Element, string[]>>>();
   const hasta = inicio < 0 ? parrafos.length : inicio;
   for (const [i, p] of parrafos.slice(0, hasta).entries()) {
     const celda = p.parentElement;
-    const fila = celda?.localName === 'tc' && celda.parentElement?.localName === 'tr' ? celda.parentElement : null;
-    if (fila && texto[i]) filas.set(fila, [...(filas.get(fila) ?? []), texto[i]]);
+    const fila = celda?.parentElement;
+    const tabla = fila?.parentElement;
+    if (celda?.localName !== 'tc' || fila?.localName !== 'tr' || tabla?.localName !== 'tbl' || !texto[i]) continue;
+    if (!filasPorTabla.has(tabla)) filasPorTabla.set(tabla, new Map());
+    const filas = filasPorTabla.get(tabla)!;
+    if (!filas.has(fila)) filas.set(fila, new Map());
+    const celdas = filas.get(fila)!;
+    celdas.set(celda, [...(celdas.get(celda) ?? []), texto[i]]);
   }
-  const pares = [...filas.values()].filter((fila) => fila.length === 2)
-    .map(([etiqueta, valor]) => etiqueta.replace(/:$/, '') + ': ' + valor);
+  const pares = [...filasPorTabla.values()].flatMap((filas) => {
+    const datos = [...filas.values()].map((fila) => [...fila.values()].map((celda) => celda.join(' ')));
+    const etiquetas = datos.findIndex((fila) => ['marca', 'modelo', 'serial'].every((campo) => fila.map(normalizar).includes(campo)));
+    if (etiquetas >= 0) {
+      const cabecera = datos[etiquetas].map(normalizar);
+      const registros = datos.slice(etiquetas + 1).filter((fila) => fila.length === cabecera.length);
+      if (registros.length !== 1) return [];
+      const campo = (etiqueta: string) => registros[0][cabecera.indexOf(etiqueta)] ?? '';
+      return [
+        'Equipo: ' + [campo('marca'), campo('modelo')].filter(Boolean).join(' '),
+        'Serial: ' + campo('serial'),
+        'Asignado a: ' + campo('asignado a'),
+        'Cantidad: ' + (campo('cantidad') || '1'),
+      ];
+    }
+    return datos.filter((fila) => fila.length === 2).map(([etiqueta, valor]) => etiqueta.replace(/:$/, '') + ': ' + valor);
+  });
   const antesDelAnexo = texto.slice(0, hasta);
   return { borrador: analizarTextoActaWord([...antesDelAnexo, ...pares]), anexos, texto: antesDelAnexo.filter(Boolean).join('\n') };
 }

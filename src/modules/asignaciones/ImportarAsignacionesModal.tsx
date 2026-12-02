@@ -170,6 +170,7 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
               <input className="input" value={borrador.cedula} onChange={(e) => cambiarBorrador({ cedula: e.target.value, personaId: undefined })} />
             </label>
             <label className="form-row">Destinatario
+              {borrador.trabajador && !revisionWord.persona && <small>En el Word: {borrador.trabajador}</small>}
               <select className="input" value={revisionWord.problemas.some((p) => p.startsWith('El nombre del documento')) ? '' : revisionWord.persona?.id ?? ''} onChange={(e) => {
                 const p = personal.find((ficha) => ficha.id === e.target.value);
                 cambiarBorrador({ personaId: p?.id, trabajador: p ? [p.nombre, p.apellido].filter(Boolean).join(' ') : '', cedula: p?.cedula ?? '' });
