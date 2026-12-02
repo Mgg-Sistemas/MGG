@@ -143,10 +143,12 @@
 .surt-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .4rem; }
 .surt-grid3 .btn { padding-left: .3rem; padding-right: .3rem; font-size: .95rem; }
 .surt-mas { background: none; border: none; color: var(--primary-2); font: inherit; font-weight: 600; padding: .4rem 0; cursor: pointer; text-align: left; }
-.btn.surt-conteo-confirmado:disabled {
+.btn.surt-conteo-confirmado:disabled,
+.btn.surt-conteo-confirmado:disabled:hover {
   background: #facc15;
   border-color: #facc15;
   color: #17120a;
+  filter: none;
   opacity: 1;
 }
 .surt-guardar { min-height: 66px; font-size: 1.25rem; font-weight: 800; width: 100%; }
