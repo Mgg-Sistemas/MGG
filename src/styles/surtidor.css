@@ -110,6 +110,21 @@
 }
 
 .surt-form { display: flex; flex-direction: column; gap: .9rem; margin: 1rem 0; }
+.surt-producto-nuevo {
+  display: grid;
+  gap: 1.1rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.surt-producto-nuevo legend {
+  padding: .5rem 0;
+  font-weight: 700;
+}
+.surt-producto-nuevo + .surt-producto-nuevo {
+  border-top: 1px solid var(--border, #2d3748);
+}
 .surt-form-titulo { display: flex; align-items: center; gap: .75rem; }
 .surt-form-titulo .icono { font-size: 2rem; }
 .surt-form-titulo strong { font-size: 1.2rem; }

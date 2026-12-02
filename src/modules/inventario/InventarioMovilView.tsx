@@ -936,115 +936,202 @@ function ReporteStock({ almacen, productos, quien, onVolver }: {
   );
 }
 
+type FilaProductoNuevo = {
+  id: string;
+  nombre: string;
+  categoria: string;
+  unidad: string;
+  cantidad: string;
+  costo: string;
+  ubicacion: string;
+};
+
+function filaProductoNuevo(): FilaProductoNuevo {
+  return { id: crypto.randomUUID(), nombre: '', categoria: '', unidad: '', cantidad: '', costo: '', ubicacion: '' };
+}
+
+type AvisoAlta = { titulo: string; texto: string; alerta?: string; nombreGuardado?: string };
+
 function FormNuevo({ almacen, productos, actor, actorName, quien, onCancel, onHecho }: {
   almacen: string; productos: ProductoEnAlmacen[]; actor: string; actorName: string | null; quien: string;
   onCancel: () => void; onHecho: (titulo: string, texto: string) => void;
 }) {
-  const [nombre, setNombre] = useState('');
-  const [categoria, setCategoria] = useState('');
-  const [unidad, setUnidad] = useState('');
-  const [unidades, setUnidades] = useState<string[]>([]);
-  const [cantidad, setCantidad] = useState('');
-  const [costo, setCosto] = useState('');
-  const [ubicacion, setUbicacion] = useState('');
+  const [filas, setFilas] = useState(() => [filaProductoNuevo()]);
+  const [avisos, setAvisos] = useState<AvisoAlta[]>([]);
   const [guardando, setGuardando] = useState(false);
-  const cant = leerCantidad(cantidad);
-  const precio = Math.max(0, leerCantidad(costo));
-
+  const enCurso = useRef(false);
+  const [error, setError] = useState('');
+  const leerImporte = (valor: string) => Number(valor.trim().replace(',', '.') || 0);
+  const [unidades, setUnidades] = useState<string[]>([]);
   useEffect(() => {
     let vivo = true;
     getUnidades().then((u) => { if (vivo) setUnidades(u); }).catch(() => {});
     return () => { vivo = false; };
   }, []);
 
-  async function guardar(e: FormEvent) {
-    e.preventDefault();
-    const n = nombre.trim().replace(/\s+/g, ' ').toUpperCase();
-    if (!n) return toast('Escribe el nombre del producto.', 'error');
-    if (!esCategoriaReal(categoria)) return toast('Elige la categoría del producto (no puede ser «GENERAL»).', 'error');
-    if (!unidad) return toast('Elige la unidad (kg, und, saco…).', 'error');
-    if (cant < 0) return toast('La cantidad no puede ser negativa.', 'error');
-    if (cant > 0 && !(precio > 0)) return toast(MENSAJE_COSTO, 'error');
-    if (productos.some((p) => sinAcentos(p.nombre.trim()) === sinAcentos(n))) {
-      return toast(`«${n}» ya está en ${nombreAlmacenVisible(almacen)}: cárgale lo que llegó con «Entrada».`, 'error');
-    }
-    setGuardando(true);
-    try {
-      const cat = await asegurarCategoria(categoria, actor);
-      const sku = await siguienteSkuLibre(cat, productos);
-      if (await findBySku(sku)) throw new Error('El código del producto chocó con otro. Toca «Guardar» de nuevo.');
-      const ubic = ubicacion.trim().toUpperCase() || null;
-      const creado = await createProducto({
-        sku, nombre: n, categoria: cat, unidad, stock: 0, stock_min: 0, precio,
-        almacen, estado: 'activo', ubicacion_fisica: ubic,
-      });
-      let cuando: string | null = null;
-      if (cant > 0) {
-        try {
-          const mov = await registrarMovimiento({
-            producto_id: creado.id, tipo: 'creacion', delta: cant, almacen,
-            actor, actor_name: actorName,
-            detalle: `Stock inicial al dar de alta el producto · ${almacen} (teléfono)`,
-            precio_unitario: precio,
-          });
-          cuando = mov.at;
-        } catch (err) {
-          throw new Error(`El producto ${sku} quedó creado pero sin stock (${errMsg(err, 'error')}). Cárgale la cantidad con «Entrada».`);
-        }
+  function editar(id: string, campo: Exclude<keyof FilaProductoNuevo, 'id'>, valor: string) {
+    setFilas((actuales) => actuales.map((fila) => fila.id === id ? { ...fila, [campo]: valor } : fila));
+    setError('');
+  }
+
+  function terminar(resultados: AvisoAlta[]) {
+    const titulo = resultados.length === 1 ? resultados[0].titulo : `${resultados.length} productos registrados en ${nombreAlmacenVisible(almacen)}`;
+    const texto = resultados.map((r) => [r.texto, r.alerta].filter(Boolean).join('\n')).join('\n\n');
+    const alertas = resultados.flatMap((r) => r.alerta ? [r.alerta] : []);
+    if (alertas.length) toast(alertas.join(' '), 'error');
+    onHecho(titulo, texto);
+  }
+
+  async function guardarFila(fila: FilaProductoNuevo): Promise<AvisoAlta> {
+    const { nombre, unidad } = fila;
+    const cant = leerImporte(fila.cantidad);
+    const precio = Math.max(0, leerImporte(fila.costo));
+    const categoria = await asegurarCategoria(fila.categoria, actor);
+    const sku = await siguienteSkuLibre(categoria, productos);
+    if (await findBySku(sku)) throw new Error('El código del producto chocó con otro. Toca «Guardar» de nuevo.');
+    const ubic = fila.ubicacion.trim().toUpperCase() || null;
+    const creado = await createProducto({
+      sku, nombre, categoria, unidad, stock: 0, stock_min: 0, precio,
+      almacen, estado: 'activo', ubicacion_fisica: ubic,
+    });
+    let cuando: string | null = null;
+    let alerta: string | undefined;
+    if (cant > 0) {
+      try {
+        const mov = await registrarMovimiento({
+          producto_id: creado.id, tipo: 'creacion', delta: cant, almacen, actor, actor_name: actorName,
+          detalle: `Stock inicial al dar de alta el producto · ${almacen} (teléfono)`, precio_unitario: precio,
+        });
+        cuando = mov.at;
+      } catch (err) {
+        alerta = `${sku}: producto creado. Revisa el stock antes de registrar la cantidad con «Entrada» (${errMsg(err, 'error de registro')}).`;
       }
-      toast(`Producto ${sku} cargado en ${nombreAlmacenVisible(almacen)}`, 'success');
-      onHecho(`Cargado en ${nombreAlmacenVisible(almacen)}: ${sku}`, mensajeProductoNuevo({
-        almacen, sku, nombre: n, categoria: cat, unidad, cantidad: cant, costo: precio, ubicacion: ubic, quien, cuando,
-      }));
+    }
+    return {
+      titulo: `Cargado en ${nombreAlmacenVisible(almacen)}: ${sku}`, alerta,
+      texto: alerta ? `${sku} · ${nombre}` : mensajeProductoNuevo({
+        almacen, sku, nombre, categoria, unidad, cantidad: cant, costo: precio, ubicacion: ubic, quien, cuando,
+      }),
+    };
+  }
+
+  async function procesar(pendientes: FilaProductoNuevo[]) {
+    if (enCurso.current) return;
+    enCurso.current = true;
+    const resultados = [...avisos];
+    setGuardando(true);
+    setError('');
+    try {
+      for (const [indice, fila] of pendientes.entries()) {
+        resultados.push({ ...await guardarFila(fila), nombreGuardado: fila.nombre });
+        setAvisos([...resultados]);
+        setFilas(pendientes.slice(indice + 1));
+      }
+      terminar(resultados);
     } catch (err) {
-      toast(errMsg(err, 'No se pudo guardar'), 'error');
+      setError(errMsg(err, 'No se pudo guardar el siguiente producto.'));
     } finally {
+      enCurso.current = false;
       setGuardando(false);
     }
   }
 
+  function guardar(e: FormEvent) {
+    e.preventDefault();
+    if (guardando || !filas.length) return;
+    const preparadas = filas.map((fila) => ({ ...fila, nombre: fila.nombre.trim().replace(/\s+/g, ' ').toUpperCase() }));
+    const normalizar = (nombre: string) => sinAcentos(nombre);
+    const nombres = new Set(avisos.map((r) => normalizar(r.nombreGuardado ?? '')));
+    for (const [indice, fila] of preparadas.entries()) {
+      const prefijo = `Producto ${avisos.length + indice + 1}`;
+      if (!fila.nombre) return setError(`${prefijo}: escribe el nombre.`);
+      if (!esCategoriaReal(fila.categoria)) return setError(`${prefijo}: elige una categoría distinta de GENERAL.`);
+      if (!fila.unidad) return setError(`${prefijo}: elige la unidad.`);
+      const cant = leerImporte(fila.cantidad);
+      if (!Number.isFinite(cant) || cant < 0) return setError(`${prefijo}: indica una cantidad válida.`);
+      if (!Number.isFinite(leerImporte(fila.costo))) return setError(`${prefijo}: indica un costo válido.`);
+      if (cant > 0 && !(leerImporte(fila.costo) > 0)) return setError(`${prefijo}: ${MENSAJE_COSTO}`);
+      if (productos.some((p) => sinAcentos(p.nombre.trim()) === sinAcentos(fila.nombre))) {
+        return setError(`${prefijo}: «${fila.nombre}» ya existe. Usa «Entrada» para registrar el stock.`);
+      }
+      const nombre = normalizar(fila.nombre);
+      if (nombres.has(nombre)) return setError(`${prefijo}: «${fila.nombre}» está repetido en la lista.`);
+      nombres.add(nombre);
+    }
+    setFilas(preparadas);
+    void procesar(preparadas);
+  }
+
+
   return (
-    <form className="surt-form" onSubmit={(e) => void guardar(e)}>
+    <form className="surt-form" onSubmit={guardar}>
       <div className="surt-form-titulo"><span className="icono" aria-hidden>＋</span><strong>Producto nuevo · {nombreAlmacenVisible(almacen)}</strong></div>
-      <div className="surt-campo">
-        <label htmlFor="inv-tel-nombre">Nombre</label>
-        <input id="inv-tel-nombre" className="input surt-input" value={nombre} onChange={(e) => setNombre(e.target.value)}
-          placeholder="Ej.: MANGUERA 2 PULGADAS" autoComplete="off" autoFocus />
-      </div>
-      <div className="surt-campo">
-        <label htmlFor="inv-tel-categoria">Categoría</label>
-        <div className="surt-buscable">
-          <CategoriaProductoSelect id="inv-tel-categoria" value={categoria} onChange={setCategoria} />
-        </div>
-      </div>
-      <div className="surt-campo">
-        <label htmlFor="inv-tel-unidad">Unidad</label>
-        <select id="inv-tel-unidad" className="input surt-input" value={unidad} onChange={(e) => setUnidad(e.target.value)}>
-          <option value="">Elegir…</option>
-          {unidades.map((u) => <option key={u} value={u}>{u}</option>)}
-        </select>
-      </div>
-      <div className="surt-campo">
-        <label htmlFor="inv-tel-cantidad">¿Cuánto hay?</label>
-        <input id="inv-tel-cantidad" className="input surt-litros" inputMode="decimal" value={cantidad}
-          onChange={(e) => setCantidad(e.target.value)} placeholder="0" />
-        <small className="muted">Lo que entra hoy. Si no llegó nada todavía, déjalo en 0.</small>
-      </div>
-      <div className="surt-grid2">
-        <div className="surt-campo">
-          <label htmlFor="inv-tel-costo">Costo c/u (USD){cant > 0 ? ' *' : ''}</label>
-          <input id="inv-tel-costo" className="input surt-input" inputMode="decimal" value={costo}
-            onChange={(e) => setCosto(e.target.value)} placeholder={cant > 0 ? 'Obligatorio' : 'Opcional'} />
-          {cant > 0 && !(precio > 0) && <small className="surt-alerta">Si entra cantidad, el costo es obligatorio.</small>}
-        </div>
-        <div className="surt-campo">
-          <label htmlFor="inv-tel-ubicacion">Ubicación</label>
-          <input id="inv-tel-ubicacion" className="input surt-input" value={ubicacion}
-            onChange={(e) => setUbicacion(e.target.value)} placeholder="Opcional" autoComplete="off" />
-        </div>
-      </div>
-      <button type="submit" className="btn btn-primary surt-guardar" disabled={guardando}>{guardando ? 'Guardando…' : '✓ Guardar producto'}</button>
-      <button type="button" className="btn btn-ghost btn-grande" onClick={onCancel} disabled={guardando}>Cancelar</button>
+      {avisos.length > 0 && <div role="status">
+        <strong>Guardados: {avisos.length}</strong>
+        {avisos.map((r) => <p key={r.titulo}>{r.titulo}{r.alerta ? ` · ${r.alerta}` : ''}</p>)}
+      </div>}
+      {filas.map((fila, indice) => {
+        const cant = leerImporte(fila.cantidad);
+        const precio = leerImporte(fila.costo);
+        return (
+          <fieldset key={fila.id} className="surt-producto-nuevo" disabled={guardando}>
+            {(filas.length > 1 || avisos.length > 0) && <legend>Producto {avisos.length + indice + 1}</legend>}
+            <div className="surt-campo">
+              <label htmlFor={`inv-tel-nombre-${fila.id}`}>Nombre</label>
+              <input id={`inv-tel-nombre-${fila.id}`} className="input surt-input" value={fila.nombre} onChange={(e) => editar(fila.id, 'nombre', e.target.value)}
+                placeholder="Ej.: MANGUERA 2 PULGADAS" autoComplete="off" autoFocus />
+            </div>
+            <div className="surt-campo">
+              <label htmlFor={`inv-tel-categoria-${fila.id}`}>Categoría</label>
+              <div className="surt-buscable">
+                <CategoriaProductoSelect id={`inv-tel-categoria-${fila.id}`} value={fila.categoria} onChange={(valor) => editar(fila.id, 'categoria', valor)} />
+              </div>
+            </div>
+            <div className="surt-campo">
+              <label htmlFor={`inv-tel-unidad-${fila.id}`}>Unidad</label>
+              <select id={`inv-tel-unidad-${fila.id}`} className="input surt-input" value={fila.unidad} onChange={(e) => editar(fila.id, 'unidad', e.target.value)}>
+                <option value="">Elegir…</option>
+                {unidades.map((u) => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+            <div className="surt-campo">
+              <label htmlFor={`inv-tel-cantidad-${fila.id}`}>¿Cuánto hay?</label>
+              <input id={`inv-tel-cantidad-${fila.id}`} className="input surt-litros" inputMode="decimal" value={fila.cantidad}
+                onChange={(e) => editar(fila.id, 'cantidad', e.target.value)} placeholder="0" />
+              <small className="muted">Lo que entra hoy. Si no llegó nada todavía, déjalo en 0.</small>
+            </div>
+            <div className="surt-grid2">
+              <div className="surt-campo">
+                <label htmlFor={`inv-tel-costo-${fila.id}`}>Costo c/u (USD){cant > 0 ? ' *' : ''}</label>
+                <input id={`inv-tel-costo-${fila.id}`} className="input surt-input" inputMode="decimal" value={fila.costo}
+                  onChange={(e) => editar(fila.id, 'costo', e.target.value)} placeholder={cant > 0 ? 'Obligatorio' : 'Opcional'} />
+                {cant > 0 && !(precio > 0) && <small className="surt-alerta">Si entra cantidad, el costo es obligatorio.</small>}
+              </div>
+              <div className="surt-campo">
+                <label htmlFor={`inv-tel-ubicacion-${fila.id}`}>Ubicación</label>
+                <input id={`inv-tel-ubicacion-${fila.id}`} className="input surt-input" value={fila.ubicacion}
+                  onChange={(e) => editar(fila.id, 'ubicacion', e.target.value)} placeholder="Opcional" autoComplete="off" />
+              </div>
+            </div>
+            {(filas.length > 1 || avisos.length > 0) && (
+              <button type="button" className="btn btn-ghost btn-grande" onClick={() => {
+                setFilas((actuales) => actuales.filter((f) => f.id !== fila.id));
+                setError('');
+              }}>Quitar producto</button>
+            )}
+          </fieldset>
+        );
+      })}
+      {error && <p role="alert" className="surt-alerta">{error}</p>}
+      <button type="button" className="btn btn-ghost btn-grande" disabled={guardando}
+        onClick={() => setFilas((actuales) => [...actuales, filaProductoNuevo()])}>＋ Agregar otro producto</button>
+      {filas.length > 0 && <button type="submit" className="btn btn-primary surt-guardar" disabled={guardando}>
+        {guardando ? 'Guardando…' : filas.length === 1 ? '✓ Guardar producto' : `✓ Guardar ${filas.length} productos`}
+      </button>}
+      <button type="button" className="btn btn-ghost btn-grande" disabled={guardando} onClick={() => {
+        if (avisos.length) terminar(avisos);
+        else onCancel();
+      }}>{avisos.length ? 'Finalizar con los guardados' : 'Cancelar'}</button>
     </form>
   );
 }
