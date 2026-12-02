@@ -347,6 +347,18 @@ export async function crearMovimientoAliado(input: MovimientoAliadoInput, actor:
   return data as AliadoMovimiento;
 }
 
+export async function editarMovimientoAliado(m: AliadoMovimiento, input: MovimientoAliadoInput): Promise<void> {
+  const { error } = await supabase.rpc('acopio_editar_movimiento_aliado', {
+    p_id: m.id, p_aliado_id: m.aliado_id, p_esperado: m.updated_at ?? null,
+    p_cambios: {
+      fecha: input.fecha, corte: input.corte ?? null, descripcion: input.descripcion,
+      usd_entregado: input.usdEntregado, kg_cerrados: input.kgCerrados, precio_usd_kg: input.precioUsdKg,
+      kg_recibidos: input.kgRecibidos, gastos: input.gastos,
+    },
+  });
+  if (error) throw new Error(error.message);
+}
+
 export interface AbonoAliadoInput {
   aliadoId: string;
   fecha: string;

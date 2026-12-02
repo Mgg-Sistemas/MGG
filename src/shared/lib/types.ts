@@ -2259,6 +2259,7 @@ export interface AliadoMovimiento {
   created_by?: string | null;
   actor_name?: string | null;
   created_at: string;
+  updated_at?: string | null;
 }
 
 /** Un cierre de caja de un aliado (historial). */

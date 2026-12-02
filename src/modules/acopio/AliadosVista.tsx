@@ -9,7 +9,7 @@ import type { AliadoAcopio, AliadoCierre } from '@/shared/lib/types';
 import {
   crearAliado, actualizarAliado,
   listAliados, listAliadoMovimientos, resumirAliado,
-  crearMovimientoAliado, eliminarAliadoMovimiento,
+  crearMovimientoAliado, editarMovimientoAliado, eliminarAliadoMovimiento,
   openPeriodoAliado, cerrarYAbrirCajaAliado, listAliadoCierres,
   archivarYVaciarAliado, listAliadoHistorico,
   type AliadoFila, type AliadoResumen, type AliadoConResumen, type AliadoHistorico,
@@ -140,6 +140,7 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
   const [filas, setFilas] = useState<AliadoFila[]>([]);
   const [loading, setLoading] = useState(true);
   const [agregar, setAgregar] = useState(false);
+  const [editando, setEditando] = useState<AliadoFila | null>(null);
   const [cerrar, setCerrar] = useState(false);
   const [cierres, setCierres] = useState(false);
   const [historico, setHistorico] = useState(false);
@@ -221,7 +222,7 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
                 <th style={{ textAlign: 'right' }}>Saldo $ Usd</th>
                 <th style={{ textAlign: 'right' }}>{U} Recibidos por MGG</th>
                 <th style={{ textAlign: 'right' }} title={`${U} de ${material} que el aliado aún debe`}>Saldo en {U} de {material} ⓘ</th>
-                {canWrite && <th style={{ width: 36 }}></th>}
+                {canWrite && <th aria-label="Acciones" style={{ width: 86 }}></th>}
               </tr>
             </thead>
             <tbody>
@@ -242,7 +243,10 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
                   <td className="mono" style={{ textAlign: 'right' }}><strong>{money(f.saldoUsd)}</strong></td>
                   <td className="mono" style={{ textAlign: 'right', color: 'var(--success, #45c08a)' }}>{f.kg_recibidos ? num(f.kg_recibidos) : '—'}</td>
                   <td className="mono" style={{ textAlign: 'right', fontWeight: 800, color: f.saldoKg < 0 ? 'var(--danger)' : 'var(--success, #45c08a)' }}>{num(f.saldoKg)}</td>
-                  {canWrite && <td><button className="btn btn-sm btn-ghost" title="Eliminar" onClick={() => borrar(f)}>✕</button></td>}
+                  {canWrite && <td style={{ whiteSpace: 'nowrap' }}>
+                    <button type="button" className="btn btn-sm btn-ghost" title="Editar movimiento" aria-label="Editar movimiento" onClick={() => setEditando(f)}>✎</button>
+                    <button type="button" className="btn btn-sm btn-ghost" title="Eliminar" aria-label="Eliminar movimiento" onClick={() => borrar(f)}>✕</button>
+                  </td>}
                 </tr>
               ))}
             </tbody>
@@ -264,9 +268,10 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
         </div>
       )}
 
-      {agregar && (
-        <MovimientoAliadoModal aliado={aliado} sugCorte={sugCorte} actor={actor} actorName={actorName} centro={centro}
-          onClose={() => setAgregar(false)} onSaved={async () => { setAgregar(false); await cargar(); }} />
+      {(agregar || editando) && (
+        <MovimientoAliadoModal movimiento={editando} aliado={aliado} sugCorte={sugCorte} actor={actor} actorName={actorName} centro={centro}
+          onClose={() => { setAgregar(false); setEditando(null); }}
+          onSaved={async () => { setAgregar(false); setEditando(null); await cargar(); }} />
       )}
       {cerrar && (
         <CerrarCajaAliadoModal aliado={aliado} resumen={resumen} esOro={esOro} unidad={U} actor={actor} actorName={actorName} centro={centro}
@@ -634,40 +639,43 @@ function EditarAliadoModal({ aliado, onClose, onSaved }: { aliado: AliadoAcopio;
   );
 }
 
-function MovimientoAliadoModal({ aliado, sugCorte, actor, actorName, centro, onClose, onSaved }: {
-  aliado: AliadoAcopio; sugCorte: number; actor: string; actorName: string | null; centro: string; onClose: () => void; onSaved: () => void;
+function MovimientoAliadoModal({ aliado, movimiento, sugCorte, actor, actorName, centro, onClose, onSaved }: {
+  aliado: AliadoAcopio; movimiento: AliadoFila | null; sugCorte: number; actor: string; actorName: string | null; centro: string; onClose: () => void; onSaved: () => void;
 }) {
-  const [fecha, setFecha] = useState(hoyISO());
-  const [corte, setCorte] = useState(String(sugCorte));
-  const [descripcion, setDescripcion] = useState('');
-  const [usd, setUsd] = useState('');
-  const [kgCerrados, setKgCerrados] = useState('');
-  const [precio, setPrecio] = useState('');
-  const [kgRecibidos, setKgRecibidos] = useState('');
-  const [gastos, setGastos] = useState('');
+  const [fecha, setFecha] = useState(movimiento?.fecha ?? hoyISO());
+  const [corte, setCorte] = useState(movimiento ? String(movimiento.corte ?? '') : String(sugCorte));
+  const [descripcion, setDescripcion] = useState(String(movimiento?.descripcion ?? ''));
+  const [usd, setUsd] = useState(String(movimiento?.usd_entregado ?? ''));
+  const [kgCerrados, setKgCerrados] = useState(String(movimiento?.kg_cerrados ?? ''));
+  const [precio, setPrecio] = useState(String(movimiento?.precio_usd_kg ?? ''));
+  const [kgRecibidos, setKgRecibidos] = useState(String(movimiento?.kg_recibidos ?? ''));
+  const [gastos, setGastos] = useState(String(movimiento?.gastos ?? ''));
   const [reflejar, setReflejar] = useState(true);
   const [sumar, setSumar] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const kgEnInventario = Boolean(movimiento?.reflejo_casiterita || movimiento?.recepcion_mov_id);
   const facturado = (Number(kgCerrados) || 0) * (Number(precio) || 0);
 
   async function submit(e: FormEvent) {
     e.preventDefault(); setError(null); setSaving(true);
     try {
-      await crearMovimientoAliado({
+      const cambios = {
         aliadoId: aliado.id, aliadoNombre: aliado.nombre, fecha, corte: Number(corte) || null, descripcion,
         usdEntregado: Number(usd) || 0, kgCerrados: Number(kgCerrados) || 0, precioUsdKg: Number(precio) || 0,
         kgRecibidos: Number(kgRecibidos) || 0, gastos: Number(gastos) || 0,
         reflejarCajaGeneral: reflejar, sumarCasiterita: sumar, centroNombre: centro,
-      }, actor, actorName);
-      toast('Movimiento registrado', 'success'); onSaved();
+      };
+      if (movimiento) await editarMovimientoAliado(movimiento, cambios);
+      else await crearMovimientoAliado(cambios, actor, actorName);
+      toast(movimiento ? 'Movimiento actualizado' : 'Movimiento registrado', 'success'); onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo guardar'); setSaving(false); }
   }
 
   return (
-    <Modal title={`Agregar movimiento · ${aliado.nombre}`} size="md" onClose={onClose} footer={
+    <Modal title={`${movimiento ? 'Editar movimiento' : 'Agregar movimiento'} · ${aliado.nombre}`} size="md" onClose={saving ? () => {} : onClose} footer={
       <><button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-      <button type="submit" form="mov-aliado" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : 'Registrar'}</button></>
+      <button type="submit" form="mov-aliado" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : movimiento ? 'Guardar' : 'Registrar'}</button></>
     }>
       <form id="mov-aliado" onSubmit={submit}>
         {error && <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: '.75rem' }}><strong>Error:</strong> {error}</div>}
@@ -680,19 +688,22 @@ function MovimientoAliadoModal({ aliado, sugCorte, actor, actorName, centro, onC
           <div className="form-row"><label>$Usd entregado</label><input className="input mono" type="number" min={0} step="0.01" value={usd} onChange={(e) => setUsd(e.target.value)} placeholder="0.00" /></div>
           <div className="form-row"><label>Kg Cerrados</label><input className="input mono" type="number" min={0} step="any" value={kgCerrados} onChange={(e) => setKgCerrados(e.target.value)} placeholder="0" /></div>
           <div className="form-row"><label>Precio $/Kg</label><input className="input mono" type="number" min={0} step="0.0001" value={precio} onChange={(e) => setPrecio(e.target.value)} placeholder="0" /></div>
-          <div className="form-row"><label>Kg Recibidos por MGG</label><input className="input mono" type="number" min={0} step="any" value={kgRecibidos} onChange={(e) => setKgRecibidos(e.target.value)} placeholder="0" /></div>
+          <div className="form-row"><label>Kg Recibidos por MGG</label><input className="input mono" type="number" min={0} step="any" value={kgRecibidos} readOnly={kgEnInventario} onChange={(e) => setKgRecibidos(e.target.value)} placeholder="0" /></div>
           <div className="form-row"><label>$ Gastos (opcional)</label><input className="input mono" type="number" min={0} step="0.01" value={gastos} onChange={(e) => setGastos(e.target.value)} placeholder="0.00" /></div>
         </div>
+        {kgEnInventario && <p className="hint muted">Los Kg recibidos de este movimiento ya están registrados en Inventario CASITERITA.</p>}
         <p className="hint muted" style={{ fontSize: '.8rem', marginTop: 0 }}>$Usd Facturados (Kg × $/Kg): <strong className="mono">{money(facturado)}</strong></p>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.85rem' }}>
-          <input type="checkbox" checked={reflejar} onChange={(e) => setReflejar(e.target.checked)} />
-          Reflejar el $ entregado como <strong>traslado en la caja general</strong>
-        </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.85rem', marginTop: '.3rem' }}>
-          <input type="checkbox" checked={sumar} onChange={(e) => setSumar(e.target.checked)} />
-          Sumar los <strong>Kg Recibidos</strong> al stock real de CASITERITA
-        </label>
-        <small className="hint muted">Marcá «sumar a casiterita» solo si esos Kg NO entraron ya por una recepción aparte (evita doble conteo).</small>
+        {!movimiento && <>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.85rem' }}>
+            <input type="checkbox" checked={reflejar} onChange={(e) => setReflejar(e.target.checked)} />
+            Reflejar el $ entregado como <strong>traslado en la caja general</strong>
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.85rem', marginTop: '.3rem' }}>
+            <input type="checkbox" checked={sumar} onChange={(e) => setSumar(e.target.checked)} />
+            Sumar los <strong>Kg Recibidos</strong> al stock real de CASITERITA
+          </label>
+          <small className="hint muted">Marcá «sumar a casiterita» solo si esos Kg NO entraron ya por una recepción aparte (evita doble conteo).</small>
+        </>}
       </form>
     </Modal>
   );
