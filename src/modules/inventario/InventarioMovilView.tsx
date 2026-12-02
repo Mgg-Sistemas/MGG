@@ -1,3 +1,5 @@
+import { RecepcionTrasladosMovil } from './RecepcionTrasladosMovil';
+import { enviarTrasladoTransito, mensajeTrasladoEnCamino } from './trasladosTransito';
 /* ============================================================
    MGG · Inventario y Almacenes · Vista de teléfono (29-10-2026)
 
@@ -88,7 +90,7 @@ const esImagen = (f: File) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|gif|
 /** Pre-salidas: listo pero oculto hasta que se pida activar en producción. */
 const MOSTRAR_PRESALIDAS = false;
 
-type Paso = 'inicio' | 'nuevo' | 'entrada' | 'salida' | 'retornos' | 'traslado' | 'reporte' | 'historico' | 'historicoTraslados' | 'recepciones' | 'presalidas' | 'listo' | 'listoSalida';
+type Paso = 'inicio' | 'nuevo' | 'entrada' | 'salida' | 'retornos' | 'traslado' | 'reporte' | 'historico' | 'historicoTraslados' | 'recepciones' | 'trasladosPendientes' | 'presalidas' | 'listo' | 'listoSalida';
 
 /** Los almacenes agrupados por sede, para los `<select>`. */
 function porSede(almacenes: Almacen[]): [string, Almacen[]][] {
@@ -291,7 +293,7 @@ export function InventarioMovilView() {
             onClick={() => { setElegido(null); setPaso('traslado'); }}>
             <span className="icono" aria-hidden>🔁</span>
             <span>Traslado</span>
-            <small>Directo a otro almacén</small>
+            <small>Directo o con recepción en destino</small>
           </button>
           <button type="button" className="surt-btn retorno" onClick={() => setPaso('retornos')}>
             <span className="icono" aria-hidden>🔄</span>
@@ -336,6 +338,17 @@ export function InventarioMovilView() {
           <span>📥 Recepciones</span>
           <small>Las OC por recibir y lo que trajo el delivery: entra a {nombreAlm}</small>
         </button>
+      )}
+      {!loading && paso === 'inicio' && almacen && (
+        <button type="button" className="surt-btn traslado" style={{ width: '100%', minHeight: 84, marginTop: '.75rem' }}
+          onClick={() => setPaso('trasladosPendientes')}>
+          <span>📦 Recepción de traslados</span>
+          <small>Confirmar lo recibido por producto y ver los envíos en camino</small>
+        </button>
+      )}
+      {paso === 'trasladosPendientes' && almacen && (
+        <RecepcionTrasladosMovil key={almacen} almacen={almacen} canWrite={puedeMoverAqui} actorName={actorName}
+          onVolver={volver} onCambio={() => { void reload().catch(() => {}); }} />
       )}
       {paso === 'recepciones' && almacen && (
         <RecepcionesTelefono almacen={almacen} canWrite={puedeMoverAqui} actor={actor} actorName={actorName} quien={quien} onVolver={volver} />
@@ -1541,6 +1554,7 @@ function FormTraslado({ origen, destinos, producto, productos, actor, actorName,
   onCancel: () => void; onHecho: (titulo: string, texto: string, pdf?: ComprobanteMaterial, abrirPdf?: () => Promise<void>) => void;
 }) {
   const [destino, setDestino] = useState('');
+  const [conRecepcion, setConRecepcion] = useState(false);
   const [lineas, setLineas] = useState<LineaMaterial[]>([{ producto, cantidad: '' }]);
   const [motivo, setMotivo] = useState('');
   const [solicitado, setSolicitado] = useState('');
@@ -1574,6 +1588,15 @@ function FormTraslado({ origen, destinos, producto, productos, actor, actorName,
     const hechos: LineaMaterial[] = [];
     try {
       const solicitadoFinal = await asegurarSolicitanteTelefono(solicitado, actor);
+      if (conRecepcion) {
+        const t = await enviarTrasladoTransito({
+          origen, destino, actor_name: actorName,
+          items: lineas.map((l) => ({ producto_id: l.producto.id, cantidad: leerCantidad(l.cantidad) })),
+          nota: `Solicitado por: ${solicitadoFinal} · ${motivo.trim()}`,
+        });
+        onHecho(`Traslado ${t.codigo} en camino a ${aNombre}`, mensajeTrasladoEnCamino(t));
+        return;
+      }
       // Un N° por traslado, el del almacenista (TRA-ISNER-0001), para todos sus materiales.
       const codigo = await reservarCodigoTelefono('traslado');
       for (const l of lineas) {
@@ -1609,6 +1632,7 @@ function FormTraslado({ origen, destinos, producto, productos, actor, actorName,
           <div className="surt-fila"><span>De</span><span>{deNombre}</span></div>
           <div className="surt-fila"><span>A</span><span>{aNombre}</span></div>
           <div className="surt-fila"><span>Motivo</span><span>{motivo.trim()}</span></div>
+          {conRecepcion && <p>El destino debe confirmar cada producto antes de que entre al inventario.</p>}
           <div className="surt-fila"><span>Solicitado por</span><span>{solicitado.trim()}</span></div>
         </div>
         <button type="button" className="btn btn-primary surt-guardar" disabled={guardando} onClick={() => void trasladar()}>
@@ -1633,6 +1657,10 @@ function FormTraslado({ origen, destinos, producto, productos, actor, actorName,
           ))}
         </select>
       </div>
+      <label>
+        <input type="checkbox" checked={conRecepcion} onChange={(e) => setConRecepcion(e.target.checked)} />
+        {' '}Requiere recepción en destino
+      </label>
       <LineasMateriales id="inv-tel-traslado" productos={productos} lineas={lineas} setLineas={setLineas} />
       <div className="surt-campo">
         <label htmlFor="inv-tel-traslado-motivo">Motivo</label>
