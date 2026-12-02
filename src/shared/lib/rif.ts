@@ -12,7 +12,7 @@ export const PREFIJOS_RIF: { letra: string; desc: string }[] = [
 export const LETRAS_RIF = PREFIJOS_RIF.map((p) => p.letra);
 
 /** Separa un RIF guardado ("J-40778442") en su letra y su número (máx. 10 dígitos). */
-export function partirRif(rif: string): { letra: string; numero: string } {
+export function partirRif(rif: string | null | undefined): { letra: string; numero: string } {
   const limpio = (rif ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const letra = LETRAS_RIF.includes(limpio[0]) ? limpio[0] : 'J';
   const numero = limpio.replace(/^[A-Z]/, '').slice(0, 10);

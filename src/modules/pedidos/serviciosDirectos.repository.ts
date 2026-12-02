@@ -1,3 +1,4 @@
+import { validarPagoTecnologico } from './serviciosTecnologicos';
 /* ============================================================
    MGG · Servicio Directo (Supabase)
    Igual que la Compra Directa pero COMO SERVICIO: sin inventario.
@@ -488,6 +489,7 @@ export interface PagarServicioDirectoInput {
  */
 export async function pagarServicioDirecto(input: PagarServicioDirectoInput): Promise<void> {
   const { servicio } = input;
+  validarPagoTecnologico(servicio, (input.legs ?? []).map((l) => l.moneda));
   if (servicio.estado !== 'por_pagar') throw new Error('Solo se paga un servicio que esté POR PAGAR.');
   if (!input.cajaId) throw new Error('Elegí la caja de la que sale el dinero.');
   const total = Math.round(servicio.items.reduce((a, i) => a + (Number(i.gasto) || 0), 0) * 100) / 100;
@@ -631,6 +633,7 @@ export interface AnticipoServicioDirectoInput {
  */
 export async function guardarAnticipoServicioDirecto(input: AnticipoServicioDirectoInput): Promise<{ pendiente: number; anticipoEnMoneda: number }> {
   const { servicio } = input;
+  validarPagoTecnologico(servicio, [input.anticipoMoneda]);
   const esEdicion = !!servicio.credito_cxp_id;
   if (!esEdicion && servicio.estado !== 'por_pagar') throw new Error('Solo se registra un anticipo sobre un servicio que esté POR PAGAR.');
   if (servicio.estado === 'en_proceso') throw new Error('Cargá primero la factura y el monto del servicio.');

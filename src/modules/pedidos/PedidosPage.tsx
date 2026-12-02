@@ -1,3 +1,4 @@
+import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
 import { ReintegrosProveedor } from './ReintegrosProveedor';
 import { PendientesCotizar } from './PendientesCotizar';
@@ -5505,7 +5506,7 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
   const delLinea = (id: number) => setLineas((ls) => ls.filter((l) => l.id !== id));
 
   // Precio efectivo de la línea: si el detalle lleva precios, su suma manda; si no, el precio manual.
-  const precioLinea = (l: LineaServicio) => { const s = sumaDetallePrecios(l.detalle); return s > 0 ? s : (Number(l.precio) || 0); };
+  const precioLinea = (l: LineaServicio) => { if (esServicioTecnologico(l.tipo, l.categoria)) return 0; const s = sumaDetallePrecios(l.detalle); return s > 0 ? s : (Number(l.precio) || 0); };
   const total = lineas.reduce((a, l) => a + (Number(l.cantidad) || 0) * precioLinea(l), 0);
 
   // Convierte los precios estimados a la otra moneda ($↔Bs) a la tasa y cambia la moneda.
@@ -5602,7 +5603,7 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
           solicitante: unidad,
           solicitante_persona: solicitantePersona.trim() || null,
           ci_solicitante: orden!.ci_solicitante ?? null,
-          moneda,
+          moneda: lineas.some((l) => esServicioTecnologico(l.tipo, l.categoria)) ? 'USD' : moneda,
         }, authEmail);
         // Anticipo: registrar/editar si está activo; quitar si se desactivó y existía.
         if (anticipoOn && anticipoNum > 0) {
@@ -5616,7 +5617,7 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
           clase: 'servicio',
           proveedor_id: null,
           items,
-          moneda,
+          moneda: lineas.some((l) => esServicioTecnologico(l.tipo, l.categoria)) ? 'USD' : moneda,
           solicitante_email: authEmail,
           solicitante: unidad,
           solicitante_persona: solicitantePersona.trim() || null,
@@ -5833,9 +5834,11 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
                       <input className="input mono" type="number" min={0} step="any" value={l.cantidad} onChange={(e) => setLinea(l.id, { cantidad: e.target.value })} />
                     </div>
                     <div className="form-row" style={{ margin: 0 }}>
+                      {esServicioTecnologico(l.tipo, l.categoria) ? <small className="hint muted">Precio al cargar la cotización en USD.</small> : <>
                       <label style={{ fontSize: '.74rem' }}>Precio estimado ({monedaSym}, opcional)</label>
                       <input className="input mono" type="number" min={0} step="any" value={sumDet > 0 ? String(sumDet) : l.precio} onChange={(e) => setLinea(l.id, { precio: e.target.value })} placeholder="0,00" disabled={sumDet > 0} title={sumDet > 0 ? 'Tomado de la suma del detalle' : undefined} />
                       {sumDet > 0 && <small className="hint muted" style={{ fontSize: '.72rem' }}>Precio tomado del detalle: {fmtMonto(sumDet, moneda)}.</small>}
+                      </>}
                     </div>
                   </div>
                 )}
