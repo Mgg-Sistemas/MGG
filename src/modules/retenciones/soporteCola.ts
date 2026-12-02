@@ -17,6 +17,7 @@ export interface SoporteCola {
   origen: TipoOrigenCola;
   archivoNombre: string;
   archivoPath?: string;
+  archivoBucket?: string;
   rawFacturaOrigen?: FacturaDeOrigen;
   rawBuzon?: FacturaBuzon;
 }
@@ -26,6 +27,7 @@ export function soporteDeItem(it: {
   origen: TipoOrigenCola;
   archivoNombre: string;
   archivoPath?: string;
+  archivoBucket?: string;
   rawFacturaOrigen?: FacturaDeOrigen;
   rawBuzon?: FacturaBuzon;
 }): SoporteCola {
@@ -33,15 +35,32 @@ export function soporteDeItem(it: {
     origen: it.origen,
     archivoNombre: it.archivoNombre,
     archivoPath: it.archivoPath,
+    ...(it.archivoBucket ? { archivoBucket: it.archivoBucket } : {}),
     rawFacturaOrigen: it.rawFacturaOrigen,
     rawBuzon: it.rawBuzon,
   };
 }
 
-/** URL firmada del soporte, resuelta según el origen que lo trajo a la cola. */
+/** URL firmada del soporte, resuelta según el origen y bucket que lo trajeron a la cola. */
 export async function urlSoporteCola(s: SoporteCola): Promise<string> {
   if (s.origen === 'buzon' && s.archivoPath) return obtenerUrlAdjunto(s.archivoPath);
   if (s.origen === 'compras_archivo' && s.rawFacturaOrigen) return urlFacturaDeOrigen(s.rawFacturaOrigen);
-  if (s.origen === 'compras_orden' && s.archivoPath) return urlRetencion(s.archivoPath);
+  if (s.origen === 'compras_orden' && s.archivoPath) {
+    if (s.archivoBucket && s.archivoBucket !== 'compras-oc') {
+      return urlFacturaDeOrigen({ bucket: s.archivoBucket, path: s.archivoPath });
+    }
+    try {
+      return await urlRetencion(s.archivoPath);
+    } catch (err) {
+      for (const altBucket of ['delivery-fotos', 'op-imagenes']) {
+        try {
+          return await urlFacturaDeOrigen({ bucket: altBucket, path: s.archivoPath });
+        } catch {
+          /* intentar siguiente bucket */
+        }
+      }
+      throw err;
+    }
+  }
   throw new Error('No se encontró el archivo adjunto');
 }

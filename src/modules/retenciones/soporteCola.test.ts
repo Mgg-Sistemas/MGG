@@ -80,4 +80,33 @@ describe('Retenciones · soporte de la cola «Por hacer»', () => {
     expect(mocks.origen).not.toHaveBeenCalled();
     expect(mocks.orden).not.toHaveBeenCalled();
   });
+
+  it('usa el bucket específico (ej. delivery-fotos) cuando el archivo de la OC viene de Delivery', async () => {
+    const url = await urlSoporteCola(soporteDeItem({
+      origen: 'compras_orden',
+      archivoNombre: '22817.jpg',
+      archivoPath: 'oc-274/22817.jpg',
+      archivoBucket: 'delivery-fotos',
+    }));
+
+    expect(url).toBe('https://firmada.test/origen');
+    expect(mocks.origen).toHaveBeenCalledWith({ bucket: 'delivery-fotos', path: 'oc-274/22817.jpg' });
+    expect(mocks.orden).not.toHaveBeenCalled();
+  });
+
+  it('hace fallback a buckets alternos si compras-oc responde Object not found', async () => {
+    mocks.orden.mockRejectedValueOnce(new Error('Object not found'));
+    mocks.origen.mockRejectedValueOnce(new Error('Object not found')).mockResolvedValueOnce('https://firmada.test/op');
+
+    const url = await urlSoporteCola(soporteDeItem({
+      origen: 'compras_orden',
+      archivoNombre: '22817.jpg',
+      archivoPath: 'oc-274/22817.jpg',
+    }));
+
+    expect(url).toBe('https://firmada.test/op');
+    expect(mocks.orden).toHaveBeenCalledWith('oc-274/22817.jpg');
+    expect(mocks.origen).toHaveBeenNthCalledWith(1, { bucket: 'delivery-fotos', path: 'oc-274/22817.jpg' });
+    expect(mocks.origen).toHaveBeenNthCalledWith(2, { bucket: 'op-imagenes', path: 'oc-274/22817.jpg' });
+  });
 });

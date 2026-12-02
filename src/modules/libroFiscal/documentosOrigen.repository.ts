@@ -217,8 +217,14 @@ export function porOrigen(fs: FacturaDeOrigen[]): Map<string, FacturaDeOrigen[]>
 
 export async function urlFacturaDeOrigen(f: Pick<FacturaDeOrigen, 'bucket' | 'path'>): Promise<string> {
   const { data, error } = await supabase.storage.from(f.bucket).createSignedUrl(f.path, 60 * 10);
-  if (error) throw new Error(`No se pudo abrir el archivo: ${error.message}`);
-  return data.signedUrl;
+  if (!error && data?.signedUrl) return data.signedUrl;
+  if (f.bucket === 'compras-oc' && error && /not found/i.test(error.message ?? '')) {
+    for (const altBucket of ['delivery-fotos', 'op-imagenes']) {
+      const alt = await supabase.storage.from(altBucket).createSignedUrl(f.path, 60 * 10);
+      if (!alt.error && alt.data?.signedUrl) return alt.data.signedUrl;
+    }
+  }
+  throw new Error(`No se pudo abrir el archivo: ${error?.message ?? 'no disponible'}`);
 }
 
 /* ───────── Recibidas sin factura ───────── */
