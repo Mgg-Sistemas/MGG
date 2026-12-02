@@ -20,7 +20,7 @@ it('dibuja en negrita al destinatario, su cédula y el bien entregado', () => {
   vi.spyOn(doc, 'text').mockImplementation((palabra, x, y) => {
     estilos.set(String(palabra), doc.getFont().fontStyle);
     expect(y).toBeGreaterThanOrEqual(50);
-    expect(x + doc.getTextWidth(palabra)).toBeLessThanOrEqual(300.001);
+    expect(x + doc.getTextWidth(String(palabra))).toBeLessThanOrEqual(300.001);
     return texto(palabra, x, y);
   });
   expect(dibujarParrafoActa(doc, partes, 50, 50, 250)).toBeGreaterThan(80);
