@@ -1,3 +1,4 @@
+import './importarActaWord.css';
 import { useEffect, useState } from 'react';
 import { obtenerActa, subirFotosActa } from './actas.repository';
 import { CATEGORIAS_WORD, leerActaWord, resolverActaWord, type ActaWord, type CategoriaWord } from './importarActaWord';
@@ -14,6 +15,7 @@ type Props = {
 export function ImportarAsignacionesModal({ empresa, empresas, personal, actasExistentes, onClose, onChanged }: Props) {
   const [revision, setRevision] = useState<ReturnType<typeof revisarAsignaciones> | null>(null);
   const [leyendo, setLeyendo] = useState(false);
+  const [viendoPdf, setViendoPdf] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState('');
@@ -22,6 +24,8 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
   const borrador = word?.borrador;
   const revisionWord = word ? resolverActaWord(word.borrador, empresas, personal, actasExistentes) : null;
 
+
+  const actaPrevia = revisionWord?.acta ?? (borrador ? resolverActaWord(borrador, empresas, personal, []).acta : null);
 
   function cambiarBorrador(cambios: Partial<ActaWord>) {
     setWord((prev) => prev && { ...prev, borrador: { ...prev.borrador, ...cambios } });
@@ -94,8 +98,30 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
     await subirFotosActa(acta, archivos);
   }
 
+  async function verActaWord() {
+    if (!word || !actaPrevia || !revisionWord?.empresa || viendoPdf || guardando) return;
+    setViendoPdf(true);
+    setError('');
+    try {
+      const [{ verActaEntregaPdf }, fotos] = await Promise.all([
+        import('./actaEntregaPdf'),
+        Promise.all(word.anexos.map((archivo) => new Promise<{ dataUrl: string; filename: string }>((resolve, reject) => {
+          const lector = new FileReader();
+          lector.onload = () => resolve({ dataUrl: String(lector.result), filename: archivo.name });
+          lector.onerror = () => reject(new Error('No se pudo leer una foto del anexo.'));
+          lector.readAsDataURL(archivo);
+        }))),
+      ]);
+      const tipos: Record<string, string> = { linea: 'linea_telefonica', equipo: 'equipo_electronico', oficina: 'material_oficina' };
+      const items = actaPrevia.items.map((item) => ({ ...item, tipo: (tipos[item.categoria] ?? item.categoria) as Parameters<typeof verActaEntregaPdf>[1][number]['tipo'] }));
+      await verActaEntregaPdf(actaPrevia, items, revisionWord.persona, fotos, revisionWord.empresa);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudo abrir la vista previa del acta.');
+    } finally { setViendoPdf(false); }
+  }
+
   async function importarWord() {
-    if (!word || !revisionWord?.acta || guardando || pendiente) return;
+    if (!word || !revisionWord?.acta || guardando || viendoPdf || pendiente) return;
     setGuardando(true);
     setError('');
     try {
@@ -135,7 +161,7 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
   }
 
   return (
-    <Modal title={empresa ? `Importar asignaciones · ${empresa.nombre}` : 'Importar asignaciones'} size="lg" onClose={guardando ? () => {} : onClose}>
+    <Modal title={empresa ? `Importar asignaciones · ${empresa.nombre}` : 'Importar asignaciones'} size="lg" onClose={guardando || viendoPdf ? () => {} : onClose}>
       <p>Importa actas históricas sin mover inventario. Repite el número de acta en cada renglón de la misma entrega.</p>
       <p className="muted">Usa la primera hoja de Excel y fechas AAAA-MM-DD o DD/MM/AAAA. Conserva cédulas, seriales y teléfonos como texto. Categorías: Línea, Equipo, Oficina, Dotación, EPP, Herramienta y Otro.</p>
       <p className="muted">Carga un acta Word (.docx) de entrega de equipos, líneas u otros bienes. Revisa los datos detectados, completa los que falten y verifica las fotos del anexo antes de guardar.</p>
@@ -143,7 +169,7 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
       <div className="form-row">
         <label htmlFor="archivo-asignaciones">Archivo de asignaciones</label>
         <input id="archivo-asignaciones" type="file" className="input" accept=".csv,.xlsx,.xls,.docx"
-          disabled={leyendo || guardando || !!pendiente} onChange={(e) => {
+          disabled={leyendo || guardando || viendoPdf || !!pendiente} onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void revisar(f);
             e.target.value = '';
@@ -155,10 +181,9 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
       {pendiente && <button type="button" className="btn btn-primary" disabled={guardando}
         onClick={() => void reintentarAnexos()}>Reintentar anexo fotográfico</button>}
       {word && borrador && revisionWord && (
-        <section aria-label="Vista previa del acta Word">
-          <h3>Vista previa del acta Word</h3>
-          <p className="muted">{word.archivo}</p>
-          <fieldset className="form-grid-2" disabled={guardando}>
+        <section className="acta-word-revision" aria-label="Revisión del acta Word">
+          <header><h3>Revisar acta Word</h3><p className="muted acta-word-archivo">{word.archivo}</p></header>
+          <fieldset className="form-grid-2 acta-word-campos" disabled={guardando || viendoPdf}>
             <legend>Datos del acta</legend>
             <label className="form-row">Empresa
               <select className="input" value={revisionWord.empresa?.clave ?? ''} onChange={(e) => cambiarBorrador({ empresaClave: e.target.value, empresaNombre: '' })}>
@@ -246,12 +271,18 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
             <label className="form-row"><span><input type="checkbox" checked={borrador.retornable}
               onChange={(e) => cambiarBorrador({ retornable: e.target.checked })} /> Retornable</span></label>
           </fieldset>
-          {word.texto && <details><summary>Ver texto leído del Word</summary><p style={{ whiteSpace: 'pre-wrap' }}>{word.texto}</p></details>}
-          <h4>Anexo fotográfico ({word.anexos.length})</h4>
-          <FotosWord archivos={word.anexos} />
-          {revisionWord.problemas.length > 0 && <ul role="alert">{revisionWord.problemas.map((e) => <li key={e}>{e}</li>)}</ul>}
-          <button type="button" className="btn btn-primary" disabled={guardando || !revisionWord.acta}
-            onClick={() => void importarWord()}>{guardando ? 'Guardando…' : 'Guardar acta Word'}</button>
+          <section className="acta-word-anexo" aria-label="Anexo fotográfico">
+            <h4>Anexo fotográfico ({word.anexos.length})</h4>
+            <FotosWord archivos={word.anexos} />
+          </section>
+          {word.texto && <details className="acta-word-texto"><summary>Ver texto leído del Word</summary><p>{word.texto}</p></details>}
+          {revisionWord.problemas.length > 0 && <ul className="acta-word-alertas" role="alert">{revisionWord.problemas.map((e) => <li key={e}>{e}</li>)}</ul>}
+          <div className="acta-word-acciones">
+            <button type="button" className="btn btn-ghost" disabled={guardando || viendoPdf || !actaPrevia}
+              onClick={() => void verActaWord()}>{viendoPdf ? 'Preparando PDF…' : 'Vista previa del acta PDF'}</button>
+            <button type="button" className="btn btn-primary" disabled={guardando || viendoPdf || !revisionWord.acta}
+              onClick={() => void importarWord()}>{guardando ? 'Guardando…' : 'Guardar acta Word'}</button>
+          </div>
         </section>
       )}
       {revision && (
@@ -282,7 +313,10 @@ function FotosWord({ archivos }: { archivos: File[] }) {
   }, [archivos]);
 
   if (!archivos.length) return <p className="muted">No hay fotografías incrustadas en el anexo.</p>;
-  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '.75rem' }}>
-    {urls.map((url, i) => <img key={url} src={url} alt={`Foto ${i + 1} del anexo`} style={{ width: '100%', maxHeight: 320, objectFit: 'contain' }} />)}
+  return <div className="acta-word-fotos">
+    {urls.map((url, i) => <a className="acta-word-foto" key={url} href={url} target="_blank" rel="noopener noreferrer"
+      aria-label={`Abrir foto ${i + 1} del anexo`}>
+      <img src={url} alt={`Foto ${i + 1} del anexo`} />
+    </a>)}
   </div>;
 }

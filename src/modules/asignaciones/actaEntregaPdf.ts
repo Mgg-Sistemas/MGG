@@ -15,7 +15,7 @@ import { textoPdf, filaPdf } from '@/shared/lib/textoPdf';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
 import { cargarLogoActa, dibujarLogoActa } from './logoActa';
 import { date as fmtDate } from '@/shared/lib/format';
-import type { Asignacion, Personal } from '@/shared/lib/types';
+import type { Asignacion } from '@/shared/lib/types';
 import { labelTipo } from './asignaciones';
 import {
   ITEMS_EN_TABLA, PIE_ACTA, cedulaConPuntos, fechaCartaVE, nombreCarta, fragmentosParrafoActa, textoItemActa,
@@ -65,9 +65,10 @@ function pie(doc: any, W: number, H: number, M: number, empresa?: Empresa): void
  * si no hay ninguna, el anexo no se imprime.
  */
 export async function verActaEntregaPdf(
-  acta: ActaAsignacion,
-  items: Asignacion[],
-  recibe: Personal | null,
+  acta: Pick<ActaAsignacion, 'numero' | 'fecha' | 'empresa_clave' | 'destinatario_grupo'
+    | 'entrega_nombre' | 'entrega_cedula' | 'entrega_cargo' | 'observaciones'>,
+  items: readonly Pick<Asignacion, 'descripcion' | 'cantidad' | 'unidad' | 'serial' | 'numero_linea' | 'retornable' | 'tipo'>[],
+  recibe: { nombre: string; apellido?: string | null; cedula?: string | null } | null,
   fotos: { dataUrl: string; filename: string }[] = [],
   empresa?: Empresa,
 ): Promise<void> {
@@ -92,7 +93,7 @@ export async function verActaEntregaPdf(
   doc.text(textoPdf(`ASIGNACIÓN ${acta.numero}`), W / 2, y, { align: 'center' });
   y += 26;
 
-  const recibeNombre = acta.destinatario_grupo || (recibe ? nombreCarta(recibe) : '—');
+  const recibeNombre = acta.destinatario_grupo || (recibe ? nombreCarta({ ...recibe, apellido: recibe.apellido ?? '' }) : '—');
   const parrafo = fragmentosParrafoActa({
     entregaNombre: acta.entrega_nombre ?? '', entregaCedula: acta.entrega_cedula ?? '', entregaCargo: acta.entrega_cargo ?? '',
     empresa: empresa?.nombre, recibeNombre, recibeCedula: recibe?.cedula, items, observaciones: acta.observaciones,
