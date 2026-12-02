@@ -586,8 +586,8 @@ export interface EditarOcInput {
         undefined = «no se tocó» (no se escribe); null/'' = «se vació». ── */
   /** Unidad / departamento que solicita. */
   solicitante?: string | null;
-  /** Persona que pide el material (se guarda en `ci_solicitante`, igual que la OP). */
-  ci_solicitante?: string | null;
+  /** Nombre de quien solicita, en el campo correspondiente a productos o servicios. */
+  personaSolicitante?: string | null;
   motivo?: string | null;
   finalidad?: string | null;
   urgente?: boolean;
@@ -646,7 +646,7 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   // Los datos de la solicitud (unidad, persona, motivo, finalidad, urgente) solo se editan
   // por aprobar; son texto: se guardan sin reabrir nada.
   const camposSolicitud = puedeTodo
-    ? camposDeEdicion({ solicitante: input.solicitante, ci_solicitante: input.ci_solicitante, motivo: input.motivo, finalidad: input.finalidad })
+    ? camposDeEdicion({ solicitante: input.solicitante, [esServicioOrden(o) ? 'solicitante_persona' : 'ci_solicitante']: input.personaSolicitante, motivo: input.motivo, finalidad: input.finalidad })
     : {};
   const cambiaSolicitud = Object.entries(camposSolicitud).some(([k, v]) => (v ?? '') !== ((o as unknown as Record<string, string | null>)[k] ?? '').toString().trim())
     || (puedeTodo && input.urgente !== undefined && !!input.urgente !== !!o.urgente);

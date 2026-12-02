@@ -3916,12 +3916,12 @@ function OrdenDetailModal({
           nota («SOLICITADO POR EL SR…») en 17 de 40 órdenes. */}
       <div className="detail-row">
         <div className="k">Solicita</div>
-        <div className="v">{o.ci_solicitante ?? '—'}</div>
+        <div className="v">{(esServicioOrden(o) ? o.solicitante_persona : o.ci_solicitante) || '—'}</div>
       </div>
       <div className="detail-row">
         <div className="k">Cargada por</div>
         <div className="v">
-          {o.solicitante_persona ?? persona(o.solicitante_email, personaMap, o.created_at)}
+          {(!esServicioOrden(o) ? o.solicitante_persona : null) ?? persona(o.solicitante_email, personaMap, o.created_at)}
         </div>
       </div>
       <div className="detail-row">
@@ -5009,7 +5009,8 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const puedeImpuestos = ['oc_creada', 'confirmada_metodo', 'oc_aprobada', 'cuenta_abierta'].includes(orden.estado);
   const [creditoDetalle, setCreditoDetalle] = useState<CreditoDetalle | null>(orden.oferta_detalle?.credito ?? null);
   const [unidadSol, setUnidadSol] = useState(orden.solicitante ?? '');
-  const [personaSol, setPersonaSol] = useState(orden.ci_solicitante ?? '');
+  const personaGuardada = (esServicioOrden(orden) ? orden.solicitante_persona : orden.ci_solicitante) ?? '';
+  const [personaSol, setPersonaSol] = useState(personaGuardada);
   const [motivo, setMotivo] = useState(orden.motivo ?? '');
   const [finalidad, setFinalidad] = useState(orden.finalidad ?? '');
   const [urgente, setUrgente] = useState(!!orden.urgente);
@@ -5109,7 +5110,9 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
         iva_incluido: ivaAdentro, ajuste: ajusteOc, ajuste_motivo: ajusteOc ? ajusteMotivo : null,
         oferta_detalle: nuevoOfertaDetalle,
         ...(puedeTodo ? {
-          solicitante: unidadSol, ci_solicitante: personaSol, motivo, finalidad, urgente,
+          ...(unidadSol !== (orden.solicitante ?? '') ? { solicitante: unidadSol } : {}),
+          ...(personaSol !== personaGuardada ? { personaSolicitante: personaSol } : {}),
+          motivo, finalidad, urgente,
         } : {}),
       }, actorEmail);
       if (guardada === orden) {
@@ -5166,7 +5169,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
             </div>
             <div className="form-row">
               <label>Persona que solicita</label>
-              <input className="input" value={personaSol} onChange={(e) => setPersonaSol(e.target.value)} placeholder="Quién pide el material" />
+              <input className="input" autoComplete="off" value={personaSol} onChange={(e) => setPersonaSol(e.target.value)} placeholder="Quién pide el material" />
             </div>
           </div>
           <div className="form-grid">
@@ -6145,7 +6148,7 @@ function CrearOrdenModal({
   const nombreCompletoUsuario = `${usuario?.nombre ?? ''} ${usuario?.apellido ?? ''}`.trim();
   // Compra fija: la unidad solicitante y la persona salen de la plantilla.
   const [solicitanteNombre, setSolicitanteNombre] = useState(orden?.solicitante ?? (compraFija?.unidad_solicitante || compraFija?.solicitante || ''));
-  const [solicitanteCi, setSolicitanteCi] = useState(orden?.ci_solicitante ?? (compraFija?.solicitante || nombreCompletoUsuario));
+  const [solicitanteCi, setSolicitanteCi] = useState(orden ? orden.ci_solicitante ?? '' : compraFija?.solicitante || nombreCompletoUsuario);
 
   useEffect(() => {
     // En edición el código ya existe; al crear se reserva el siguiente.
@@ -6238,7 +6241,7 @@ function CrearOrdenModal({
           items: itemsValor,
           notas: notaValor || null,
           solicitante: solicitanteNombre.trim() || null,
-          ci_solicitante: ciValor || null,
+          ...(solicitanteCi !== (orden!.ci_solicitante ?? '') ? { ci_solicitante: solicitanteCi.trim() || null } : {}),
           urgente,
           ...(flujoAlmacen ? { sede_destino: sedeDestino || null } : {}),
         }, email);
@@ -6361,7 +6364,8 @@ function CrearOrdenModal({
         <input
           ref={solicitanteRef}
           className="input"
-          defaultValue={orden?.ci_solicitante ?? nombreCompletoUsuario}
+          autoComplete="off"
+          defaultValue={solicitanteCi}
           onChange={(e) => setSolicitanteCi(e.target.value)}
           placeholder="Quién pide el material (no quien carga la solicitud)"
         />
