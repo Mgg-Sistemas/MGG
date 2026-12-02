@@ -1,3 +1,4 @@
+import { filtrarOpciones } from '@/shared/ui/SearchSelect';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/modules/auth/authStore';
 import { mensajeError } from '@/shared/lib/errores';
@@ -9,6 +10,7 @@ export function PushRolPanel({ rol, permisos }: {
 }) {
   const { user } = useSession();
   const [config, setConfig] = useState<ConfigPushRol | null>(null);
+  const [busqueda, setBusqueda] = useState('');
   const [mensaje, setMensaje] = useState('');
   const [error, setError] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -48,6 +50,12 @@ export function PushRolPanel({ rol, permisos }: {
     ...MODULES.filter(({ key }) => rol === 'admin' || permisos[key]?.lectura || permisos[key]?.full),
   ];
 
+  const coincidencias = filtrarOpciones(
+    categorias.map(({ key, label }) => ({ value: key, label })),
+    busqueda,
+  );
+  const visibles = new Set(coincidencias.map(({ opcion }) => opcion.value));
+
   return (
     <div>
       <p className="muted">Cada usuario también debe permitir las notificaciones en su navegador y activarlas en Ajustes del dispositivo.</p>
@@ -58,8 +66,12 @@ export function PushRolPanel({ rol, permisos }: {
       </label>
       <fieldset disabled={guardando || !config.habilitado} style={{ marginTop: '1rem' }}>
         <legend>Avisos que recibe el rol</legend>
+        <label htmlFor="avisos-rol-busqueda">Buscar avisos</label>
+        <input id="avisos-rol-busqueda" type="search" className="input" value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por módulo…" />
+        {!visibles.size && <p role="status" className="muted">No hay avisos que coincidan.</p>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 13rem), 1fr))', gap: '.55rem' }}>
-          {categorias.map(({ key, label }) => (
+          {categorias.filter(({ key }) => visibles.has(key)).map(({ key, label }) => (
             <label key={key}>
               <input type="checkbox" checked={config.modulos[key] !== false}
                 onChange={(e) => cambiar({ ...config, modulos: { ...config.modulos, [key]: e.target.checked } })} />

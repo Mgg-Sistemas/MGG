@@ -1,4 +1,5 @@
-import { rolPermitePush } from './pushRol';
+import { rolPermitePush, type ConfigPushRol } from './pushRol';
+import type { ModuleKey } from '@/modules/usuarios/permisos.repository';
 import { moduloDeNotificacion } from '@/modules/notificaciones/notifPermisos';
 /* ============================================================
    Mineral Group Guayana · Web Push (cliente)
@@ -113,6 +114,14 @@ export const MODULOS_NOTIFICACION: readonly ModuloNotifConfig[] = [
   { key: 'acopio', label: 'Centros de Costo / Acopio', icono: '🏭', hint: 'Reportes de jornada y movimientos diarios de acopio' },
 ];
 
+export function modulosNotifDisponibles(can: (modulo: ModuleKey) => boolean, config: ConfigPushRol | null): ModuloNotifConfig[] {
+  if (!config?.habilitado) return [];
+  return MODULOS_NOTIFICACION.filter(({ key }) => {
+    const modulos: ModuleKey[] = key === 'delivery' ? ['delivery', 'carga_pesada'] : [key === 'compras' ? 'pedidos' : key];
+    return modulos.some((modulo) => can(modulo) && config.modulos[modulo] !== false);
+  });
+}
+
 const STORAGE_KEY_MODULOS_NOTIF = 'mgg.notif_modulos_activos';
 const MODULOS_DEFECTO: Record<ModuloNotifKey, boolean> = {
   administracion: true,
@@ -159,11 +168,9 @@ export function setModuloNotifActivo(key: ModuloNotifKey, activo: boolean): Reco
   return actuales;
 }
 
-export function setTodosModulosNotif(activo: boolean): Record<ModuloNotifKey, boolean> {
-  const todos = (Object.keys(MODULOS_DEFECTO) as ModuloNotifKey[]).reduce((acc, k) => {
-    acc[k] = activo;
-    return acc;
-  }, {} as Record<ModuloNotifKey, boolean>);
+export function setTodosModulosNotif(activo: boolean, claves: readonly ModuloNotifKey[] = MODULOS_NOTIFICACION.map((m) => m.key)): Record<ModuloNotifKey, boolean> {
+  const todos = getModulosNotifActivos();
+  for (const key of claves) todos[key] = activo;
   _modulosMemoria = todos;
   if (typeof window !== 'undefined') {
     try {

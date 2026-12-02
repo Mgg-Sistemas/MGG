@@ -1,3 +1,4 @@
+import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { useEffect, useState } from 'react';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { defaultsFor, loadRolePermisos, normalizeRolePermisos, type RolePermisos } from '@/modules/usuarios/permisos.repository';
@@ -47,14 +48,18 @@ function ConfiguracionPorRol({ isAdmin }: { isAdmin: boolean }) {
       {roles && (
         <div className="form-row">
           <label htmlFor="ajustes-notificaciones-rol">Rol</label>
-          <select id="ajustes-notificaciones-rol" className="input" value={rol} onChange={(e) => {
-            setMatriz(null);
-            setErrorRol(null);
-            setRol(e.target.value);
-          }}>
-            <option value="">Selecciona un rol</option>
-            {roles.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
-          </select>
+          <SearchSelect
+            id="ajustes-notificaciones-rol"
+            options={roles.map((r) => ({ value: r.key, label: r.label, hint: r.key }))}
+            value={rol}
+            placeholder="Buscar rol…"
+            emptyText="No hay roles que coincidan"
+            onChange={(value) => {
+              setMatriz(null);
+              setErrorRol(null);
+              setRol(value);
+            }}
+          />
         </div>
       )}
       {rol && errorRol?.rol === rol && <p role="alert">{errorRol.texto}</p>}

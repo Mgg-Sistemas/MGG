@@ -1,3 +1,5 @@
+import { usePermissions } from '@/modules/auth/PermissionsContext';
+import { filtrarOpciones } from '@/shared/ui/SearchSelect';
 import { NotificacionesSistema } from './NotificacionesSistema';
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -21,7 +23,7 @@ import {
   togglePushHabilitado,
   probarNotificacionPush,
   soportaPush,
-  MODULOS_NOTIFICACION,
+  modulosNotifDisponibles,
   getModulosNotifActivos,
   setModuloNotifActivo,
   setTodosModulosNotif,
@@ -65,12 +67,20 @@ export function AjustesPage() {
   const [pushMsg, setPushMsg] = useState('');
   const [pushCargando, setPushCargando] = useState(false);
   const [modulosActivos, setModulosActivos] = useState(() => getModulosNotifActivos());
+  const { can, push: pushRol } = usePermissions();
+  const [buscarAviso, setBuscarAviso] = useState('');
+  const modulosPermitidos = modulosNotifDisponibles(can, pushRol);
+  const coincidenciasAvisos = filtrarOpciones(modulosPermitidos.map((m) => ({ value: m.key, label: m.label })), buscarAviso);
+  const clavesVisibles = new Set(coincidenciasAvisos.map(({ opcion }) => opcion.value));
+  const modulosVisibles = modulosPermitidos.filter((m) => clavesVisibles.has(m.key));
+
 
   function handleToggleModulo(key: ModuloNotifKey) {
+    const modConfig = modulosPermitidos.find((m) => m.key === key);
+    if (!modConfig) return;
     const nuevoEstado = !modulosActivos[key];
     const actualizados = setModuloNotifActivo(key, nuevoEstado);
     setModulosActivos({ ...actualizados });
-    const modConfig = MODULOS_NOTIFICACION.find((m) => m.key === key);
     toast(
       nuevoEstado
         ? `Alertas activadas para ${modConfig?.label || key}`
@@ -80,7 +90,7 @@ export function AjustesPage() {
   }
 
   function handleToggleTodosModulos(activo: boolean) {
-    const todos = setTodosModulosNotif(activo);
+    const todos = setTodosModulosNotif(activo, modulosPermitidos.map((m) => m.key));
     setModulosActivos({ ...todos });
     toast(
       activo
@@ -408,6 +418,7 @@ export function AjustesPage() {
                   className="btn btn-ghost"
                   style={{ fontSize: '.75rem', padding: '.25rem .55rem', height: 'auto' }}
                   onClick={() => handleToggleTodosModulos(true)}
+                  disabled={!modulosPermitidos.length}
                   title="Activar notificaciones para todos los módulos"
                 >
                   ✓ Todos
@@ -417,6 +428,7 @@ export function AjustesPage() {
                   className="btn btn-ghost"
                   style={{ fontSize: '.75rem', padding: '.25rem .55rem', height: 'auto' }}
                   onClick={() => handleToggleTodosModulos(false)}
+                  disabled={!modulosPermitidos.length}
                   title="Desactivar notificaciones para todos los módulos"
                 >
                   ✕ Ninguno
@@ -424,9 +436,16 @@ export function AjustesPage() {
               </div>
             </div>
 
+            {modulosPermitidos.length > 0 && (
+              <input type="search" className="input" aria-label="Buscar avisos del dispositivo"
+                placeholder="Buscar por módulo…" value={buscarAviso} onChange={(e) => setBuscarAviso(e.target.value)} />
+            )}
+            {!modulosVisibles.length && <p className="muted" role="status">
+              {modulosPermitidos.length ? 'No hay avisos que coincidan.' : 'Tu rol no tiene avisos por módulo habilitados.'}
+            </p>}
             {/* Chips / Pills rápidos táctiles */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', marginTop: '.6rem' }}>
-              {MODULOS_NOTIFICACION.map((m) => {
+              {modulosVisibles.map((m) => {
                 const activo = modulosActivos[m.key] ?? true;
                 return (
                   <button
