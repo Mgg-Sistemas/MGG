@@ -13,13 +13,14 @@ import type { Empresa } from '@/modules/administracion/admin.repository';
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
 import { textoPdf, filaPdf } from '@/shared/lib/textoPdf';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
-import { loadLogoDataUrl } from '@/shared/lib/pdfLogo';
+import { cargarLogoActa, dibujarLogoActa } from './logoActa';
 import { date as fmtDate } from '@/shared/lib/format';
 import type { Asignacion, Personal } from '@/shared/lib/types';
 import { labelTipo } from './asignaciones';
 import {
-  ITEMS_EN_TABLA, PIE_ACTA, cedulaConPuntos, fechaCartaVE, nombreCarta, parrafoActa, textoItemActa,
+  ITEMS_EN_TABLA, PIE_ACTA, cedulaConPuntos, fechaCartaVE, nombreCarta, fragmentosParrafoActa, textoItemActa,
 } from './actas';
+import { dibujarParrafoActa } from './dibujarParrafoActa';
 import type { ActaAsignacion } from './actas.repository';
 
 const GRIS: [number, number, number] = [110, 110, 110];
@@ -29,11 +30,11 @@ const AZUL: [number, number, number] = [30, 80, 160];
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** Logo arriba a la izquierda y RIF debajo, como en el membrete. */
-function membrete(doc: any, logo: string | null, M: number, rif: string): number {
+function membrete(doc: any, logo: Uint8Array | null, M: number, rif: string): number {
   const LOGO = 54;
-  if (logo) { try { doc.addImage(logo, 'JPEG', M, M, LOGO, LOGO); } catch { /* el logo es opcional */ } }
+  if (logo) dibujarLogoActa(doc, logo, M, M, LOGO);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...GRIS);
-  doc.text(textoPdf(rif), M + (logo ? LOGO / 2 : 0), M + LOGO + 9, { align: logo ? 'center' : 'left' });
+  doc.text(textoPdf(rif), M, M + LOGO + 9);
   return M + LOGO + 26;
 }
 
@@ -72,7 +73,7 @@ export async function verActaEntregaPdf(
 ): Promise<void> {
   if (acta.empresa_clave && !empresa) throw new Error('No se pudo identificar la empresa del documento.');
   const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), !empresa || empresa.clave === 'MGG' ? loadLogoDataUrl().catch(() => null) : Promise.resolve(null),
+    import('jspdf'), import('jspdf-autotable'), cargarLogoActa(empresa?.clave ?? acta.empresa_clave ?? 'MGG', empresa),
   ]);
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' });
   const W = doc.internal.pageSize.getWidth();
@@ -92,14 +93,11 @@ export async function verActaEntregaPdf(
   y += 26;
 
   const recibeNombre = recibe ? nombreCarta(recibe) : '—';
-  const parrafo = parrafoActa({
+  const parrafo = fragmentosParrafoActa({
     entregaNombre: acta.entrega_nombre ?? '', entregaCedula: acta.entrega_cedula ?? '', entregaCargo: acta.entrega_cargo ?? '',
-    empresa: empresa?.nombre, recibeNombre, items, observaciones: acta.observaciones,
+    empresa: empresa?.nombre, recibeNombre, recibeCedula: recibe?.cedula, items, observaciones: acta.observaciones,
   });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
-  const lineas = doc.splitTextToSize(textoPdf(parrafo), ancho) as string[];
-  doc.text(lineas, M, y, { align: 'justify', maxWidth: ancho, lineHeightFactor: 1.45 });
-  y += lineas.length * 10.5 * 1.45 + 10;
+  y = dibujarParrafoActa(doc, parrafo.map((f) => ({ ...f, texto: textoPdf(f.texto) })), M, y, ancho) + 10;
 
   // Con muchos ítems, la lista va en tabla debajo del párrafo.
   if (items.length >= ITEMS_EN_TABLA) {
@@ -109,7 +107,7 @@ export async function verActaEntregaPdf(
       body: items.map((a, i) => filaPdf([String(i + 1), labelTipo(a.tipo), textoItemActa(a), a.retornable ? 'Sí' : 'No'])),
       styles: { fontSize: 8.5, cellPadding: 3, textColor: 20, lineColor: [60, 60, 60], lineWidth: 0.5 },
       headStyles: { fillColor: [235, 235, 235], textColor: 20, fontStyle: 'bold' },
-      columnStyles: { 0: { cellWidth: 22, halign: 'center' }, 1: { cellWidth: 95 }, 3: { cellWidth: 46, halign: 'center' } },
+      columnStyles: { 0: { cellWidth: 22, halign: 'center' }, 1: { cellWidth: 95 }, 2: { fontStyle: 'bold' }, 3: { cellWidth: 46, halign: 'center' } },
       margin: MARGENES_TABLA_PDF,
       theme: 'grid',
     });
