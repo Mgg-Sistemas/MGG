@@ -22,6 +22,7 @@ const BUCKET = 'personal-docs';
 export interface FotoActa { path: string; filename: string }
 
 export interface ActaAsignacion {
+  empresa_clave?: string | null;
   id: string;
   numero: string;
   fecha: string;
@@ -44,6 +45,7 @@ export interface ActaAsignacion {
 }
 
 export interface ActaInput {
+  empresa_clave?: string | null;
   /** Vacío = el siguiente del año (lo pone la base con candado). */
   numero?: string | null;
   fecha: string;
@@ -84,6 +86,7 @@ export async function crearActa(input: ActaInput, a: { actor: string; actorName?
     numero: (input.numero ?? '').trim() || null,
     fecha: input.fecha,
     personal_id: input.personal_id,
+    empresa_clave: input.empresa_clave ?? null,
     entrega_personal_id: e?.id ?? null,
     entrega_nombre: e ? nombreCorto(e) : null,
     entrega_cedula: e?.cedula ?? null,

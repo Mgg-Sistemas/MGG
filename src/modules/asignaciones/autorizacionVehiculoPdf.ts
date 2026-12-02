@@ -1,3 +1,4 @@
+import type { Empresa } from '@/modules/administracion/admin.repository';
 /* ============================================================
    MGG · Asignaciones · Autorización de circulación (PDF · vista previa)
 
@@ -20,9 +21,12 @@ const NARANJA: [number, number, number] = [255, 138, 0];
 const GRIS: [number, number, number] = [120, 120, 120];
 const TINTA: [number, number, number] = [30, 30, 30];
 
-export async function verAutorizacionVehiculoPdf(a: Asignacion, persona: Personal | null, v: VehiculoBase | null): Promise<void> {
+export async function verAutorizacionVehiculoPdf(a: Asignacion, persona: Personal | null, v: VehiculoBase | null, empresa?: Empresa): Promise<void> {
+  if (a.empresa_clave && !empresa) throw new Error('No se pudo identificar la empresa del documento.');
+  const emisor = empresa ? { razonSocial: empresa.nombre, rif: empresa.rif ?? '',
+    domicilio: empresa.clave === 'MGG' ? EMISOR_NOTA.domicilio : '' } : EMISOR_NOTA;
   const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), loadLogoDataUrl().catch(() => null),
+    import('jspdf'), import('jspdf-autotable'), !empresa || empresa.clave === 'MGG' ? loadLogoDataUrl().catch(() => null) : Promise.resolve(null),
   ]);
   const doc = new jsPDF({ unit: 'pt', format: 'letter' });
   const W = doc.internal.pageSize.getWidth();
@@ -35,11 +39,11 @@ export async function verAutorizacionVehiculoPdf(a: Asignacion, persona: Persona
   if (logo) { try { doc.addImage(logo, 'JPEG', M, y, LOGO, LOGO); } catch { /* opcional */ } }
   const tx = logo ? M + LOGO + 16 : M;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(150, 90, 0);
-  doc.text(textoPdf(EMISOR_NOTA.razonSocial), tx, y + 14);
+  doc.text(textoPdf(emisor.razonSocial), tx, y + 14);
   doc.setTextColor(20); doc.setFontSize(16);
   doc.text(textoPdf('Autorización de circulación'), tx, y + 36);
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(90);
-  doc.text(textoPdf(`RIF ${EMISOR_NOTA.rif} · ${EMISOR_NOTA.domicilio}`), tx, y + 52, { maxWidth: W - M - tx });
+  doc.text(textoPdf(`RIF ${emisor.rif} · ${emisor.domicilio}`), tx, y + 52, { maxWidth: W - M - tx });
   doc.setTextColor(0);
   y += LOGO + 14;
   doc.setDrawColor(...NARANJA); doc.setLineWidth(1.5); doc.line(M, y, W - M, y);
@@ -55,7 +59,7 @@ export async function verAutorizacionVehiculoPdf(a: Asignacion, persona: Persona
 
   // Cuerpo.
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); doc.setTextColor(...TINTA);
-  const parrafo = `${EMISOR_NOTA.razonSocial}, inscrita en el Registro de Información Fiscal bajo el N° ${EMISOR_NOTA.rif}, `
+  const parrafo = `${emisor.razonSocial}, inscrita en el Registro de Información Fiscal bajo el N° ${emisor.rif}, `
     + `por medio de la presente AUTORIZA al ciudadano(a) ${nombre.toUpperCase()}, titular de la cédula de identidad N° ${cedula}`
     + `${cargo ? `, quien se desempeña como ${cargo}` : ''}, a conducir y transitar en el vehículo ${descVehiculo}, `
     + `asignado a su persona desde el ${fmtDate(a.fecha_asignacion)}, ${vigencia}.`;

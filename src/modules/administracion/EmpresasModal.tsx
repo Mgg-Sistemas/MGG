@@ -75,7 +75,11 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
       await cargar();
       onChanged();
     } catch (err) {
-      toast(`No se pudo eliminar: ${err instanceof Error ? err.message : 'error'}`, 'error');
+      if (err && typeof err === 'object' && 'code' in err && err.code === '23503') {
+        toast('Esta empresa tiene registros vinculados. Desactívala para conservar su histórico.', 'warning');
+      } else {
+        toast(`No se pudo eliminar: ${err instanceof Error ? err.message : 'error'}`, 'error');
+      }
     }
   }
 

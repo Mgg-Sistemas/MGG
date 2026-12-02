@@ -177,13 +177,15 @@ export const ITEMS_EN_TABLA = 4;
  * a nadie: sería pedirle que devuelva el uniforme.
  */
 export function parrafoActa(o: {
+  empresa?: string;
   entregaNombre: string; entregaCedula: string; entregaCargo: string;
   recibeNombre: string;
   items: readonly (Parameters<typeof textoItemActa>[0] & { retornable?: boolean | null })[];
   observaciones?: string | null;
 }): string {
+  const empresa = o.empresa || EMPRESA_ACTA;
   const quien = [o.entregaNombre.toUpperCase(), o.entregaCedula ? `titular de la cédula de identidad N° ${cedulaConPuntos(o.entregaCedula)}` : '',
-    o.entregaCargo ? `${o.entregaCargo} de la Empresa ${EMPRESA_ACTA}` : `de la Empresa ${EMPRESA_ACTA}`].filter(Boolean).join(', ');
+    o.entregaCargo ? `${o.entregaCargo} de la Empresa ${empresa}` : `de la Empresa ${empresa}`].filter(Boolean).join(', ');
   const enTabla = o.items.length >= ITEMS_EN_TABLA;
   const que = enTabla ? 'los bienes que se detallan a continuación' : listaItemsActa(o.items);
   const obs = (o.observaciones ?? '').trim();
@@ -195,7 +197,7 @@ export function parrafoActa(o: {
   const plural = o.items.length > 1 || enTabla;
   return `Quien suscribe, ${quien}. Le hace entrega a: ${o.recibeNombre.toUpperCase()} ${que}${finalidad}. `
     + `Por medio de esta se da constancia de que acepta que ${plural ? 'los bienes asignados son parte' : 'lo asignado es parte'} de sus herramientas de trabajo `
-    + `PROPIEDAD de ${EMPRESA_ACTA}, ${compromiso}`;
+    + `PROPIEDAD de ${empresa}, ${compromiso}`;
 }
 
 /** Qué está mal con las fotos que se quieren subir. Null si todas sirven. */

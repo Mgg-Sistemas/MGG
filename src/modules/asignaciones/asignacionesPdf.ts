@@ -1,3 +1,4 @@
+import type { Empresa } from '@/modules/administracion/admin.repository';
 /* ============================================================
    MGG · Asignaciones · Reportes en PDF
 
@@ -55,9 +56,9 @@ function detalleDe(a: Asignacion): string {
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** Encabezado común: logo, título y el rango que se está mirando. */
-async function encabezado(doc: any, W: number, M: number, titulo: string, sub: string, rango: string): Promise<number> {
+async function encabezado(doc: any, W: number, M: number, titulo: string, sub: string, rango: string, empresa?: Empresa | null): Promise<number> {
   const { loadLogoDataUrl } = await import('@/shared/lib/pdfLogo');
-  const logo = await loadLogoDataUrl().catch(() => null);
+  const logo = empresa === undefined || empresa?.clave === 'MGG' ? await loadLogoDataUrl().catch(() => null) : null;
   const y = M;
   if (logo) { try { doc.addImage(logo, 'JPEG', M, y, 42, 42); } catch { /* el logo es opcional */ } }
   doc.setTextColor(...NARANJA); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
@@ -121,6 +122,7 @@ export async function verHistorialAsignacionesPdf(
   persona: Personal,
   filas: Asignacion[],
   rango?: { desde?: string | null; hasta?: string | null },
+  empresa?: Empresa | null,
 ): Promise<void> {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' });
@@ -131,8 +133,8 @@ export async function verHistorialAsignacionesPdf(
   let y = await encabezado(
     doc, W, M,
     'HISTORICO DE ASIGNACIONES',
-    'Mineral Group Guayana, C.A.',
-    textoRango(rango?.desde, rango?.hasta),
+    empresa?.nombre ?? (empresa === null ? 'Todas las empresas' : 'Mineral Group Guayana, C.A.'),
+    textoRango(rango?.desde, rango?.hasta), empresa,
   );
 
   /* ── Quién es ── */
@@ -207,6 +209,7 @@ export async function verConsolidadoAsignacionesPdf(
   filas: Asignacion[],
   nombrePersonal: (id: string | null | undefined) => string,
   rango?: { desde?: string | null; hasta?: string | null },
+  empresa?: Empresa | null,
 ): Promise<void> {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'landscape' });
@@ -217,8 +220,8 @@ export async function verConsolidadoAsignacionesPdf(
   let y = await encabezado(
     doc, W, M,
     'ASIGNACIONES AL PERSONAL',
-    'Mineral Group Guayana, C.A.',
-    textoRango(rango?.desde, rango?.hasta),
+    empresa?.nombre ?? (empresa === null ? 'Todas las empresas' : 'Mineral Group Guayana, C.A.'),
+    textoRango(rango?.desde, rango?.hasta), empresa,
   );
 
   const pendientes = filas.filter(estaPendiente).length;

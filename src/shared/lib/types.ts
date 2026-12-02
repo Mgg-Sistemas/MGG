@@ -2440,6 +2440,7 @@ export interface Cocina {
  * la dotación y el material de oficina no.
  */
 export interface Asignacion {
+  empresa_clave?: string | null;
   id: string;
   personal_id: string;
   tipo: string;

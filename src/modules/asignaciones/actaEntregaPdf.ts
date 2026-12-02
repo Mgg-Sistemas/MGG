@@ -1,3 +1,4 @@
+import type { Empresa } from '@/modules/administracion/admin.repository';
 /* ============================================================
    MGG · Asignaciones · Acta de entrega (PDF · vista previa)
 
@@ -28,18 +29,22 @@ const AZUL: [number, number, number] = [30, 80, 160];
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 /** Logo arriba a la izquierda y RIF debajo, como en el membrete. */
-function membrete(doc: any, logo: string | null, M: number): number {
+function membrete(doc: any, logo: string | null, M: number, rif: string): number {
   const LOGO = 54;
   if (logo) { try { doc.addImage(logo, 'JPEG', M, M, LOGO, LOGO); } catch { /* el logo es opcional */ } }
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(...GRIS);
-  doc.text('J-50221930-7', M + (logo ? LOGO / 2 : 0), M + LOGO + 9, { align: logo ? 'center' : 'left' });
+  doc.text(textoPdf(rif), M + (logo ? LOGO / 2 : 0), M + LOGO + 9, { align: logo ? 'center' : 'left' });
   return M + LOGO + 26;
 }
 
 /** El pie con el domicilio fiscal, igual en todas las hojas. */
-function pie(doc: any, W: number, H: number, M: number): void {
+function pie(doc: any, W: number, H: number, M: number, empresa?: Empresa): void {
   const y = limiteInferiorPdf(H);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...TINTA);
+  if (empresa && empresa.clave !== 'MGG') {
+    doc.text(textoPdf([empresa.nombre, empresa.rif].filter(Boolean).join(' · ')), W / 2, y - 8, { align: 'center' });
+    return;
+  }
   doc.text(textoPdf(PIE_ACTA.linea1), W / 2, y - 18, { align: 'center' });
   doc.text(textoPdf(PIE_ACTA.linea2), W / 2, y - 8, { align: 'center' });
   const [tel, correo] = PIE_ACTA.linea3.split(/\s{2,}/);
@@ -63,9 +68,11 @@ export async function verActaEntregaPdf(
   items: Asignacion[],
   recibe: Personal | null,
   fotos: { dataUrl: string; filename: string }[] = [],
+  empresa?: Empresa,
 ): Promise<void> {
+  if (acta.empresa_clave && !empresa) throw new Error('No se pudo identificar la empresa del documento.');
   const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), loadLogoDataUrl().catch(() => null),
+    import('jspdf'), import('jspdf-autotable'), !empresa || empresa.clave === 'MGG' ? loadLogoDataUrl().catch(() => null) : Promise.resolve(null),
   ]);
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'portrait' });
   const W = doc.internal.pageSize.getWidth();
@@ -73,7 +80,7 @@ export async function verActaEntregaPdf(
   const M = MARGEN_PDF;
   const ancho = W - 2 * M;
 
-  let y = membrete(doc, logo, M);
+  let y = membrete(doc, logo, M, empresa ? empresa.rif ?? '' : 'J-50221930-7');
 
   // Fecha a la derecha, como en la carta.
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(...TINTA);
@@ -87,7 +94,7 @@ export async function verActaEntregaPdf(
   const recibeNombre = recibe ? nombreCarta(recibe) : '—';
   const parrafo = parrafoActa({
     entregaNombre: acta.entrega_nombre ?? '', entregaCedula: acta.entrega_cedula ?? '', entregaCargo: acta.entrega_cargo ?? '',
-    recibeNombre, items, observaciones: acta.observaciones,
+    empresa: empresa?.nombre, recibeNombre, items, observaciones: acta.observaciones,
   });
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
   const lineas = doc.splitTextToSize(textoPdf(parrafo), ancho) as string[];
@@ -127,7 +134,7 @@ export async function verActaEntregaPdf(
   // El cuadro ENTREGA / RECIBE: rótulo, espacio para firma y huella, nombre y cédula.
   const entregaTxt = [acta.entrega_nombre ? acta.entrega_nombre.toUpperCase() : '', acta.entrega_cedula ? `C.I. ${cedulaConPuntos(acta.entrega_cedula)}` : ''].filter(Boolean).join('\n');
   const recibeTxt = [recibeNombre, recibe?.cedula ? `C.I. ${cedulaConPuntos(recibe.cedula)}` : ''].filter(Boolean).join('\n');
-  if (y + 190 > limiteInferiorPdf(H) - 40) { pie(doc, W, H, M); doc.addPage(); y = M + 10; }
+  if (y + 190 > limiteInferiorPdf(H) - 40) { pie(doc, W, H, M, empresa); doc.addPage(); y = M + 10; }
   autoTable(doc as any, {
     startY: y,
     head: [filaPdf(['ENTREGA:', 'RECIBE:'])],
@@ -151,12 +158,12 @@ export async function verActaEntregaPdf(
   y = ((doc as any).lastAutoTable?.finalY ?? y) + 10;
   doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...GRIS);
   doc.text(textoPdf(`Acta ${acta.numero} · entrega del ${fmtDate(acta.fecha)} · ${items.length} ítem(s) · generada por el sistema MGG`), M, y);
-  pie(doc, W, H, M);
+  pie(doc, W, H, M, empresa);
 
   // ── Anexo fotográfico ──
   if (fotos.length) {
     doc.addPage();
-    let ya = membrete(doc, logo, M);
+    let ya = membrete(doc, logo, M, empresa ? empresa.rif ?? '' : 'J-50221930-7');
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.setTextColor(...TINTA);
     doc.text(textoPdf('ANEXO FOTOGRÁFICO:'), W / 2, ya + 4, { align: 'center' });
     ya += 24;
@@ -175,7 +182,7 @@ export async function verActaEntregaPdf(
         doc.addImage(f.dataUrl, props.fileType || 'JPEG', x + (col - w) / 2, yy, w, h);
       } catch { /* una foto ilegible no tumba el acta */ }
     });
-    pie(doc, W, H, M);
+    pie(doc, W, H, M, empresa);
   }
 
   previewPdfDoc(doc, `acta-asignacion-${acta.numero}.pdf`);

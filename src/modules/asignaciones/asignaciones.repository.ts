@@ -26,6 +26,7 @@ import {
 const TABLE = 'asignaciones';
 
 export interface AsignacionInput {
+  empresa_clave?: string | null;
   personal_id: string;
   tipo: string;
   descripcion: string;
@@ -142,6 +143,7 @@ export async function crearAsignacion(
 
   const { data, error } = await supabase.from(TABLE).insert({
     personal_id: input.personal_id,
+    empresa_clave: input.empresa_clave ?? null,
     tipo: input.tipo,
     descripcion: input.descripcion.trim(),
     producto_id: input.producto_id || null,
@@ -254,7 +256,7 @@ export async function crearEntrega(
   if (primero) {
     try {
       acta = await crearActa({
-        numero: datos.numero, fecha: primero.fecha_asignacion, personal_id: primero.personal_id,
+        numero: datos.numero, fecha: primero.fecha_asignacion, personal_id: primero.personal_id, empresa_clave: primero.empresa_clave,
         entrega: datos.entrega, observaciones: primero.observaciones, historico: primero.historico,
       }, a);
     } catch (e) {

@@ -1,3 +1,5 @@
+import { ImportarAsignacionesModal } from './ImportarAsignacionesModal';
+import { SelectorEmpresaAsignaciones, useEmpresasAsignaciones } from './empresasAsignaciones';
 /* ============================================================
    MGG · Asignaciones · La pantalla
 
@@ -54,7 +56,13 @@ export function AsignacionesPage() {
   const actor = user?.email ?? 'sistema';
   const actorName = appUser?.nombre ?? null;
 
-  const [lista, setLista] = useState<Asignacion[]>([]);
+  const [importando, setImportando] = useState(false);
+  const [listaCompleta, setLista] = useState<Asignacion[]>([]);
+  const { empresa, empresas, error: errorEmpresas, elegir: elegirEmpresa, recargar: recargarEmpresas } = useEmpresasAsignaciones();
+  const lista = useMemo(() => empresa ? listaCompleta.filter((a) => a.empresa_clave === empresa.clave) : listaCompleta, [listaCompleta, empresa]);
+  useRealtime(['admin_empresas'], () => { void recargarEmpresas(); });
+  const empresaDe = (clave?: string | null) => empresas.find((e) => e.clave === clave);
+
   const [personal, setPersonal] = useState<Personal[]>([]);
   // Catálogo de vehículos (07-10-2026): para la 🪪 autorización de circulación y su ventana.
   const [vehiculos, setVehiculos] = useState<Vehiculo[]>([]);
@@ -65,7 +73,7 @@ export function AsignacionesPage() {
   async function verAutorizacion(a: Asignacion) {
     try {
       const { verAutorizacionVehiculoPdf } = await import('./autorizacionVehiculoPdf');
-      await verAutorizacionVehiculoPdf(a, personaPorId.get(a.personal_id) ?? null, vehiculos.find((v) => v.id === a.vehiculo_id) ?? null);
+      await verAutorizacionVehiculoPdf(a, personaPorId.get(a.personal_id) ?? null, vehiculos.find((v) => v.id === a.vehiculo_id) ?? null, empresaDe(a.empresa_clave));
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar la autorización', 'error'); }
   }
   const [productos, setProductos] = useState<Producto[]>([]);
@@ -91,7 +99,7 @@ export function AsignacionesPage() {
     setLoading(true);
     const [as, ps, pr, ex, ac] = await Promise.all([
       listAsignaciones().catch((e) => { toast(e instanceof Error ? e.message : 'No se pudieron cargar las asignaciones', 'error'); return [] as Asignacion[]; }),
-      listPersonal().catch(() => [] as Personal[]),
+      listPersonal(false, 'TODAS').catch(() => [] as Personal[]),
       listProductos().catch(() => [] as Producto[]),
       listExistencias().catch(() => [] as Existencia[]),
       listActas().catch((e) => { if (esTablaFaltante(e)) setActasSinInstalar(true); return [] as ActaAsignacion[]; }),
@@ -104,7 +112,7 @@ export function AsignacionesPage() {
   useRealtime(['asignaciones', 'asignaciones_actas', 'personal', 'existencias'], () => { void recargar(); });
 
   const actaPorId = useMemo(() => new Map(actas.map((a) => [a.id, a])), [actas]);
-  const actasNumeros = useMemo(() => actas.map((a) => a.numero), [actas]);
+  const actasNumeros = useMemo(() => actas.filter((a) => !empresa || a.empresa_clave === empresa.clave).map((a) => a.numero), [actas, empresa]);
   // La ventana del acta se refresca sola cuando llega un cambio (realtime o propio).
   useEffect(() => { if (verActa) { const n = actaPorId.get(verActa.id); if (n && n !== verActa) setVerActa(n); } }, [actaPorId, verActa]);
   const itemsDeActa = useCallback((actaId: string) => lista.filter((a) => a.acta_id === actaId), [lista]);
@@ -141,8 +149,9 @@ export function AsignacionesPage() {
         toast('Asignación corregida', 'success');
         setForm(null);
       } else {
+        if (!empresa?.activa) throw new Error('Selecciona una empresa activa para registrar la asignación.');
         const { creadas, fallidas, acta, avisoActa } = await crearEntrega(
-          inputs, datosActa ?? { entrega: null, numero: '', fotos: [] }, quien, { actor, actorName },
+          inputs.map((a) => ({ ...a, empresa_clave: empresa.clave })), datosActa ?? { entrega: null, numero: '', fotos: [] }, quien, { actor, actorName },
         );
         // Una tanda puede salir a medias: lo que ya entró movió inventario y
         // está bien. Se dice qué entró y qué no, en vez de un «error» pelado.
@@ -174,13 +183,13 @@ export function AsignacionesPage() {
       && (!filtro.desde || (a.fecha_asignacion ?? '') >= filtro.desde)
       && (!filtro.hasta || (a.fecha_asignacion ?? '') <= filtro.hasta));
     try {
-      await verHistorialAsignacionesPdf(persona, suyas, { desde: filtro.desde, hasta: filtro.hasta });
+      await verHistorialAsignacionesPdf(persona, suyas, { desde: filtro.desde, hasta: filtro.hasta }, empresa);
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'); }
   }
 
   async function verConsolidado() {
     try {
-      await verConsolidadoAsignacionesPdf(visibles, nombreDe, { desde: filtro.desde, hasta: filtro.hasta });
+      await verConsolidadoAsignacionesPdf(visibles, nombreDe, { desde: filtro.desde, hasta: filtro.hasta }, empresa);
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'); }
   }
 
@@ -194,7 +203,16 @@ export function AsignacionesPage() {
             Lo que <strong>sale del inventario</strong> se descuenta del almacén; lo <strong>retornable</strong> queda pendiente hasta que lo devuelvan.
           </p>
         </div>
+        <SelectorEmpresaAsignaciones empresas={empresas} empresa={empresa} error={errorEmpresas}
+          elegir={(clave) => { setImportando(false); elegirEmpresa(clave); }} gestionar={can('administracion', 'full')} recargar={recargarEmpresas} />
+        {canWrite && <button type="button" className="btn btn-ghost" disabled={!empresa?.activa}
+          title="Selecciona una empresa activa para importar" onClick={() => setImportando(true)}>Importar asignaciones</button>}
       </div>
+
+      {canWrite && !empresa?.activa && <p className="muted">Selecciona una empresa activa para registrar o importar asignaciones.</p>}
+      {importando && empresa?.activa && <ImportarAsignacionesModal empresa={empresa} personal={personal}
+        numeros={actas.filter((a) => a.empresa_clave === empresa.clave).map((a) => a.numero)}
+        onClose={() => setImportando(false)} onChanged={() => void recargar()} />}
 
       {actasSinInstalar && (
         <div className="aviso warning" style={{ marginBottom: '1rem' }}>
@@ -330,7 +348,7 @@ export function AsignacionesPage() {
       {/* ── Acciones ── */}
       <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
         {canWrite && (
-          <button className="btn btn-primary" onClick={() => setForm({ abierto: true, editando: null })}>
+          <button className="btn btn-primary" disabled={!empresa?.activa} title={!empresa?.activa ? "Selecciona una empresa activa para registrar" : undefined} onClick={() => setForm({ abierto: true, editando: null })}>
             + Registrar asignación
           </button>
         )}
@@ -386,6 +404,7 @@ export function AsignacionesPage() {
                   <td>{iconoTipo(a.tipo)} {labelTipo(a.tipo)}</td>
                   <td>
                     {a.descripcion}
+                    {!empresa && a.empresa_clave && <small className="muted" style={{ display: 'block' }}>{empresaDe(a.empresa_clave)?.nombre ?? a.empresa_clave}</small>}
                     {(a.serial || a.numero_linea || Number(a.cantidad) > 1) && (
                       <div className="muted" style={{ fontSize: '.72rem' }}>
                         {[
@@ -462,7 +481,7 @@ export function AsignacionesPage() {
       )}
 
       {verActa && (
-        <ActaModal acta={verActa} items={itemsDeActa(verActa.id)} personal={personal} canWrite={canWrite} actor={actor}
+        <ActaModal empresa={empresaDe(verActa.empresa_clave)} acta={verActa} items={itemsDeActa(verActa.id)} personal={personal} canWrite={canWrite} actor={actor}
           onClose={() => setVerActa(null)} onChanged={recargar} />
       )}
 

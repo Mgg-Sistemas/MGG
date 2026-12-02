@@ -1,3 +1,4 @@
+import type { Empresa } from '@/modules/administracion/admin.repository';
 /* ============================================================
    MGG · Asignaciones · La ventana del acta de entrega
 
@@ -21,7 +22,8 @@ import {
 } from './actas.repository';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 
-export function ActaModal({ acta: inicial, items, personal, canWrite, actor, onClose, onChanged }: {
+export function ActaModal({ empresa, acta: inicial, items, personal, canWrite, actor, onClose, onChanged }: {
+  empresa?: Empresa;
   acta: ActaAsignacion;
   items: Asignacion[];
   personal: Personal[];
@@ -101,7 +103,7 @@ export function ActaModal({ acta: inicial, items, personal, canWrite, actor, onC
         catch { /* una foto que no baja no frena el acta */ }
       }
       const { verActaEntregaPdf } = await import('./actaEntregaPdf');
-      await verActaEntregaPdf(acta, items, recibe, fotos);
+      await verActaEntregaPdf(acta, items, recibe, fotos, empresa);
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el acta', 'error'); }
     finally { setOcupado(null); }
   }
