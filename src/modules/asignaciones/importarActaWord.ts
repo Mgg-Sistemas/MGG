@@ -1,0 +1,167 @@
+import { strFromU8, unzipSync } from 'fflate';
+import type { Empresa } from '@/modules/administracion/admin.repository';
+import { MAX_FOTOS_ACTA } from './actas';
+import type { ActaHistorica } from './importarAsignaciones';
+
+interface PersonaWord {
+  id: string; nombre: string; apellido?: string | null; cedula?: string | null;
+}
+
+export interface ActaWord {
+  numero: string;
+  fecha: string;
+  empresaNombre: string;
+  trabajador: string;
+  cedula: string;
+  entregaNombre: string;
+  entregaCedula: string;
+  entregaCargo: string;
+  descripcion: string;
+  cantidad: number;
+  serial: string;
+  linea: string;
+  operador: string;
+  retornable: boolean;
+  observaciones: string;
+}
+
+const normalizar = (valor: string) => valor.normalize('NFD').replace(/\p{M}/gu, '')
+  .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const digitos = (valor: string) => valor.replace(/\D/g, '');
+const meses = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split(' ');
+
+function leerFecha(texto: string): string {
+  const fecha = texto.match(/\b(\d{1,2})\s+de\s+([a-z]+)\s+del?\s+(\d{4})\b/i);
+  const numerica = texto.match(/\b(?:(\d{4})-(\d{2})-(\d{2})|(\d{1,2})\/(\d{1,2})\/(\d{4}))\b/);
+  const iso = fecha
+    ? `${fecha[3]}-${String(meses.indexOf(fecha[2].toLowerCase()) + 1).padStart(2, '0')}-${fecha[1].padStart(2, '0')}`
+    : numerica?.[1] ? numerica[0]
+      : numerica ? `${numerica[6]}-${numerica[5].padStart(2, '0')}-${numerica[4].padStart(2, '0')}` : '';
+  if (!iso) return '';
+  const d = new Date(iso + 'T12:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : '';
+}
+
+/** Formato narrativo del acta de entrega de línea telefónica. */
+export function analizarTextoActaWord(parrafos: readonly string[]): ActaWord {
+  const texto = parrafos.join('\n');
+  const encabezado = parrafos.find((p) => /\basignaci[oó]n\s+(?:n[°ºo.]\s*)?\d{3,}-\d{4}\b/i.test(p)) ?? '';
+  const numero = encabezado.match(/\b\d{3,}-\d{4}\b/)?.[0] ?? '';
+  const entrega = texto.match(/quien\s+suscribe[,\s]+([^,\n]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)\s*,\s*(.*?)(?:\s+de\s+la\s+empresa\s+|\s+empresa\s+)(.+?)\s*[.,]?\s*(?:(?:le\s+)?hace\s+entrega|(?:hago|realizo)\s+entrega)/is);
+  const recibe = texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?[ \t]*(?:la\s+ciudadana\s*:?|el\s+ciudadano\s*:?)?\s*([^,\n:]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)/i);
+  const epigrafe = recibe ? texto.slice((recibe.index ?? 0) + recibe[0].length) : '';
+  const item = epigrafe.match(/(?:\(\s*(\d+)\s*\)|\b(\d+)\b)\s+(l[ií]neas?\s+[^.\n]+?)(?=\s+(?:la|las|el|los)\s+cual(?:es)?\b|\s*\. |\s*\.\s*$)/i);
+  const linea = [...epigrafe.matchAll(/\b(?:nro\.?|n[uú]mero(?:\s+de\s+l[ií]nea)?|l[ií]nea)\s*:\s*(\+?\d[\d .()-]{5,}\d)/gi)];
+  const serial = [...epigrafe.matchAll(/\bserial\s*:\s*([\da-z-]+)/gi)];
+  const descripcion = item?.[3]?.trim() ?? '';
+  const operador = descripcion.match(/\b(Digitel|Movistar|Movilnet)\b/i)?.[0]?.toUpperCase() ?? '';
+  const textoDevolucion = epigrafe.match(/(?:devoluci[oó]n|devolver)[^.\n]+/i)?.[0] ?? '';
+  return {
+    numero, fecha: leerFecha(texto), empresaNombre: entrega?.[4]?.trim().replace(/[.,]$/, '') ?? '',
+    trabajador: recibe?.[1]?.trim() ?? '', cedula: recibe?.[2]?.trim() ?? '',
+    entregaNombre: entrega?.[1]?.trim() ?? '', entregaCedula: entrega?.[2]?.trim() ?? '',
+    entregaCargo: entrega?.[3]?.trim() ?? '',
+    descripcion, cantidad: Number(item?.[1] ?? item?.[2] ?? 0),
+    serial: serial.length === 1 ? serial[0][1] : '',
+    linea: linea.length === 1 ? linea[0][1].trim() : '',
+    operador, retornable: Boolean(textoDevolucion), observaciones: textoDevolucion,
+  };
+}
+
+export function resolverActaWord(
+  borrador: ActaWord, empresas: readonly Empresa[], personal: readonly PersonaWord[],
+  actasExistentes: readonly { empresa_clave?: string | null; numero: string }[],
+): { acta: ActaHistorica | null; problemas: string[]; empresa: Empresa | null; persona: PersonaWord | null } {
+  const candidatas = empresas.filter((e) => normalizar(e.nombre) === normalizar(borrador.empresaNombre));
+  const empresa = candidatas.length === 1 ? candidatas[0] : null;
+  const ci = digitos(borrador.cedula);
+  const candidatasPersona = ci ? personal.filter((p) => digitos(p.cedula ?? '') === ci) : [];
+  const persona = candidatasPersona.length === 1 ? candidatasPersona[0] : null;
+  const problemas: string[] = [];
+  if (!empresa?.activa) problemas.push('La empresa emisora debe coincidir con una empresa activa de Administración.');
+  if (!persona) problemas.push('La cédula del destinatario debe coincidir con una sola ficha de Personal.');
+  else if (normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
+    problemas.push('El nombre del documento difiere del nombre de la ficha con esa cédula.');
+  }
+  if (!borrador.numero || !borrador.fecha) problemas.push('No se pudo identificar el número o la fecha del acta.');
+  if (!borrador.descripcion || !Number.isSafeInteger(borrador.cantidad) || borrador.cantidad <= 0 || !borrador.linea) {
+    problemas.push('No se pudo identificar de forma inequívoca la línea y su cantidad. Revisa el documento o usa la plantilla CSV.');
+  }
+  if (!borrador.serial) problemas.push('No se pudo identificar un único serial.');
+  if (empresa && actasExistentes.some((a) => a.empresa_clave === empresa.clave && a.numero === borrador.numero)) {
+    problemas.push(`El acta ${borrador.numero} ya existe en esta empresa.`);
+  }
+  if (problemas.length || !empresa || !persona) return { acta: null, problemas, empresa, persona };
+  return {
+    empresa, persona, problemas,
+    acta: {
+      empresa_clave: empresa.clave, numero: borrador.numero, fecha: borrador.fecha,
+      personal_id: persona.id, trabajador: `${persona.nombre} ${persona.apellido ?? ''}`.trim(),
+      entrega_nombre: borrador.entregaNombre, entrega_cedula: borrador.entregaCedula, entrega_cargo: borrador.entregaCargo,
+      observaciones: borrador.observaciones,
+      items: [{
+        categoria: 'linea', descripcion: borrador.descripcion, cantidad: borrador.cantidad,
+        unidad: 'UND', serial: borrador.serial, numero_linea: borrador.linea,
+        operador: borrador.operador, retornable: borrador.retornable,
+      }],
+    },
+  };
+}
+
+const NS_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MIME: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
+
+function xml(data: Uint8Array | undefined): Document {
+  if (!data) throw new Error('Falta el contenido del documento Word.');
+  const texto = strFromU8(data);
+  if (/<!DOCTYPE|<!ENTITY/i.test(texto)) throw new Error('El Word contiene una declaración XML incompatible.');
+  const doc = new DOMParser().parseFromString(texto, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('El contenido del Word no se pudo leer.');
+  return doc;
+}
+
+export async function leerActaWord(file: File): Promise<{ borrador: ActaWord; anexos: File[] }> {
+  let total = 0;
+  const fs = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (entrada) => {
+    const ruta = entrada.name;
+    if (ruta !== 'word/document.xml' && ruta !== 'word/_rels/document.xml.rels' && !/^word\/media\/[^/]+$/.test(ruta)) return false;
+    total += entrada.originalSize;
+    if (entrada.originalSize > 10 * 1024 * 1024 || total > 40 * 1024 * 1024) throw new Error('El contenido del Word excede el tamaño permitido.');
+    return true;
+  } });
+  const doc = xml(fs['word/document.xml']);
+  const cuerpo = doc.getElementsByTagNameNS('*', 'body')[0];
+  if (!cuerpo) throw new Error('No se encontró el cuerpo del acta.');
+  const parrafos = Array.from(cuerpo.getElementsByTagNameNS('*', 'p'));
+  const texto = parrafos.map((p) => Array.from(p.getElementsByTagNameNS('*', 't')).map((t) => t.textContent ?? '').join('').trim());
+  const inicio = texto.findIndex((p) => /\banexos?\s+fotograficos?\b/.test(normalizar(p)));
+  const ids = new Set<string>();
+  if (inicio >= 0) for (const p of parrafos.slice(inicio)) {
+    for (const b of Array.from(p.getElementsByTagNameNS('*', 'blip'))) {
+      const id = b.getAttributeNS(NS_REL, 'embed');
+      if (id) ids.add(id);
+      else if (b.getAttributeNS(NS_REL, 'link')) throw new Error('El anexo debe contener imágenes incrustadas en Word.');
+    }
+    for (const b of Array.from(p.getElementsByTagNameNS('*', 'imagedata'))) {
+      const id = b.getAttributeNS(NS_REL, 'id');
+      if (id) ids.add(id);
+    }
+  }
+  if (ids.size > MAX_FOTOS_ACTA) throw new Error(`El acta admite hasta ${MAX_FOTOS_ACTA} fotos en el anexo.`);
+  const anexos: File[] = [];
+  if (ids.size) {
+    const rels = Array.from(xml(fs['word/_rels/document.xml.rels']).getElementsByTagNameNS('*', 'Relationship'));
+    for (const id of ids) {
+      const rel = rels.find((r) => r.getAttribute('Id') === id);
+      const target = rel?.getAttribute('Target') ?? '';
+      if (rel?.getAttribute('TargetMode') === 'External' || !/^media\/[\w.-]+$/.test(target)) {
+        throw new Error('El anexo debe contener imágenes incrustadas en Word.');
+      }
+      const type = MIME[target.split('.').pop()?.toLowerCase() ?? ''];
+      const data = fs['word/' + target];
+      if (!type || !data?.length) throw new Error('El anexo contiene una imagen incompatible o faltante.');
+      anexos.push(new File([new Uint8Array(data).buffer], `Anexo-${anexos.length + 1}.${target.split('.').pop()}`, { type }));
+    }
+  }
+  return { borrador: analizarTextoActaWord(texto), anexos };
+}

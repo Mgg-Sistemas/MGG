@@ -131,20 +131,38 @@ export async function eliminarActa(acta: ActaAsignacion): Promise<void> {
 /* ───────────── Anexo fotográfico ───────────── */
 
 /** Sube hasta 4 fotos (en total) al anexo del acta y las anota en la fila. */
+export async function obtenerActa(id: string): Promise<ActaAsignacion> {
+  const { data, error } = await supabase.from(TABLE).select('*').eq('id', id).single();
+  if (error) throw err(error, 'No se pudo abrir el acta guardada.');
+  return normalizar(data as Record<string, unknown>);
+}
+
 export async function subirFotosActa(acta: ActaAsignacion, archivos: File[]): Promise<ActaAsignacion> {
   const mal = errorFotosActa(archivos, acta.fotos.length);
   if (mal) throw new Error(mal);
   const nuevas: FotoActa[] = [];
-  for (const f of archivos.slice(0, MAX_FOTOS_ACTA - acta.fotos.length)) {
-    const path = `asignaciones/${acta.id}/foto-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${nombreSeguro(f.name)}`;
-    const { error } = await supabase.storage.from(BUCKET).upload(path, f, { upsert: false, contentType: f.type || 'image/jpeg' });
-    if (error) throw new Error(`No se pudo subir «${f.name}»: ${error.message}`);
-    nuevas.push({ path, filename: f.name });
+  let guardandoLista = false;
+  try {
+    for (const f of archivos.slice(0, MAX_FOTOS_ACTA - acta.fotos.length)) {
+      const path = `asignaciones/${acta.id}/foto-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${nombreSeguro(f.name)}`;
+      const { error } = await supabase.storage.from(BUCKET).upload(path, f, { upsert: false, contentType: f.type || 'image/jpeg' });
+      if (error) throw new Error(`No se pudo subir «${f.name}»: ${error.message}`);
+      nuevas.push({ path, filename: f.name });
+    }
+    const fotos = [...acta.fotos, ...nuevas].slice(0, MAX_FOTOS_ACTA);
+    guardandoLista = true;
+    const { data, error } = await supabase.from(TABLE).update({ fotos, updated_at: new Date().toISOString() }).eq('id', acta.id).select('*').single();
+    if (error) throw err(error, 'No se pudieron anotar las fotos.');
+    return normalizar(data as Record<string, unknown>);
+  } catch (e) {
+    if (!guardandoLista && nuevas.length) {
+      await supabase.storage.from(BUCKET).remove(nuevas.map((f) => f.path)).catch(() => undefined);
+    } else if (guardandoLista) {
+      const actual = await obtenerActa(acta.id).catch(() => null);
+      if (actual && nuevas.every((f) => actual.fotos.some((x) => x.path === f.path))) return actual;
+    }
+    throw e;
   }
-  const fotos = [...acta.fotos, ...nuevas].slice(0, MAX_FOTOS_ACTA);
-  const { data, error } = await supabase.from(TABLE).update({ fotos, updated_at: new Date().toISOString() }).eq('id', acta.id).select('*').single();
-  if (error) throw err(error, 'No se pudieron anotar las fotos.');
-  return normalizar(data as Record<string, unknown>);
 }
 
 export async function quitarFotoActa(acta: ActaAsignacion, path: string): Promise<ActaAsignacion> {

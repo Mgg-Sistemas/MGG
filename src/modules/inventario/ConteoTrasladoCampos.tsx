@@ -45,7 +45,7 @@ export function ConteoTrasladoCampos({ items, disabled, onChange }: {
                   onChange={(e) => actualizar(indice, { motivo: e.target.value, confirmado: null })} />
               </div>
             )}
-            <button type="button" className="btn btn-ghost btn-grande" disabled={!valido || Boolean(fila.confirmado)}
+            <button type="button" className={`btn btn-primary btn-grande${fila.confirmado ? ' surt-conteo-confirmado' : ''}`} disabled={!valido || Boolean(fila.confirmado)}
               onClick={() => actualizar(indice, { confirmado: valido })}>
               {fila.confirmado ? '✓ Confirmado' : 'Confirmar producto'}
             </button>

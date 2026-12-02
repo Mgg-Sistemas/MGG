@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import type { Empresa } from '@/modules/administracion/admin.repository';
+import { analizarTextoActaWord, resolverActaWord } from './importarActaWord';
+
+const parrafos = [
+  'Puerto Ordaz, 19 de Febrero del 2026',
+  'ASIGNACIÓN 001-2026',
+  'Quien suscribe, ANA PRUEBA, titular de la cédula de identidad N° V-11.111.111, Gerente de la Empresa ALFA SERVICIOS C.A. Le hace entrega a la Ciudadana: MARÍA PÉREZ, Cédula de Identidad N° V-22.222.222, una (1) línea Digitel POSTPAGO La cual posee las siguientes especificaciones: Serial: 000001AB. Nro: 0422-0000001. Con devolución inmediata.',
+];
+const empresas = [{ id: 'e', clave: 'ALFA', nombre: 'Alfa Servicios, C.A.', activa: true, rif: null, moneda: null, logoPath: null, orden: 1 }] satisfies Empresa[];
+const personal = [{ id: 'p', nombre: 'MARIA', apellido: 'PÉREZ', cedula: 'V-22222222' }];
+
+describe('carga de actas Word de telefonía', () => {
+  const borrador = analizarTextoActaWord(parrafos);
+
+  it('usa la empresa del emisor, fecha y cédula, y conserva los identificadores como texto', () => {
+    const r = resolverActaWord(borrador, empresas, personal, []);
+    expect(r.problemas).toEqual([]);
+    expect(r.acta).toMatchObject({ numero: '001-2026', fecha: '2026-02-19', empresa_clave: 'ALFA', personal_id: 'p', entrega_cargo: 'Gerente' });
+    expect(r.acta?.items).toEqual([expect.objectContaining({ serial: '000001AB', numero_linea: '0422-0000001', cantidad: 1, retornable: true })]);
+  });
+
+  it('evita guardar duplicados aunque el documento siga disponible para revisar', () => {
+    const r = resolverActaWord(borrador, empresas, personal, [{ empresa_clave: 'ALFA', numero: '001-2026' }]);
+    expect(r.acta).toBeNull();
+    expect(r.problemas.join()).toMatch(/ya existe/);
+    expect(r.empresa?.clave).toBe('ALFA');
+  });
+
+  it('bloquea emisores desconocidos y coincidencias de cédula con otro nombre', () => {
+    const r = resolverActaWord(borrador, [], [{ ...personal[0], nombre: 'OTRA' }], []);
+    expect(r.problemas.join()).toMatch(/emisora/);
+    expect(r.problemas.join()).toMatch(/nombre/);
+    expect(r.acta).toBeNull();
+  });
+});
