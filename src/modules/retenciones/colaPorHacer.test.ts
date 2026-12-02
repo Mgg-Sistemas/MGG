@@ -326,12 +326,12 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
         facturasCompras: [
           mockFacturaOrigen('cd-1', {
             adjuntoId: 'adj-cd-1',
-            origen: { tipo: 'compra_directa', id: 'cd-1', codigo: 'CD-2026-0010' },
+            origen: { tipo: 'compra_directa', id: 'cd-1' },
             nombre: 'fact_cd.pdf',
           }),
           mockFacturaOrigen('sd-1', {
             adjuntoId: 'adj-sd-1',
-            origen: { tipo: 'servicio_directo', id: 'sd-1', codigo: 'SD-2026-0005' },
+            origen: { tipo: 'servicio_directo', id: 'sd-1' },
             nombre: 'fact_sd.pdf',
           }),
         ],

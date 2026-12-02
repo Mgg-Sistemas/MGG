@@ -126,7 +126,7 @@ export function resolverArchivoFacturaOrden(
       path: dlv.path,
     };
   }
-  if (o.factura_path && origenFactura({ factura_path: o.factura_path, historial: o.historial, pagada_en: o.pagada_en }) !== 'tesoreria') {
+  if (o.factura_path && origenFactura({ factura_path: o.factura_path, historial: o.historial ?? [], pagada_en: o.pagada_en }) !== 'tesoreria') {
     return {
       nombre: o.factura_nombre || nombreArchivo(o.factura_path) || 'Factura de compra',
       bucket: 'compras-oc',
