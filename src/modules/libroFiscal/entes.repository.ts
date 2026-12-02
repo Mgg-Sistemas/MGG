@@ -247,9 +247,21 @@ export async function opcionesImpuestoEnte(): Promise<{ clave: ClaveImpuesto; no
   }));
 }
 
+const PREFIJO_PUBLICO_LOGOS = '/storage/v1/object/public/retenciones-logos/';
+
+/** Extrae la ruta dentro del bucket `retenciones-logos` aunque venga de una URL pública heredada. */
+export function extraerRutaLogo(ruta: string): string {
+  const idx = ruta.indexOf(PREFIJO_PUBLICO_LOGOS);
+  if (idx >= 0) {
+    return decodeURIComponent(ruta.slice(idx + PREFIJO_PUBLICO_LOGOS.length).split('?')[0]);
+  }
+  return ruta;
+}
+
 /** URL firmada (10 minutos) de una imagen del bucket. */
 export async function urlImagen(ruta: string): Promise<string> {
-  const { data, error } = await supabase.storage.from(BUCKET_LOGOS).createSignedUrl(ruta, 60 * 10);
+  const limpia = extraerRutaLogo(ruta);
+  const { data, error } = await supabase.storage.from(BUCKET_LOGOS).createSignedUrl(limpia, 60 * 10);
   if (error) throw errorRetencion(error, 'No se pudo abrir la imagen.');
   return data.signedUrl;
 }

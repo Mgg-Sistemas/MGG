@@ -88,12 +88,13 @@ export function ordenAplicaRetencion(
 /** Nuevo flujo (30/10/2026): la OC que se retiene DESPUÉS de pagar llega a Retenciones
  *  recién cuando Tesorería la paga; mientras espera el pago no se muestra aquí. */
 export function esperaPagoParaRetener(o: Pick<Orden, 'estado' | 'retencion_momento'>): boolean {
-  return o.retencion_momento === 'despues_de_pagar' && (o.estado === 'confirmada_metodo' || o.estado === 'oc_aprobada');
+  const esDespues = o.retencion_momento === 'despues_de_pagar' || o.retencion_momento === 'despues';
+  return esDespues && (o.estado === 'confirmada_metodo' || o.estado === 'oc_aprobada');
 }
 
 export function labelRetencionMomento(v?: string | null): string {
-  return v === 'antes_de_pagar' ? '🔻 Antes de pagar (Tesorería paga el neto)'
-    : v === 'despues_de_pagar' ? '🔺 Después de pagar (Tesorería paga completo)'
+  return (v === 'antes_de_pagar' || v === 'antes') ? '🔻 Antes de pagar (Tesorería paga el neto)'
+    : (v === 'despues_de_pagar' || v === 'despues') ? '🔺 Después de pagar (Tesorería paga completo)'
     : '';
 }
 

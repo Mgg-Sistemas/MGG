@@ -34,8 +34,16 @@ const RENGLONES: { impuesto: ClaveImpuesto | null; condicion: CondicionAgente; t
     ayuda: 'El especial también retiene IVA y percibe el IGTF.',
   },
   {
+    impuesto: 'ISLR', condicion: 'agente_retencion', titulo: 'Agente de retención de ISLR (Decreto 1.808)',
+    ayuda: 'Por ley aplica a todas las personas jurídicas pagadoras salvo exoneración explícita.',
+  },
+  {
     impuesto: 'MUNICIPAL', condicion: 'agente_retencion', titulo: 'Agente de retención municipal (ISAE)',
     ayuda: 'Con esta designación formal de la Alcaldía, la empresa retiene Impuesto sobre Actividades Económicas (ISAE) a proveedores.',
+  },
+  {
+    impuesto: 'ESTADAL', condicion: 'agente_retencion', titulo: 'Agente de retención de Timbre Fiscal Estadal',
+    ayuda: 'Activar si la empresa funge como agente de retención del timbre fiscal del estado.',
   },
   {
     impuesto: 'IGTF', condicion: 'agente_percepcion', titulo: 'Agente de percepción de IGTF',

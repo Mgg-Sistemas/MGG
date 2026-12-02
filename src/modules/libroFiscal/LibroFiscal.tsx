@@ -44,7 +44,7 @@ import { ParametrosEntes } from './ParametrosEntes';
 import { ParametrosFirmaSello } from './ParametrosFirmaSello';
 import { ParametrosPerfiles } from './ParametrosPerfiles';
 import { ParametrosRegimen } from './ParametrosRegimen';
-import { usePuedePracticarEmpresa } from './practicaEmpresa';
+import { configConRegimenEfectivo, usePuedePracticarEmpresa } from './practicaEmpresa';
 import { completarRif, formatearRif, rifValido } from '@/shared/lib/rif';
 import { rutaFichaProveedor, textoRifInvalido } from './mensajeRif';
 import { EMPRESA_RIF } from '@/shared/lib/empresa';
@@ -90,7 +90,8 @@ import { useDescartar } from './confirmarDescartar';
 import { p03Disponible, v2rDisponible, buzonDisponible } from './disponibilidad';
 import { RegistrarFacturaRetencion, type SemillaFactura } from './RegistrarFacturaRetencion';
 import { FacturasPorRegistrar } from './FacturasPorRegistrar';
-import { semillaDeFacturaOrigen } from './documentosOrigen.repository';
+import { semillaDeFacturaOrigen, type DatosDirectoExtra } from './documentosOrigen.repository';
+import type { ItemColaPorHacer } from '@/modules/retenciones/colaPorHacer';
 import { nombrePeriodo, periodoEstaCerrado, type PeriodoFiscal } from './periodosRetencion.repository';
 import { CubrirOtrasOrdenes } from './CubrirOtrasOrdenes';
 import { r7Disponible } from './reglas.repository';
@@ -159,7 +160,7 @@ export interface FocoLibro {
   titulo?: string;
 }
 
-export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null }: {
+export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null, colaPendientes, directosExtra }: {
   canWrite?: boolean; actor: string; actorName: string | null; vistaInicial?: VistaLibro;
   /** Foco opcional desde la cola de Retenciones. null = apertura normal del libro. */
   foco?: FocoLibro | null;
@@ -167,6 +168,10 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   empresaId?: string | null;
   /** Multi-empresa: la ficha de la empresa NO-GT (régimen y %); null = GT/single (config global). */
   empresaFicha?: FichaFiscalEmpresa | null;
+  /** Cola unificada «Por hacer» para alinear los selectores del registro de facturas 1:1. */
+  colaPendientes?: ItemColaPorHacer[];
+  /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
+  directosExtra?: Map<string, DatosDirectoExtra>;
 }) {
   const { can } = usePermissions();
   // Abrir el documento de origen en Pedidos: Impuestos conserva `pedidos` (base).
@@ -187,6 +192,11 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   // Una sola fuente, también en el libro. Fecha estable (hoy) para no re-consultar en cada render.
   const hoyRegimen = useMemo(() => hoyVenezuela().slice(0, 10), []);
   const puedePracticarEmpresa = usePuedePracticarEmpresa(empresaFicha, empresaId, hoyRegimen);
+  const esEspecialEmpresaView = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
+  const configEfectivaView = useMemo(
+    () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresaView),
+    [config, puedePracticarEmpresa, esEspecialEmpresaView],
+  );
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [anular, setAnular] = useState<RetencionPracticada | null>(null);
@@ -459,14 +469,11 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
     pendientes: number; registradas: number;
   };
 
-  // Las tarjetas de impuestos obedecen a lo que la empresa activa estipuló en Parámetros (y retenciones existentes)
+  // Las tarjetas superiores muestran todos los impuestos de factura ACTIVOS en `retencion_impuestos`
+  // (IVA, ISLR, ISAE, Estadal; el IGTF se excluye por nota porque es percepción sobre pagos).
   const impuestosTarjeta = useMemo(() => {
-    const activos = soloImpuestosActivos(TIPOS_IMPUESTO.filter((t) => t.key !== 'igtf'), impuestosActivos);
-    return activos.filter((t) =>
-      puedePracticarEmpresa(t.key as TipoImpuesto, config) ||
-      visibles.some((r) => r.tipo === t.key && !r.anulada)
-    );
-  }, [impuestosActivos, puedePracticarEmpresa, config, visibles]);
+    return soloImpuestosActivos(TIPOS_IMPUESTO.filter((t) => t.key !== 'igtf'), impuestosActivos);
+  }, [impuestosActivos]);
 
   const agruparPorProveedor = useCallback((fuente: RetencionPracticada[]): ProveedorAgrupado[] => {
     const provMap = new Map<string, Map<string, FacturaAgrupada>>();
@@ -970,7 +977,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                   </div>
                 </header>
                 {facturasVis.map((f) => {
-                  const casillasValidas = impuestosTarjeta.filter((t) => f.retenciones.has(t.key as TipoImpuesto) || puedePracticarEmpresa(t.key as TipoImpuesto, config));
+                  const casillasValidas = impuestosTarjeta.filter((t) => f.retenciones.has(t.key as TipoImpuesto) || puedePracticarEmpresa(t.key as TipoImpuesto, configEfectivaView));
                   const nCasillas = casillasValidas.length || 1;
                   const totalRet = [...f.retenciones.values()].reduce((a, r) => a + (!r.anulada ? enBs(r) : 0), 0);
                   return (
@@ -1088,7 +1095,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                                       proveedorRif: prov.rif,
                                       moneda: f.moneda,
                                       renglones,
-                                      archivoUrl: retConArchivo?.comprobantePath ? supabase.storage.from('comprobantes').getPublicUrl(retConArchivo.comprobantePath).data.publicUrl : undefined,
+                                      archivoUrl: retConArchivo?.comprobantePath ? supabase.storage.from('compras-oc').getPublicUrl(retConArchivo.comprobantePath).data.publicUrl : undefined,
                                       archivoNombre: retConArchivo?.comprobanteNombre ?? undefined,
                                       onClose: () => setFacturaEnsambladaData(null),
                                     });
@@ -1106,7 +1113,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                         role="group" aria-label={`Retenciones de la factura ${f.num}`}>
                         {casillasValidas.map((t) => {
                           const r = f.retenciones.get(t.key as TipoImpuesto);
-                          const aplica = puedePracticarEmpresa(t.key as TipoImpuesto, config);
+                          const aplica = puedePracticarEmpresa(t.key as TipoImpuesto, configEfectivaView);
                           if (!r) {
                             if (!aplica) {
                               return null;
@@ -1123,7 +1130,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                                         const retencionConArchivo = [...f.retenciones.values()].find((rv) => !!rv.comprobantePath);
                                         const retenerAdjunto = retencionConArchivo?.comprobantePath ? {
                                           nombre: retencionConArchivo.comprobanteNombre || `Factura ${f.num}`,
-                                          bucket: 'comprobantes',
+                                          bucket: 'compras-oc',
                                           path: retencionConArchivo.comprobantePath,
                                         } : null;
                                         if (conFacturaVarias && f.documentoId) {
@@ -1135,7 +1142,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                                           }
                                           const pendientesGt = impuestosTarjeta
                                             .map((x) => x.key as TipoImpuesto)
-                                            .filter((k) => puedePracticarEmpresa(k, config) && (!f.retenciones.get(k) || f.retenciones.get(k)!.anulada))
+                                            .filter((k) => puedePracticarEmpresa(k, configEfectivaView) && (!f.retenciones.get(k) || f.retenciones.get(k)!.anulada))
                                             .map((k) => tipoAGt(k));
                                           setRetenerSobre({
                                             documentoId: f.documentoId,
@@ -1739,6 +1746,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
       )}
       {facturaVarias && (
         <RegistrarFacturaRetencion actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto} empresaId={empresaId} empresaFicha={empresaFicha}
+          colaPendientes={colaPendientes} directosExtra={directosExtra}
           semilla={retenerSobre ? { documento: retenerSobre, adjunto: retenerSobreAdjunto } : semillaCompra}
           onClose={() => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); }}
           onHecho={async () => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); await reload().catch(() => { /* se reintenta al filtrar */ }); }} />
@@ -2089,15 +2097,21 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
   useEffect(() => { setConceptoId(conceptosDelTipo[0]?.id ?? ''); }, [conceptosDelTipo]);
   const concepto = conceptosDelTipo.find((c) => c.id === conceptoId) ?? null;
 
+  const esEspecialEmpresa = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
+  const configEfectiva = useMemo(
+    () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresa),
+    [config, puedePracticarEmpresa, esEspecialEmpresa],
+  );
+
   // Cuando la practica la empresa, el sistema calcula. Cuando se la
   // practicaron, el número ya está en el comprobante: se copia, no se inventa.
   const calculoHoy: CalculoRetencion = useMemo(() => {
     const base = nDec(baseStr);
-    if (tipo === 'iva') return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(ivaStr), motivos, supuesto }, config);
-    if (tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa: nDec(tasaStr) }, config);
-    if (tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, config);
-    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, config) }, tipo);
-  }, [tipo, baseStr, ivaStr, motivos, supuesto, concepto, config, moneda, tasaStr]);
+    if (tipo === 'iva') return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(ivaStr), motivos, supuesto }, configEfectiva);
+    if (tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa: nDec(tasaStr) }, configEfectiva);
+    if (tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, configEfectiva);
+    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, configEfectiva) }, tipo);
+  }, [tipo, baseStr, ivaStr, motivos, supuesto, concepto, configEfectiva, moneda, tasaStr]);
 
   const esManual = direccion === 'recibida';
 
@@ -2143,7 +2157,11 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       explicacion: r.aplica ? `Calculado con la ${cual}, vigente al ${fechaCorta(facturaFecha)}.` : `No se retiene según la ${cual}: ${r.motivo ?? 'sin motivo'}.`,
     };
   }, [calculoHoy, reglaCalc, facturaFecha]);
-  const bloqueo = direccion === 'practicada' ? motivoNoPuedePracticar(tipo, config) : null;
+  const bloqueo = direccion === 'practicada' && !puedePracticarEmpresa(tipo, configEfectiva)
+    ? (empresaFicha
+      ? `La empresa no practica retención de ${labelImpuesto(tipo)} según su régimen (Parámetros → Régimen).`
+      : (motivoNoPuedePracticar(tipo, configEfectiva) ?? 'La empresa no practica este impuesto según su régimen en Parámetros.'))
+    : null;
   const pctFinal = esManual ? nDec(pctStr) : calculo.porcentaje;
   const montoFinal = esManual
     // Vacío = el calculado; «0» escrito = 0 (y pide el motivo del 0 %). Lo ilegible lo frena «montosIlegibles».
@@ -2168,7 +2186,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     ['Total de la factura o nota de débito', facturaTotalStr, tipo === 'iva' || tipo === 'islr'],
     ['Base imponible', baseStr, true],
     ['IVA de la factura', ivaStr, tipo === 'iva'],
-    ['Sin derecho a crédito IVA', sinDerechoStr, tipo === 'iva' && sinDerechoStr.trim() !== ''],
+    ['Monto exento / Sin derecho IVA', sinDerechoStr, tipo === 'iva' && sinDerechoStr.trim() !== ''],
     ['Tasa', tasaStr, moneda !== 'Bs'],
     ['% retenido', pctStr, esManual],
     ['Monto retenido', montoStr, esManual],
@@ -2231,7 +2249,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
         numeroComprobante: esManual ? (numero.trim() || null) : null,
         conceptoId: esManual ? null : (concepto?.id ?? null),
         conceptoNombre: esManual ? null : (concepto?.nombre ?? null),
-        municipio: municipioDeLinea(tipo, config),
+        municipio: municipioDeLinea(tipo, configEfectiva),
         moneda, tasa: moneda === 'Bs' ? null : tasa,
         facturaTotal: tipo === 'iva' || tipo === 'islr' ? nDec(facturaTotalStr) : null,
         baseImponible: esManual ? nDec(baseStr) : calculo.baseImponible,
@@ -2256,12 +2274,12 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       let r: RetencionPracticada;
       if (elegida) {
         // R10: retener después sobre la factura ya registrada, con una sola línea.
-        const res = await retenerDespues(elegida, [lineaRetenerDespues(nueva)], { actorName, valorUt: config.valorUt });
+        const res = await retenerDespues(elegida, [lineaRetenerDespues(nueva)], { actorName, valorUt: configEfectiva.valorUt });
         const linea = res.lineas.find((l) => l.tipo === tipo) ?? res.lineas[0];
         if (!linea) throw new Error('La base no devolvió la retención registrada.');
         r = linea;
       } else {
-        r = await registrarRetencion(nueva, config);
+        r = await registrarRetencion(nueva, configEfectiva);
       }
       const tipoArchivoFinal = esManual
         ? 'Comprobante de retención recibido'
@@ -2419,8 +2437,8 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           {/* Solo los impuestos activos; con una factura ya registrada elegida, solo sus pendientes. */}
           {soloImpuestosActivos(TIPOS_IMPUESTO, impuestosActivos ?? null)
             .filter((t) => (!precarga || precarga.impuestos.includes(t.key)) && admiteDireccion(fichasImpuesto?.get(t.key), direccion)).map((t) => {
-            const noPuede = direccion === 'practicada' && !puedePracticarEmpresa(t.key, config);
-            const motivoNoPuede = noPuede ? (empresaFicha ? `La empresa no practica retención de ${labelImpuesto(t.key)} según su régimen (Parámetros → Régimen).` : (motivoNoPuedePracticar(t.key, config) ?? '')) : undefined;
+            const noPuede = direccion === 'practicada' && !puedePracticarEmpresa(t.key, configEfectiva);
+            const motivoNoPuede = noPuede ? (empresaFicha ? `La empresa no practica retención de ${labelImpuesto(t.key)} según su régimen (Parámetros → Régimen).` : (motivoNoPuedePracticar(t.key, configEfectiva) ?? '')) : undefined;
             return (
               <label key={t.key} className="card" title={motivoNoPuede} style={{
                 margin: 0, padding: '.4rem .7rem', cursor: noPuede ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '.4rem',
@@ -2611,10 +2629,10 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           </div>
         )}
         {tipo === 'iva' && (
-          <div className="form-row" style={{ flex: '1 1 150px' }}>
-            <label>Sin derecho a crédito IVA</label>
+          <div className="form-row" style={{ flex: '1 1 170px' }}>
+            <label>Monto exento / Sin derecho IVA</label>
             <input className="input mono" value={sinDerechoStr} onChange={(e) => setSinDerechoStr(e.target.value)} inputMode="decimal" placeholder="0,00" />
-            <small className="hint muted">Dato interno; separado de exento.</small>
+            <small className="hint muted">Compras exentas o sin derecho a crédito fiscal IVA (va al comprobante).</small>
           </div>
         )}
         {esManual && (
@@ -2964,6 +2982,7 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
           cfg.esAgenteRetencionIva ? 'IVA' : null,
           cfg.retieneIslr !== false ? 'ISLR' : null,
           cfg.retieneMunicipal === true ? 'ISAE' : null,
+          cfg.retieneEstadal === true ? 'Estadal' : null,
         ].filter(Boolean);
         return `${nEstados} estatus kanban · Retiene: ${imps.length ? imps.join(', ') : 'ninguno'}`;
       }
@@ -3184,6 +3203,19 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
                 <p className="muted" style={{ margin: '.35rem 0 0', fontSize: '.8rem', lineHeight: 1.4 }}>
                   Por defecto desactivado. Activar únicamente si la Alcaldía ha designado formalmente a la empresa como Agente de Retención de Actividades Económicas (ISAE). Si está desactivado, el sistema no considerará el ISAE como pendiente en las facturas de compras.
                 </p>
+                <div style={{ marginTop: '.7rem', paddingTop: '.65rem', borderTop: '1px solid var(--border)' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '.6rem', cursor: 'pointer', fontWeight: 600 }}>
+                    <input
+                      type="checkbox"
+                      checked={cfg.retieneEstadal === true}
+                      onChange={(e) => set('retieneEstadal', e.target.checked)}
+                    />
+                    <span>La empresa practica retenciones de Timbre Fiscal Estadal a proveedores</span>
+                  </label>
+                  <p className="muted" style={{ margin: '.3rem 0 0', fontSize: '.8rem', lineHeight: 1.4 }}>
+                    Activar si la ley estadal designa a la empresa como agente de retención del timbre fiscal del estado.
+                  </p>
+                </div>
               </div>
 
               <div className="card" style={{ background: 'var(--bg-2)', border: '1px solid var(--border)' }}>

@@ -24,6 +24,7 @@ import {
 import { esEmpresaGt } from './empresaActual';
 import { EmpresaEditor } from './EmpresaEditor';
 import { getConfigRetencion, guardarConfigRetencion, type ConfigRetencion } from '@/modules/libroFiscal/retencionesFiscal.repository';
+import { ImagenRetencion } from '@/modules/libroFiscal/ImagenRetencion';
 
 export interface EditorFichasFiscalesEmpresaProps {
   puedeEditar: boolean;
@@ -456,23 +457,8 @@ export function EditorFichasFiscalesEmpresa({
                 {/* Información de la empresa */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '.75rem', flex: '1 1 340px' }}>
                   {e.logoUrl ? (
-                    <div
-                      style={{
-                        width: '44px',
-                        height: '28px',
-                        borderRadius: '4px',
-                        background: '#ffffff',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        overflow: 'hidden',
-                        border: '1px solid rgba(255, 255, 255, 0.15)',
-                        padding: '1px',
-                        flexShrink: 0,
-                      }}
-                      title="Logo propio cargado"
-                    >
-                      <img src={e.logoUrl} alt="Logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
+                    <div title="Logo propio cargado" style={{ flexShrink: 0 }}>
+                      <ImagenRetencion ruta={e.logoUrl} alt="Logo" ancho={44} alto={28} />
                     </div>
                   ) : (
                     <div

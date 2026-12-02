@@ -32,6 +32,7 @@ import { coincideMenu } from '@/shared/ui/menuBusqueda';
 import { useFlujoRevisionAlmacen } from '@/modules/pedidos/revisionAlmacen.repository';
 import { sedesQuePuedeResponder } from '@/modules/pedidos/revisionAlmacen';
 import { sedesDeUsuario } from '@/modules/inventario/sectorizacion';
+import { useNotificacionesGlobalesPush } from '@/shared/ui/useNotificacionesGlobalesPush';
 
 const SIDEBAR_KEY = 'mgg.sidebar.collapsed';
 
@@ -87,6 +88,8 @@ export function AppShell() {
   const { user } = useSession();
   const location = useLocation();
   const { can, role, appUser, isAdmin, soloTelefono, vistasTelefono } = usePermissions();
+  // Vigilante global de recordatorios, buzón móvil y alertas en segundo plano
+  useNotificacionesGlobalesPush();
   // Vistas inmersivas a pantalla completa para conductores en calle (Delivery / Carga Pesada)
   const esVistaInmersiva = location.pathname.startsWith('/app/delivery/telefono') || location.pathname.startsWith('/app/carga-pesada/telefono');
   // Interruptor del flujo SP → Almacén → Compras (config.compras.revision_almacen, arranca apagado).

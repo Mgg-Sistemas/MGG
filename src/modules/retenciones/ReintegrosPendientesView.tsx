@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { cargarConciliacion } from '@/modules/conciliacion/conciliacion.repository';
-import { armarFilaEntrada, ordenLlevaRetencion } from '@/modules/conciliacion/conciliacionEntradas';
+import { armarFilaEntrada, ordenLlevaRetencion, reintegroDeOrden } from '@/modules/conciliacion/conciliacionEntradas';
+import type { Orden } from '@/shared/lib/types';
 import { listRetenciones, type RetencionPracticada } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -37,7 +38,22 @@ export interface ReintegroEsperandoOrden {
   empresaId: string;
 }
 
-/** Carga órdenes con retención desde Conciliación de Entradas de MGG. */
+/** Determina si una orden corresponde a retención post-pago sujeta a reintegro del proveedor.
+ *  Las retenciones `antes` / `antes_de_pagar` ya fueron descontadas por Tesorería al pagar y NO generan reintegro. */
+export function esOrdenReintegroPostPago(
+  o: Partial<Pick<Orden, 'retencion_momento' | 'retencion_modo' | 'historial'>> | null | undefined,
+): boolean {
+  if (!o) return false;
+  if (reintegroDeOrden(o.historial)) return true;
+  if (o.retencion_momento === 'antes' || o.retencion_momento === 'antes_de_pagar') return false;
+  return (
+    o.retencion_momento === 'despues'
+    || o.retencion_momento === 'despues_de_pagar'
+    || o.retencion_modo === 'completo_reembolso'
+  );
+}
+
+/** Carga órdenes con retención post-pago desde Conciliación de Entradas de MGG. */
 export async function cargarOrdenesEsperandoReintegro(): Promise<ReintegroEsperandoOrden[]> {
   const datos = await cargarConciliacion().catch(() => null);
   if (!datos) return [];
@@ -47,7 +63,9 @@ export async function cargarOrdenesEsperandoReintegro(): Promise<ReintegroEspera
     const o = datos.ordenes.get(f.id);
     if (!o) continue;
     if (!(f.retencion.lleva || ordenLlevaRetencion(o))) continue;
-    const fila = armarFilaEntrada(o, f.proveedor, f.tasa, item++, [], f.facturas);
+    if (!esOrdenReintegroPostPago(o)) continue;
+    const tasaEfectiva = f.tasa ?? datos.tasaHoy ?? null;
+    const fila = armarFilaEntrada(o, f.proveedor, tasaEfectiva, item++, f.retencion.fiscales ?? [], f.facturas);
     const empRaw = (o as unknown as { empresa_id?: string | null }).empresa_id;
     const empresaId = empRaw?.trim() || ID_EMPRESA_PRINCIPAL;
     const reint = fila.reintegro;
@@ -310,11 +328,39 @@ export function ReintegrosPendientesView({
         ? await cargarOrdenesEsperandoReintegro().catch(() => [] as ReintegroEsperandoOrden[])
         : [];
 
-      // 2. Comprobantes emitidos en libro fiscal practicado
+      // 2. Comprobantes emitidos en libro fiscal practicado (agrupando múltiples tributos por OC)
       const libroRet = await listRetenciones({ direccion: 'practicada' }).catch(() => [] as RetencionPracticada[]);
-      const retPorOrdenId = new Map<string, RetencionPracticada>();
+      const retPorOrdenId = new Map<string, {
+        primera: RetencionPracticada;
+        comprobantes: string[];
+        facturas: string[];
+        tipos: string[];
+        montoBs: number;
+        montoUsd: number;
+      }>();
       for (const r of libroRet) {
-        if (r.docId) retPorOrdenId.set(r.docId, r);
+        if (!r.docId || r.anulada) continue;
+        const cur = retPorOrdenId.get(r.docId) ?? {
+          primera: r,
+          comprobantes: [],
+          facturas: [],
+          tipos: [],
+          montoBs: 0,
+          montoUsd: 0,
+        };
+        if (r.numeroComprobante && !cur.comprobantes.includes(r.numeroComprobante)) cur.comprobantes.push(r.numeroComprobante);
+        if (r.facturaNumero && !cur.facturas.includes(r.facturaNumero)) cur.facturas.push(r.facturaNumero);
+        const tipoUp = r.tipo.toUpperCase();
+        if (!cur.tipos.includes(tipoUp)) cur.tipos.push(tipoUp);
+        const bsFila = r.montoBs != null && r.montoBs > 0
+          ? r.montoBs
+          : (r.moneda === 'Bs' ? r.montoRetenido : (r.tasa && r.tasa > 0 ? Math.round(r.montoRetenido * r.tasa * 100) / 100 : 0));
+        const usdFila = r.moneda === 'USD'
+          ? r.montoRetenido
+          : (r.tasa && r.tasa > 0 ? Math.round((bsFila / r.tasa) * 100) / 100 : 0);
+        cur.montoBs = Math.round((cur.montoBs + bsFila) * 100) / 100;
+        cur.montoUsd = Math.round((cur.montoUsd + usdFila) * 100) / 100;
+        retPorOrdenId.set(r.docId, cur);
       }
 
       const resultado: ReintegroItemFila[] = [];
@@ -326,7 +372,8 @@ export function ReintegrosPendientesView({
           const claveOc = oe.codigoOc ? `oc:${oe.codigoOc.trim().toUpperCase()}` : '';
           const loc = (claveId && localesMap.get(claveId)) || (claveOc && localesMap.get(claveOc)) || localesMap.get(oe.id);
 
-          const retAsoc = oe.ordenId ? retPorOrdenId.get(oe.ordenId) : null;
+          const retInfo = oe.ordenId ? retPorOrdenId.get(oe.ordenId) : undefined;
+          const retAsoc = retInfo?.primera ?? null;
           const fechaValida = (oe.fechaReintegro && /^\d{4}-\d{2}-\d{2}$/.test(oe.fechaReintegro.slice(0, 10)))
             ? oe.fechaReintegro.slice(0, 10)
             : (retAsoc?.fecha && /^\d{4}-\d{2}-\d{2}$/.test(retAsoc.fecha.slice(0, 10)))
@@ -337,22 +384,30 @@ export function ReintegrosPendientesView({
 
           const diasEspera = calcularDiasEspera(fechaValida);
           const esReintegrado = !!loc || oe.estado === 'reintegrado';
+          const baseMontoBs = (oe.montoRetenidoBs || oe.montoBs) > 0
+            ? (oe.montoRetenidoBs || oe.montoBs)
+            : (retInfo?.montoBs ?? 0);
+          const baseMontoUsd = (oe.montoRetenidoUsd ?? oe.montoUsd ?? 0) > 0
+            ? (oe.montoRetenidoUsd ?? oe.montoUsd ?? null)
+            : (retInfo && retInfo.montoUsd > 0 ? retInfo.montoUsd : null);
 
           resultado.push({
             id: oe.id,
             ordenId: oe.ordenId,
             codigoOc: oe.codigoOc,
-            numeroComprobante: retAsoc?.numeroComprobante ?? null,
+            numeroComprobante: retInfo?.comprobantes.join(', ') || null,
             proveedor: oe.proveedor,
             proveedorRif: retAsoc?.contraparteRif ?? null,
             proveedorTelefono: null,
-            facturas: retAsoc?.facturaNumero ? [retAsoc.facturaNumero] : oe.facturas,
+            facturas: retInfo?.facturas.length ? retInfo.facturas : oe.facturas,
             fechaEmision: fechaValida || '—',
             fechaReintegro: loc?.fechaReintegro ?? oe.fechaReintegro ?? null,
             moneda: oe.moneda || 'Bs',
-            montoBs: loc?.montoBs ?? oe.montoRetenidoBs ?? oe.montoBs,
-            montoUsd: oe.montoRetenidoUsd ?? oe.montoUsd,
-            tipoRetencion: oe.tipoRetencion || (retAsoc ? retAsoc.tipo.toUpperCase() : 'Retención'),
+            montoBs: loc?.montoBs ?? baseMontoBs,
+            montoUsd: baseMontoUsd,
+            tipoRetencion: oe.tipoRetencion && oe.tipoRetencion !== 'RETENCIÓN'
+              ? oe.tipoRetencion
+              : (retInfo?.tipos.join(' + ') || 'Retención'),
             estado: esReintegrado ? 'reintegrado' : 'esperando_reintegro',
             referencia: loc?.referencia ?? oe.referencia ?? null,
             cuentaBanco: loc?.cuentaBanco ?? oe.cuentaBanco ?? null,
@@ -847,6 +902,11 @@ export function ReintegrosPendientesView({
                       {item.montoUsd != null && item.montoUsd > 0 && (
                         <div style={{ fontSize: '.72rem', color: '#94a3b8' }}>
                           {usd(item.montoUsd)}
+                        </div>
+                      )}
+                      {item.montoBs === 0 && !(item.montoUsd && item.montoUsd > 0) && (
+                        <div style={{ fontSize: '.7rem', color: '#94a3b8' }}>
+                          Sin monto cargado en OC / Libro
                         </div>
                       )}
                     </td>

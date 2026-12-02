@@ -15,6 +15,7 @@ import type { ModuloDirecto } from '@/modules/pedidos/adjuntosDirectos.repositor
 
 const realCheck = () => Object.keys(disp).includes('columnaDisponible') && Object.keys(disp).includes('tablaDisponible');
 const hayTabla = (t: string) => (realCheck() ? disp.tablaDisponible(t) : Promise.resolve(true));
+const hayColumna = (t: string, c: string) => (realCheck() ? disp.columnaDisponible(t, c) : Promise.resolve(false));
 
 const T_PUENTE = 'retencion_documento_origenes';
 const V_ESTADO = 'origen_facturas_adjuntos_estado';
@@ -147,18 +148,64 @@ export async function cargarSemillaDeFacturaOrigen(f: FacturaDeOrigen) {
 }
 
 
+const MODULO_A_ORIGEN: Record<string, { tipo: TipoOrigen; bucket: string }> = {
+  orden_factura: { tipo: 'oc', bucket: 'compras-oc' },
+  compra: { tipo: 'compra_directa', bucket: 'compras-directas' },
+  servicio: { tipo: 'servicio_directo', bucket: 'servicios-directos' },
+};
+
 /**
  * Los archivos de factura que todavía no son un documento fiscal (Retenciones · Por realizar).
  * Con `origenIds`, solo los de esos orígenes (OC, compras o servicios).
+ * Si la vista P03 `origen_facturas_adjuntos_estado` aún no existe en BD (MGG híbrido),
+ * cae de forma segura a `adjuntos_directos` filtrando facturas reales.
  */
 export async function facturasPorRegistrar(origenIds?: string[]): Promise<FacturaDeOrigen[]> {
   if (origenIds && !origenIds.length) return [];
-  if (!(await hayTabla(V_ESTADO))) return [];
-  let q = supabase.from(V_ESTADO).select('*').eq('registrado', false);
-  if (origenIds) q = q.in('origen_id', origenIds);
-  const { data, error } = await q.order('subido_en');
-  if (error) throw errorRetencion(error, 'No se pudieron leer las facturas por registrar.');
-  return (data ?? []).map((r) => aFacturaDeOrigen(r as Record<string, unknown>));
+  if (await hayTabla(V_ESTADO)) {
+    let q = supabase.from(V_ESTADO).select('*').eq('registrado', false);
+    if (origenIds) q = q.in('origen_id', origenIds);
+    const { data, error } = await q.order('subido_en');
+    if (error) throw errorRetencion(error, 'No se pudieron leer las facturas por registrar.');
+    return (data ?? []).map((r) => aFacturaDeOrigen(r as Record<string, unknown>));
+  }
+
+  if (!(await hayTabla('adjuntos_directos'))) return [];
+  const conEsFactura = await hayColumna('adjuntos_directos', 'es_factura').catch(() => false);
+  const cols = conEsFactura
+    ? 'id, modulo, ref_id, path, nombre, content_type, created_by, created_at, es_factura'
+    : 'id, modulo, ref_id, path, nombre, content_type, created_by, created_at';
+  let q = supabase
+    .from('adjuntos_directos')
+    .select(cols)
+    .in('modulo', ['orden_factura', 'compra', 'servicio']);
+  if (origenIds) q = q.in('ref_id', origenIds);
+  const { data, error } = await q.order('created_at', { ascending: false });
+  if (error) return [];
+  const rows = ((data ?? []) as unknown as Array<Record<string, unknown>>).filter((r) => {
+    const mod = String(r.modulo ?? '');
+    if (!(mod in MODULO_A_ORIGEN)) return false;
+    if (mod === 'orden_factura') return true;
+    return r.es_factura !== false;
+  });
+  return rows.map((r) => {
+    const mod = String(r.modulo ?? 'orden_factura') as ModuloDirecto;
+    const meta = MODULO_A_ORIGEN[mod] ?? MODULO_A_ORIGEN.orden_factura;
+    return {
+      adjuntoId: String(r.id),
+      modulo: mod,
+      origen: { tipo: meta.tipo, id: String(r.ref_id ?? '') },
+      bucket: meta.bucket,
+      path: String(r.path ?? ''),
+      nombre: String(r.nombre ?? '') || 'factura',
+      contentType: texto(r.content_type),
+      subidoPor: texto(r.created_by),
+      subidoEn: String(r.created_at ?? ''),
+      registrado: false,
+      documentos: [],
+      esFactura: mod === 'orden_factura' ? true : (typeof r.es_factura === 'boolean' ? r.es_factura : null),
+    };
+  });
 }
 
 /** Agrupa por origen: id del origen → sus archivos. */
@@ -295,6 +342,7 @@ export async function dejarDeCubrir(enlace: Pick<DocumentoDeOrigen, 'enlaceId' |
 export interface DatosDirectoExtra {
   id: string;
   codigo: string;
+  proveedorId?: string | null;
   proveedorNombre: string;
   proveedorRif?: string | null;
   moneda: 'Bs' | 'USD';
@@ -320,6 +368,7 @@ export async function cargarDatosDirectosPorIds(facturas: FacturaDeOrigen[]): Pr
     map.set(String(r.id), {
       id: String(r.id),
       codigo: String(r.codigo || 'CD'),
+      proveedorId: texto(r.proveedor_id),
       proveedorNombre: texto(r.proveedor_nombre) || 'Proveedor compra directa',
       moneda: r.moneda === 'Bs' ? 'Bs' : 'USD',
       total: Number(r.gasto) || 0,
@@ -330,6 +379,7 @@ export async function cargarDatosDirectosPorIds(facturas: FacturaDeOrigen[]): Pr
     map.set(String(r.id), {
       id: String(r.id),
       codigo: String(r.codigo || 'SD'),
+      proveedorId: texto(r.proveedor_id),
       proveedorNombre: texto(r.proveedor_nombre) || 'Proveedor servicio directo',
       moneda: r.moneda === 'Bs' ? 'Bs' : 'USD',
       total: Number(r.gasto) || 0,

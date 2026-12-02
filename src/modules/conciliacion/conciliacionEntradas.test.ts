@@ -189,6 +189,24 @@ describe('conciliacionEntradas · montos de retención y armado de filas', () =>
     expect(m.totalBs).toBe(116 * 50);
   });
 
+  it('usa retencion_bs / retencion_usd / retencion_monto y retencion_tasa como fallback si retenciones[] viene vacío', () => {
+    const conEscalares = mockOc({
+      retenciones: [],
+      moneda: 'USD',
+      retencion_bs: 4800,
+      retencion_usd: 96,
+    });
+    expect(calcularMontosRetencion(conEscalares, null)).toEqual({ usd: 96, bs: 4800, totalUsd: 96, totalBs: 4800 });
+
+    const soloMonto = mockOc({
+      retenciones: [],
+      moneda: 'USD',
+      retencion_monto: 50,
+      retencion_tasa: 60,
+    });
+    expect(calcularMontosRetencion(soloMonto, null)).toEqual({ usd: 50, bs: 3000, totalUsd: 50, totalBs: 3000 });
+  });
+
   it('armarFilaEntrada construye la fila completa con badges y datos del reintegro', () => {
     const oc = mockOc({
       codigo: 'SP-2026-0201',

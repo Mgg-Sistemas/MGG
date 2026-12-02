@@ -21,6 +21,7 @@ import {
 } from './empresasReceptoras.repository';
 import { esEmpresaGt } from './empresaActual';
 import { getConfigRetencion, guardarConfigRetencion, type ConfigRetencion } from '@/modules/libroFiscal/retencionesFiscal.repository';
+import { ImagenRetencion } from '@/modules/libroFiscal/ImagenRetencion';
 
 const COLOR_POR_DEFECTO = '#2563eb';
 const esColorValido = (c: string | null | undefined) => /^#[0-9a-fA-F]{6}$/.test(String(c ?? ''));
@@ -355,13 +356,7 @@ export function EmpresaEditor({ empresa, modo, onGuardada, onClose, idForm, conf
 
       {/* ── Logo propio de la empresa (para comprobantes PDF) ── */}
       <div style={{ display: 'flex', gap: '1rem', alignItems: 'center', padding: '.75rem .9rem', background: 'rgba(255, 255, 255, 0.03)', borderRadius: '8px', border: '1px solid var(--border)' }}>
-        <div style={{ width: '90px', height: '52px', borderRadius: '6px', overflow: 'hidden', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)', flexShrink: 0 }}>
-          {logoUrl ? (
-            <img src={logoUrl} alt="Logo" style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }} />
-          ) : (
-            <span style={{ fontSize: '.72rem', color: '#64748b', textAlign: 'center', fontWeight: 500, padding: '0 4px' }}>Sin logo</span>
-          )}
-        </div>
+        <ImagenRetencion ruta={logoUrl} alt="Logo" ancho={90} alto={52} vacio="Sin logo" />
         <div style={{ flex: 1, minWidth: 0 }}>
           <label style={etq}>Logo de la empresa (comprobantes de retención emitidos)</label>
           <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap', marginTop: '.25rem' }}>

@@ -28,7 +28,7 @@ import {
   type FichaFiscalEmpresa, type SujetoRetenido, type TipoImpuesto,
 } from './retencionesCalculo';
 import {
-  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, sujetoAGt, tipoAGt,
+  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, listRetenciones, sujetoAGt, tipoAGt,
   type CorrelativoEstimado, type DocKind,
 } from './retencionesFiscal.repository';
 import { configDeFecha } from './parametros.repository';
@@ -45,7 +45,10 @@ import { faltaEnDatosFactura, faltaEnFechaRetencion, faltaEnFechaEntrega, faltaE
 import { r7Disponible } from './reglas.repository';
 import { calcularConReglaVigente, columnasDeRegla, type CalculoConRegla } from './reglaRegistro';
 import { useDescartar } from './confirmarDescartar';
-import { urlFacturaDeOrigen } from './documentosOrigen.repository';
+import {
+  cargarDatosDirectosPorIds, cargarSemillaDeFacturaOrigen, facturasPorRegistrar, urlFacturaDeOrigen,
+  type DatosDirectoExtra, type FacturaDeOrigen,
+} from './documentosOrigen.repository';
 import { SupuestosIvaAcordeon } from './SupuestosIvaAcordeon';
 import { nombrePeriodo, periodoEstaCerrado, type PeriodoFiscal } from './periodosRetencion.repository';
 import { previewArchivo } from '@/shared/lib/reportePreview';
@@ -57,12 +60,17 @@ import { registrarReintegroManual } from '@/modules/retenciones/ReintegrosPendie
 import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
 import { soloImpuestosActivos, admiteDireccion, type ImpuestosActivos, type FichaRetencionVista } from '@/modules/retenciones/impuestosVista';
-import { usePuedePracticarEmpresa } from './practicaEmpresa';
+import { configConRegimenEfectivo, usePuedePracticarEmpresa } from './practicaEmpresa';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { mensajeRetencion, datosMensajeDeRetenciones } from '@/modules/retenciones/mensajeRetencion';
 import { montoPagadoDeOrden, type MontoPagado } from '@/modules/retenciones/pagoOrden.repository';
 import { supabase } from '@/shared/lib/supabase';
-import { listRetencionesPendientes, type RetencionItem } from '@/modules/retenciones/retenciones.repository';
+import { listOrdenesPorIds, listRetencionesHechas, listRetencionesPendientes, type RetencionItem } from '@/modules/retenciones/retenciones.repository';
+import {
+  construirColaPorHacer, desglosarColaParaRegistro, type ImpuestoPendiente, type ItemColaPorHacer,
+  type OrigenSeleccionableRegistro, type Registradas,
+} from '@/modules/retenciones/colaPorHacer';
+import { noAplicaPorOrden } from './noAplica.repository';
 import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
 import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
 
@@ -164,7 +172,7 @@ const nuevaLinea = (over: Partial<LineaUI> = {}): LineaUI => ({
 // esManual…) se deja intacto a propósito: «recibida» sigue existiendo para ventas.
 const OFRECER_DIRECCION: boolean = false;
 
-export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null }: {
+export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra }: {
   semilla?: SemillaFactura;
   /** En una practicada, solo se ofrecen los proveedores con retenciones por realizar (si se pasa). */
   proveedorIdsPendientes?: Set<string>;
@@ -180,6 +188,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   empresaId?: string | null;
   /** Multi-empresa: la ficha fiscal de la empresa (régimen y %); null = GT/single (config global). */
   empresaFicha?: FichaFiscalEmpresa | null;
+  /** Cola unificada «Por hacer» (OC, Compras directas, Servicios directos y Buzón) para alinear los selectores 1:1. */
+  colaPendientes?: ItemColaPorHacer[];
+  /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
+  directosExtra?: Map<string, DatosDirectoExtra>;
 }) {
   const [configBase, setConfigBase] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   // Con R3, los valores (UT, % del IVA) de la fecha de la factura; sin R3, los de Parámetros.
@@ -225,9 +237,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // D2b: ¿practica esta empresa el impuesto? NO-GT lee la RPC (L6) por empresa y fecha;
   // GT/single sigue con puedePracticar(config). Una sola fuente, también en el registro.
   const puedePracticarEmpresa = usePuedePracticarEmpresa(empresaFicha, empresaId, facturaFecha);
+  const esEspecialEmpresa = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
+  const configEfectiva = useMemo(
+    () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresa),
+    [config, puedePracticarEmpresa, esEspecialEmpresa],
+  );
   const [exentoStr, setExentoStr] = useState(s.exento != null ? numeroATexto(s.exento) : '');
-  // Dato interno separado de exento: lo pide el requirente, no el Art. 18.8 de la 43.484.
-  const [sinDerechoStr, setSinDerechoStr] = useState('');
   const [nota, setNota] = useState('');
   // R10: la factura sola (sin líneas, queda pendiente) y retener después sobre una ya registrada.
   const [conR10, setConR10] = useState(false);
@@ -272,9 +287,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       setModoOrigen('buzon');
     }
   }, [empresaFicha, modoOrigen]);
-  const [ordenesPendientes, setOrdenesPendientes] = useState<RetencionItem[]>([]);
-  const [ordenSeleccionadaId, setOrdenSeleccionadaId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
-  const [buzonPendientes, setBuzonPendientes] = useState<FacturaExternaBuzon[]>([]);
+  const [fallbackCola, setFallbackCola] = useState<ItemColaPorHacer[]>([]);
+  const [fallbackDirectos, setFallbackDirectos] = useState<Map<string, DatosDirectoExtra>>(new Map());
+  const [origenSeleccionadoId, setOrigenSeleccionadoId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
   const [buzonSeleccionadaId, setBuzonSeleccionadaId] = useState<string>('');
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -361,15 +376,72 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     }
   }
 
+  const esPrincipalRegistro = !empresaFicha;
+
   useEffect(() => {
+    if (colaPendientes) return;
     let activo = true;
     if (direccion === 'practicada') {
-      listRetencionesPendientes()
-        .then((items) => {
+      Promise.all([
+        listRetencionesPendientes(configBase.estadosKanbanRetencion).catch(() => [] as RetencionItem[]),
+        listRetencionesHechas().catch(() => [] as RetencionItem[]),
+        listRetenciones({ direccion: 'practicada' }).catch(() => []),
+        esPrincipalRegistro ? facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]) : Promise.resolve([] as FacturaDeOrigen[]),
+        listFacturasBuzon().catch(() => [] as FacturaExternaBuzon[]),
+      ])
+        .then(async ([pend, hech, libro, fc, fb]) => {
           if (!activo) return;
-          setOrdenesPendientes(items);
+          const ordenesMap = new Map<string, RetencionItem>();
+          for (const item of [...pend, ...hech]) {
+            if (item?.orden?.id) ordenesMap.set(item.orden.id, item);
+          }
+          const missingOcIds = Array.from(new Set(
+            fc.filter((f) => f.origen.tipo === 'oc' && !ordenesMap.has(f.origen.id)).map((f) => f.origen.id),
+          ));
+          const [ordenesExtra, directos] = await Promise.all([
+            missingOcIds.length > 0 ? listOrdenesPorIds(missingOcIds).catch(() => [] as RetencionItem[]) : Promise.resolve([] as RetencionItem[]),
+            cargarDatosDirectosPorIds(fc).catch(() => new Map<string, DatosDirectoExtra>()),
+          ]);
+          if (!activo) return;
+          for (const item of ordenesExtra) {
+            if (item?.orden?.id) ordenesMap.set(item.orden.id, item);
+          }
+          const todas = Array.from(ordenesMap.values());
+          const reg: Registradas = new Map();
+          for (const r of libro) {
+            if (!r.docId) continue;
+            const sReg = reg.get(r.docId) ?? new Set<TipoImpuesto>();
+            sReg.add(r.tipo);
+            reg.set(r.docId, sReg);
+          }
+          const na = await noAplicaPorOrden(todas.map((i) => i.orden.id)).catch(() => new Map<string, Set<TipoImpuesto>>());
+          for (const [id, tipos] of na) {
+            const sReg = reg.get(id) ?? new Set<TipoImpuesto>();
+            for (const t of tipos) sReg.add(t);
+            reg.set(id, sReg);
+          }
+          if (!activo) return;
+          const practicaSet = new Set<ImpuestoPendiente>(
+            (['iva', 'islr', 'municipal'] as const).filter((k) => puedePracticarEmpresa(k, configEfectiva)),
+          );
+          const cola = construirColaPorHacer({
+            empresaId,
+            esGt: esPrincipalRegistro,
+            facturasBuzon: fb,
+            facturasCompras: fc,
+            pendientesOrdenes: pend,
+            todasOrdenes: todas,
+            directosExtra: directos,
+            registradas: reg,
+            practica: practicaSet,
+            configFiscal: configEfectiva,
+            impuestosActivos: impuestosActivos?.claves ?? null,
+          });
+          setFallbackDirectos(directos);
+          setFallbackCola(cola);
+
           if (s.docKind === 'oc' && s.docId) {
-            const item = items.find((x) => x.orden.id === s.docId);
+            const item = todas.find((x) => x.orden.id === s.docId);
             if (item?.orden.items && item.orden.items.length > 0) {
               setRenglonesValery(item.orden.items.map((it, idx) => ({
                 id: `oc-item-${idx}-${Date.now()}`,
@@ -382,25 +454,40 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           }
         })
         .catch(() => {});
-      listFacturasBuzon(empresaId ? { estatus: 'recibida', empresaId } : { estatus: 'recibida' })
-        .then((items) => {
-          if (activo) {
-            // Aislamiento estricto multiempresa: no mezclar facturas de una empresa en otra
-            const filtradas = empresaId
-              ? items.filter((b) => b.empresaId === empresaId || (esIdEmpresaPrincipal(empresaId) && !b.empresaId))
-              : items;
-            setBuzonPendientes(filtradas);
-          }
-        })
-        .catch(() => {});
     }
     return () => { activo = false; };
-  }, [direccion, empresaId]);
+  }, [colaPendientes, direccion, empresaId, esPrincipalRegistro, configBase.estadosKanbanRetencion, impuestosActivos]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ordenesPendientesFiltradas = useMemo(() => {
-    if (!proveedorId) return ordenesPendientes;
-    return ordenesPendientes.filter((it) => it.orden.proveedor_id === proveedorId);
-  }, [ordenesPendientes, proveedorId]);
+  const { comprasYServicios, buzon: buzonPendientes } = useMemo(
+    () => desglosarColaParaRegistro(colaPendientes ?? fallbackCola, directosExtra ?? fallbackDirectos),
+    [colaPendientes, fallbackCola, directosExtra, fallbackDirectos],
+  );
+
+  useEffect(() => {
+    if (!colaPendientes || s.docKind !== 'oc' || !s.docId) return;
+    const match = comprasYServicios.find((x) => x.docKind === 'oc' && x.docId === s.docId);
+    const items = match?.ordenItem?.orden.items;
+    if (items && items.length > 0 && renglonesValery.length === 0) {
+      setRenglonesValery(items.map((it, idx) => ({
+        id: `oc-item-${idx}-${Date.now()}`,
+        descripcion: it.nombre || it.sku || `Ítem ${idx + 1}`,
+        cantidad: Number(it.cantidad) || 1,
+        precioUnitario: (match.ordenItem!.orden.total_moneda === 'Bs' ? Number(it.precio) : Number(it.precio_usd || it.precio)) || 0,
+        alicuota: it.exento ? 0 : 16,
+      })));
+    }
+  }, [colaPendientes, comprasYServicios, s.docKind, s.docId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const origenesFiltrados = useMemo(() => {
+    if (!proveedorId) return comprasYServicios;
+    const provSel = proveedores.find((p) => p.id === proveedorId);
+    const nombreSel = (provSel?.razon_social ?? contraparte).trim().toLowerCase();
+    return comprasYServicios.filter((it) => {
+      if (it.proveedorId) return it.proveedorId === proveedorId;
+      if (nombreSel && it.proveedorNombre) return it.proveedorNombre.trim().toLowerCase() === nombreSel;
+      return true;
+    });
+  }, [comprasYServicios, proveedorId, proveedores, contraparte]);
 
   function sugerirConceptoParaLinea(cs: ConceptoRetencion[], tipo: TipoImpuesto, sujeto: SujetoRetenido): string {
     const candidatos = cs.filter((c) => c.tipo === tipo && c.activo !== false && (c.sujeto === sujeto || c.sujeto === 'todos'));
@@ -414,33 +501,42 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     return candidatos[0].id;
   }
 
-  function elegirOrden(id: string) {
-    marcarSucio();
-    setOrdenSeleccionadaId(id);
-    if (!id) return;
-    const item = ordenesPendientes.find((x) => x.orden.id === id);
-    if (!item) return;
-    const o = item.orden;
-    let provRif = '';
-    if (o.proveedor_id) {
-      setProveedorId(o.proveedor_id);
-      const prov = proveedores.find((p) => p.id === o.proveedor_id);
-      if (prov) {
-        setContraparte(prov.razon_social);
-        setRif(prov.rif ?? '');
-        provRif = prov.rif ?? '';
-      } else {
-        setContraparte(item.proveedorNombre || '');
-      }
-    } else {
-      setContraparte(item.proveedorNombre || '');
-    }
-    setMoneda(o.total_moneda === 'Bs' ? 'Bs' : 'USD');
-    setFacturaTotal(numeroATexto(o.total ?? 0));
-    setIvaFacturaStr(numeroATexto(o.iva_monto ?? 0));
-    const baseCalc = Math.max(0, (o.total ?? 0) - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0));
-    const tipoSugerido = puedePracticarEmpresa('islr', config) ? 'islr' : 'iva';
-    const sujetoSugerido = sugerirSujetoPorRif(provRif)?.sujeto ?? 'pj_domiciliada';
+  function resolverProveedorDeCatalogo(provId: string | null, nombre: string | null, rifItem: string | null): { id: string; nombre: string; rif: string } {
+    const porId = provId ? proveedores.find((p) => p.id === provId) : null;
+    if (porId) return { id: porId.id, nombre: porId.razon_social, rif: porId.rif ?? '' };
+    const rifNorm = (rifItem ?? '').trim().toUpperCase();
+    const porRif = rifNorm ? proveedores.find((p) => (p.rif ?? '').trim().toUpperCase() === rifNorm) : null;
+    if (porRif) return { id: porRif.id, nombre: porRif.razon_social, rif: porRif.rif ?? '' };
+    const nomNorm = (nombre ?? '').trim().toLowerCase();
+    const porNom = nomNorm ? proveedores.find((p) => p.razon_social.trim().toLowerCase() === nomNorm) : null;
+    if (porNom) return { id: porNom.id, nombre: porNom.razon_social, rif: porNom.rif ?? '' };
+    return { id: provId ?? '', nombre: nombre || '', rif: rifItem || '' };
+  }
+
+  function aplicarSeleccionOrigen(item: OrigenSeleccionableRegistro, overrideSemilla?: Awaited<ReturnType<typeof cargarSemillaDeFacturaOrigen>>) {
+    const provInfo = resolverProveedorDeCatalogo(
+      overrideSemilla?.contraparteId ?? item.proveedorId,
+      overrideSemilla?.contraparteNombre ?? item.proveedorNombre,
+      overrideSemilla?.contraparteRif ?? item.proveedorRif,
+    );
+    if (provInfo.id) setProveedorId(provInfo.id);
+    setContraparte(provInfo.nombre);
+    setRif(provInfo.rif);
+
+    const o = item.ordenItem?.orden;
+    const monedaItem = overrideSemilla?.moneda ?? item.moneda;
+    const totalItem = Number(overrideSemilla?.facturaTotal ?? item.total) || 0;
+    const ivaItem = Number(overrideSemilla?.iva ?? item.ivaMonto) || 0;
+    const baseCalc = Math.max(0, Math.round((totalItem - ivaItem - (o?.igtf_monto ?? 0)) * 100) / 100);
+
+    setMoneda(monedaItem);
+    setFacturaTotal(numeroATexto(totalItem));
+    setIvaFacturaStr(numeroATexto(ivaItem));
+
+    const prefPend = item.impuestosPendientes.find((t) => puedePracticarEmpresa(t, configEfectiva));
+    const tipoSugerido: TipoImpuesto = prefPend
+      ?? (puedePracticarEmpresa('islr', configEfectiva) ? 'islr' : (puedePracticarEmpresa('municipal', configEfectiva) ? 'municipal' : 'iva'));
+    const sujetoSugerido = sugerirSujetoPorRif(provInfo.rif)?.sujeto ?? 'pj_domiciliada';
     const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
 
     setLineas([nuevaLinea({
@@ -448,16 +544,26 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       sujeto: sujetoSugerido,
       conceptoId: conceptoSugerido,
       baseStr: numeroATexto(baseCalc),
-      ivaStr: numeroATexto(o.iva_monto ?? 0),
+      ivaStr: numeroATexto(ivaItem),
     })]);
-    if (o.factura_recepcion_path) {
+
+    if (item.archivoPath) {
+      setAdjuntoExistente({
+        nombre: item.archivoNombre || `Factura ${item.codigo}`,
+        bucket: item.archivoBucket || 'compras-oc',
+        path: item.archivoPath,
+      });
+    } else if (o?.factura_recepcion_path) {
       setAdjuntoExistente({
         nombre: o.factura_recepcion_nombre || `Factura ${o.oc_codigo || o.codigo}`,
-        bucket: 'comprobantes',
+        bucket: 'compras-oc',
         path: o.factura_recepcion_path,
       });
+    } else {
+      setAdjuntoExistente(null);
     }
-    if (o.items && o.items.length > 0) {
+
+    if (o?.items && o.items.length > 0) {
       setRenglonesValery(o.items.map((it, idx) => ({
         id: `oc-item-${idx}-${Date.now()}`,
         descripcion: it.nombre || it.sku || `Ítem ${idx + 1}`,
@@ -465,13 +571,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         precioUnitario: (o.total_moneda === 'Bs' ? Number(it.precio) : Number(it.precio_usd || it.precio)) || 0,
         alicuota: it.exento ? 0 : 16,
       })));
+    } else {
+      setRenglonesValery([]);
     }
   }
 
-  const ordenSeleccionadaObj = useMemo(() => {
-    if (!ordenSeleccionadaId) return null;
-    return ordenesPendientes.find((x) => x.orden.id === ordenSeleccionadaId)?.orden ?? null;
-  }, [ordenesPendientes, ordenSeleccionadaId]);
+  function elegirOrigenCompras(id: string) {
+    marcarSucio();
+    setOrigenSeleccionadoId(id);
+    if (!id) {
+      setAdjuntoExistente(null);
+      return;
+    }
+    const item = comprasYServicios.find((x) => x.id === id || (x.docKind === 'oc' && x.docId === id));
+    if (!item) return;
+    aplicarSeleccionOrigen(item);
+    if (item.docKind !== 'oc' && item.facturaOrigen) {
+      void cargarSemillaDeFacturaOrigen(item.facturaOrigen)
+        .then((semilla) => {
+          aplicarSeleccionOrigen(item, semilla);
+        })
+        .catch(() => {});
+    }
+  }
+
+  const origenSeleccionado = useMemo(() => {
+    if (!origenSeleccionadoId) return null;
+    return comprasYServicios.find((x) => x.id === origenSeleccionadoId || (x.docKind === 'oc' && x.docId === origenSeleccionadoId)) ?? null;
+  }, [comprasYServicios, origenSeleccionadoId]);
+
+  const ordenSeleccionadaObj = useMemo(() => origenSeleccionado?.ordenItem?.orden ?? null, [origenSeleccionado]);
 
   function cargarRenglonesDesdeOc() {
     if (!ordenSeleccionadaObj || !ordenSeleccionadaObj.items || !ordenSeleccionadaObj.items.length) {
@@ -562,7 +691,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     setFacturaTotal(numeroATexto(f.montoTotal ?? 0));
     const { base: bBuzon, iva: iBuzon } = desglosarIvaDeTotal(f.montoTotal ?? 0, 0, aliIvaPct);
     setIvaFacturaStr(numeroATexto(iBuzon));
-    const tipoBuzon = puedePracticarEmpresa('islr', config) ? 'islr' : 'iva';
+    const tipoBuzon = puedePracticarEmpresa('islr', configEfectiva) ? 'islr' : (puedePracticarEmpresa('municipal', configEfectiva) ? 'municipal' : 'iva');
     const sujetoBuzon = sugerirSujetoPorRif(f.proveedorRif ?? '')?.sujeto ?? 'pj_domiciliada';
     const conceptoBuzon = sugerirConceptoParaLinea(conceptos, tipoBuzon, sujetoBuzon);
 
@@ -710,33 +839,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [proveedores, proveedorIdsPendientes]);
 
   const opcionesOrdenes = useMemo(() => {
-    return ordenesPendientesFiltradas.map(({ orden: o, proveedorNombre }) => {
-      const ocCod = o.oc_codigo || o.codigo || `OC-${o.id.slice(0, 8)}`;
-      const prov = proveedorNombre || 'Proveedor sin nombre';
-      const totalTxt = money(o.total, o.total_moneda === 'Bs' ? 'Bs' : 'USD');
-      const fechaTxt = fechaCorta(o.created_at || '');
-      const tieneAdjunto = Boolean(o.factura_recepcion_path);
-      const label = `${ocCod} · ${prov} · ${totalTxt}`;
-      const hint = `${fechaTxt}${tieneAdjunto ? ' · 📎 Factura' : ''}`;
+    return origenesFiltrados.map((it) => {
+      const prefijo = it.docKind === 'oc' ? it.codigo : `${it.etiquetaTipo} · ${it.codigo}`;
+      const prov = it.proveedorNombre || 'Proveedor por definir';
+      const totalTxt = money(it.total, it.moneda);
+      const fechaTxt = it.fecha ? fechaCorta(it.fecha) : '';
+      const pendsTxt = it.impuestosPendientes.length > 0
+        ? ` · Pend.: ${it.impuestosPendientes.map((k) => rotuloImpuesto(k)).join(', ')}`
+        : '';
+      const label = `${prefijo} · ${prov} · ${totalTxt}`;
+      const hint = `${fechaTxt}${fechaTxt ? ' · ' : ''}📎 ${it.archivoNombre}${pendsTxt}`;
       const keywords = [
-        ocCod,
-        o.codigo || '',
+        it.codigo,
+        it.etiquetaTipo,
+        it.docKind === 'servicio_directo' ? 'servicio' : it.docKind === 'compra_directa' ? 'compra directa' : 'oc orden',
         prov,
+        it.proveedorRif || '',
         totalTxt,
-        String(o.total ?? ''),
+        String(it.total ?? ''),
         fechaTxt,
-        o.factura_recepcion_nombre || '',
-        o.notas || '',
+        it.archivoNombre,
       ].filter(Boolean);
 
       return {
-        value: o.id,
+        value: it.id,
         label,
         hint,
         keywords,
       };
     });
-  }, [ordenesPendientesFiltradas]);
+  }, [origenesFiltrados]);
 
   const opcionesBuzon = useMemo(() => {
     const candidatas = empresaId
@@ -790,16 +922,16 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       return;
     }
     // Gobernanza de Parámetros: comprobar si la empresa practica el impuesto según su régimen
-    if (direccion === 'practicada' && !puedePracticarEmpresa(tipo, config)) {
+    if (direccion === 'practicada' && !puedePracticarEmpresa(tipo, configEfectiva)) {
       const motivo = (empresaFicha
         ? `La empresa no practica retención de ${labelImpuesto(tipo)} según su régimen en Parámetros.`
-        : motivoNoPuedePracticar(tipo, config)) || 'La empresa no practica retenciones para este impuesto.';
+        : motivoNoPuedePracticar(tipo, configEfectiva)) || 'La empresa no practica retenciones para este impuesto.';
       toast(motivo, 'warning');
       return;
     }
     const sujetoVal = sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
     const conceptoDef = sugerirConceptoParaLinea(conceptos, tipo, sujetoVal);
-    const baseSugerida = (tipo === 'islr' || tipo === 'municipal') && baseNetaGravable > 0
+    const baseSugerida = (tipo === 'islr' || tipo === 'municipal' || tipo === 'regional') && baseNetaGravable > 0
       ? numeroATexto(baseNetaGravable)
       : tipo === 'iva' && ivaFacturaNum > 0
         ? numeroATexto(baseNetaGravable)
@@ -824,23 +956,59 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const ivaFacturaNum = nDec(ivaFacturaStr);
   const baseNetaGravable = Math.max(0, Math.round((totalFacturaNum - ivaFacturaNum - exentoNum) * 100) / 100);
 
+  // Sincronización automática de las bases e IVA de las líneas con la cabecera (Modo Rápido / Valery),
+  // sin pisar montos que el operador haya ajustado manualmente a otro valor distinto.
+  const prevAutoHeaderRef = useRef<{ base: number; iva: number }>({
+    base: baseNetaGravable,
+    iva: ivaFacturaNum,
+  });
+  useEffect(() => {
+    const prev = prevAutoHeaderRef.current;
+    prevAutoHeaderRef.current = { base: baseNetaGravable, iva: ivaFacturaNum };
+    const cambioBase = Math.abs(baseNetaGravable - prev.base) > 0.005;
+    const cambioIva = Math.abs(ivaFacturaNum - prev.iva) > 0.005;
+    if (!cambioBase && !cambioIva) return;
+
+    const sigBaseStr = numeroATexto(baseNetaGravable);
+    const sigIvaStr = ivaFacturaNum > 0 ? numeroATexto(ivaFacturaNum) : '0';
+    setLineas((xs) => xs.map((l) => {
+      let nextBase = l.baseStr;
+      let nextIva = l.ivaStr;
+      if (cambioBase) {
+        const bActual = nDec(l.baseStr);
+        const eraAuto = !l.baseStr.trim() || bActual === 0 || Math.abs(bActual - prev.base) < 0.01;
+        if (eraAuto && baseNetaGravable > 0) nextBase = sigBaseStr;
+      }
+      if (l.tipo === 'iva' && cambioIva) {
+        const iActual = nDec(l.ivaStr);
+        const eraIvaAuto = !l.ivaStr.trim() || iActual === 0 || Math.abs(iActual - prev.iva) < 0.01;
+        if (eraIvaAuto) nextIva = sigIvaStr;
+      }
+      return nextBase === l.baseStr && nextIva === l.ivaStr ? l : { ...l, baseStr: nextBase, ivaStr: nextIva };
+    }));
+  }, [baseNetaGravable, ivaFacturaNum]);
+
   // Gobernanza estricta de Parámetros: en retenciones practicadas, los impuestos no autorizados se purgan
   useEffect(() => {
     if (direccion !== 'practicada') return;
     setLineas((prev) => {
-      const validas = prev.filter((l) => puedePracticarEmpresa(l.tipo, config));
+      const validas = prev.filter((l) => puedePracticarEmpresa(l.tipo, configEfectiva));
       if (validas.length > 0 && validas.length === prev.length) return prev;
       if (validas.length > 0) return validas;
-      const primerTipo: TipoImpuesto = puedePracticarEmpresa('islr', config)
+      const primerTipo: TipoImpuesto = puedePracticarEmpresa('islr', configEfectiva)
         ? 'islr'
-        : (puedePracticarEmpresa('municipal', config) ? 'municipal' : (puedePracticarEmpresa('iva', config) ? 'iva' : 'islr'));
+        : (puedePracticarEmpresa('municipal', configEfectiva) ? 'municipal' : (puedePracticarEmpresa('iva', configEfectiva) ? 'iva' : 'islr'));
+      const sujetoVal = sugerirSujetoPorRif(rif)?.sujeto ?? 'pj_domiciliada';
+      const conceptoDef = sugerirConceptoParaLinea(conceptos, primerTipo, sujetoVal);
       return [nuevaLinea({
         tipo: primerTipo,
+        sujeto: sujetoVal,
+        conceptoId: conceptoDef,
         baseStr: numeroATexto(baseNetaGravable),
-        ivaStr: ivaFacturaStr,
+        ivaStr: ivaFacturaStr || '0',
       })];
     });
-  }, [config, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr]);
+  }, [configEfectiva, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr, rif, conceptos]);
 
   const tiposLineas = lineas.map((l) => l.tipo).join(',');
   useEffect(() => {
@@ -885,13 +1053,13 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const concepto = conceptos.find((c) => c.id === l.conceptoId) ?? null;
     if (l.tipo === 'iva') {
       const supuesto = supuestosIva ? supuestoAplicado(l.motivos, supuestosIva) : undefined;
-      return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(l.ivaStr), motivos: l.motivos, supuesto }, config);
+      return calcularRetencionIva({ baseImponible: base, ivaFactura: nDec(l.ivaStr), motivos: l.motivos, supuesto }, configEfectiva);
     }
     // El mínimo en UT y el sustraendo están en Bs: el cálculo necesita la moneda y la tasa.
-    if (l.tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa }, config);
-    if (l.tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, config);
-    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, config) }, l.tipo);
-  }, [conceptos, config, moneda, tasa, supuestosIva]);
+    if (l.tipo === 'islr') return calcularRetencionIslr({ montoPago: base, concepto, moneda, tasa }, configEfectiva);
+    if (l.tipo === 'igtf') return calcularIgtf({ montoPago: base, enDivisas: true }, configEfectiva);
+    return calcularRetencionLocal({ montoPago: base, concepto: conceptoConAlicuotaEmpresa(concepto, configEfectiva) }, l.tipo);
+  }, [conceptos, configEfectiva, moneda, tasa, supuestosIva]);
 
   // R7: con cada cambio de las líneas (o de la fecha, la moneda o la tasa), la regla vigente de cada practicada.
   const firmaReglas = JSON.stringify(lineas.map((l) => [l.id, l.tipo, l.sujeto, l.conceptoId, l.baseStr, l.ivaStr, l.motivos]));
@@ -969,8 +1137,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   const conceptosDeLinea = (l: LineaUI) => conceptos.filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos'));
 
-  // Una practicada sin OC, CS ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
-  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && ordenSeleccionadaId));
+  // Una practicada sin OC, servicio ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
+  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && origenSeleccionado));
   const sinDocumento = direccion === 'practicada' && !tieneDocVinculado;
   const rifMal = rif.trim() !== '' && !rifValido(rif);
   // D43: el mensaje dice cuál RIF y dónde se corrige (practicada: en la ficha del proveedor).
@@ -979,8 +1147,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     ...(moneda !== 'Bs' && leerMonto(tasaStr) == null ? ['Tasa'] : []),
     ...(leerMonto(facturaTotal) == null ? ['Total de la factura'] : []),
     ...(ivaFacturaStr.trim() !== '' && leerMonto(ivaFacturaStr) == null ? ['IVA de la factura'] : []),
-    ...(exentoStr.trim() !== '' && leerMonto(exentoStr) == null ? ['Monto exento'] : []),
-    ...(sinDerechoStr.trim() !== '' && leerMonto(sinDerechoStr) == null ? ['Sin derecho a crédito IVA'] : []),
+    ...(exentoStr.trim() !== '' && leerMonto(exentoStr) == null ? ['Monto exento / Sin derecho IVA'] : []),
     ...lineas.flatMap((l) => ([
       [l.tipo === 'iva' ? 'base imponible' : 'monto del pago', l.baseStr, true],
       ['IVA de la factura', l.ivaStr, l.tipo === 'iva'],
@@ -1041,15 +1208,15 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       }
     }
     for (const l of lineas) {
-      if (direccion === 'practicada') {
-        if (l.tipo === 'iva' && !puedePracticarEmpresa('iva', config)) {
+      if (direccion === 'practicada' && !puedePracticarEmpresa(l.tipo, configEfectiva)) {
+        if (l.tipo === 'iva') {
           return 'La empresa no está configurada como Agente de Retención de IVA en Parámetros (Providencia SNAT/2025/000054). Debes remover la retención de IVA para registrar.';
         }
-        if (l.tipo === 'municipal' && !puedePracticarEmpresa('municipal', config)) {
+        if (l.tipo === 'municipal') {
           return 'La empresa no está configurada como Agente de Retención Municipal (ISAE) en Parámetros. Debes remover la retención de ISAE para registrar.';
         }
-        const m = motivoNoPuedePracticar(l.tipo, config);
-        if (m) return `${labelImpuesto(l.tipo)}: ${m}`;
+        const m = motivoNoPuedePracticar(l.tipo, configEfectiva);
+        return `${labelImpuesto(l.tipo)}: ${m || 'La empresa no practica este impuesto según su régimen en Parámetros.'}`;
       }
       const monto = montoDe(l);
       if (monto < 0) return `${labelImpuesto(l.tipo)}: el monto no puede ser negativo.`;
@@ -1088,7 +1255,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           if (primero?.comprobante_path) {
             setAdjuntoExistente({
               nombre: primero.comprobante_nombre || `Factura ${f.facturaNro || ''}`,
-              bucket: 'comprobantes',
+              bucket: 'compras-oc',
               path: primero.comprobante_path,
             });
           } else {
@@ -1134,17 +1301,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     try {
       const periodo = periodoDe(facturaFecha);
       const exentoNum = exentoStr.trim() ? nDec(exentoStr) : null;
-      const finalDocKind = modoOrigen === 'oc' && ordenSeleccionadaId
-        ? 'oc'
+      const finalDocKind = modoOrigen === 'oc' && origenSeleccionado
+        ? origenSeleccionado.docKind
         : modoOrigen === 'buzon' && buzonSeleccionadaId
           ? 'manual'
           : s.docKind ?? 'manual';
 
-      const finalDocId = modoOrigen === 'oc' && ordenSeleccionadaId
-        ? ordenSeleccionadaId
+      const finalDocId = modoOrigen === 'oc' && origenSeleccionado
+        ? origenSeleccionado.docId
         : modoOrigen === 'manual'
           ? s.docId ?? null
           : null;
+
+      const finalAdjuntoId = (modoOrigen === 'oc' ? origenSeleccionado?.adjuntoId : null) ?? s.adjuntoId ?? null;
 
       // Si la factura fue ensamblada en Modo Avanzado, se preserva el desglose renglón a renglón
       const renglonesTexto = modoCaptura === 'valery' && renglonesValery.length > 0
@@ -1179,7 +1348,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         direccion,
         tipoDocumento,
         facturaAfectadaNro: tipoDocumento !== 'factura' ? facturaAfectadaNro.trim() || null : null,
-        docKind: finalDocKind, docId: finalDocId, adjuntoId: s.adjuntoId ?? null,
+        docKind: finalDocKind, docId: finalDocId, adjuntoId: finalAdjuntoId,
         contraparteId: direccion === 'practicada' ? proveedorId || null : null, contraparteRif: rif.trim() || null, contraparteNombre: contraparte.trim() || null,
         // El sujeto del ISLR es del proveedor: va en la cabecera (antes llegaba null).
         contraparteSujeto: sujetoDeLineas(lineas).sujeto,
@@ -1189,7 +1358,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         ivaAlicuota: ivaFacturaStr.trim() && nDec(ivaFacturaStr) > 0 ? aliIvaPct : null,
         ivaMonto: ivaFacturaStr.trim() ? nDec(ivaFacturaStr) : (lineas.find((x) => x.tipo === 'iva') ? nDec(lineas.find((x) => x.tipo === 'iva')!.ivaStr) : null),
         moneda, tasa: moneda === 'Bs' ? null : tasa, periodo,
-        nota: notaFinal, valorUt: config.valorUt, empresaId, actor, actorName,
+        nota: notaFinal, valorUt: configEfectiva.valorUt, empresaId, actor, actorName,
       };
       const lineasNuevas: LineaFacturaNueva[] = lineas.map((l) => {
         const calc = calculoDe(l);
@@ -1209,7 +1378,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           impuestoCausado: l.tipo === 'iva'
             ? (esManual ? nDec(l.ivaStr) : calc.impuestoCausado)
             : (ivaFacturaStr.trim() && nDec(ivaFacturaStr) > 0 ? nDec(ivaFacturaStr) : (nDec(l.ivaStr) > 0 ? nDec(l.ivaStr) : 0)),
-          sinDerechoCreditoIva: l.tipo === 'iva' ? (sinDerechoStr.trim() ? nDec(sinDerechoStr) : 0) : null,
+          sinDerechoCreditoIva: l.tipo === 'iva' ? (exentoNum ?? 0) : null,
           fechaEntrega,
           // El texto del supuesto queda como foto en la retención.
           motivo: l.tipo === 'iva' && !esManual
@@ -1222,7 +1391,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           conceptoCodigo: l.tipo === 'islr' ? (l.conceptoId.split(':')[0] || null) : null,
           conceptoNombre: conceptos.find((c) => c.id === l.conceptoId)?.nombre ?? null,
           // El ISAE es del municipio de la empresa (antes llegaba null).
-          municipio: municipioDeLinea(l.tipo, config),
+          municipio: municipioDeLinea(l.tipo, configEfectiva),
           descripcion: l.descripcion.trim() || null,
           quincena: l.tipo === 'iva' ? quincenaDe(facturaFecha) : null,
           comprobanteNro: esManual ? (l.numeroStr.trim() || null) : null,
@@ -1233,7 +1402,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       });
       const etiquetaDoc = tipoDocumento === 'factura' ? `Factura ${facturaNro}` : tipoDocumento === 'nota_credito' ? `Nota de crédito ${facturaNro}` : `Nota de débito ${facturaNro}`;
       const res = documento
-        ? await retenerDespues(documento, lineasNuevas, { periodo, actorName, valorUt: config.valorUt })
+        ? await retenerDespues(documento, lineasNuevas, { periodo, actorName, valorUt: configEfectiva.valorUt })
         : await registrarFactura(facturaNueva, lineasNuevas);
       if (archivoFactura && res.lineas?.length) {
         for (const l of res.lineas) {
@@ -1406,7 +1575,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   className={`btn btn-sm ${modoOrigen === 'oc' ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => { marcarSucio(); setModoOrigen('oc'); }}
                 >
-                  📄 Orden de Compra (OC) {ordenesPendientes.length > 0 && `(${ordenesPendientes.length})`}
+                  📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
               <button
@@ -1419,9 +1588,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               <button
                 type="button"
                 className={`btn btn-sm ${modoOrigen === 'manual' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrdenSeleccionadaId(''); setBuzonSeleccionadaId(''); }}
+                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrigenSeleccionadoId(''); setBuzonSeleccionadaId(''); }}
               >
-                🏷️ Compra sin OC (Gasto directo)
+                🏷️ Compra / Servicio sin doc. (Manual)
               </button>
             </div>
           </div>
@@ -1430,26 +1599,26 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <div style={{ marginTop: '.35rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.25rem' }}>
                 <label style={{ fontSize: '.82rem', fontWeight: 600, margin: 0 }}>
-                  🔍 Buscar y seleccionar Orden de Compra (OC) pendiente ({ordenesPendientesFiltradas.length}):
+                  🔍 Buscar y seleccionar OC, Compra o Servicio pendiente ({origenesFiltrados.length}):
                 </label>
-                {ordenSeleccionadaId && (
+                {origenSeleccionadoId && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     style={{ fontSize: '.72rem', padding: '1px 6px', color: 'var(--text-muted)' }}
-                    onClick={() => { marcarSucio(); setOrdenSeleccionadaId(''); }}
+                    onClick={() => { marcarSucio(); setOrigenSeleccionadoId(''); setAdjuntoExistente(null); }}
                   >
                     ✕ Limpiar selección
                   </button>
                 )}
               </div>
               <SearchSelect
-                value={ordenSeleccionadaId}
-                onChange={elegirOrden}
+                value={origenSeleccionado?.id ?? ''}
+                onChange={elegirOrigenCompras}
                 options={opcionesOrdenes}
-                placeholder="Escribe código de OC (ej. OC-2026-0152), proveedor o monto para buscar…"
+                placeholder="Escribe código (OC, CD, SD), servicio, proveedor o monto para buscar…"
               />
-              {ordenSeleccionadaId ? (
+              {origenSeleccionado ? (
                 <div style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -1463,15 +1632,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   gap: '.4rem',
                 }}>
                   <small style={{ color: 'var(--success, #22c55e)', fontWeight: 600, fontSize: '.82rem' }}>
-                    ✓ Vinculada a {ordenesPendientes.find((x) => x.orden.id === ordenSeleccionadaId)?.orden.oc_codigo || 'la OC'} · {contraparte} · {money(totalFacturaNum, moneda)}
+                    ✓ Vinculada a {origenSeleccionado.etiquetaTipo} · {origenSeleccionado.codigo} · {contraparte} · {money(totalFacturaNum, moneda)}
                   </small>
                   <small className="muted" style={{ fontSize: '.75rem' }}>
-                    Al registrar, la OC se marcará como «Retenida» automáticamente.
+                    {origenSeleccionado.docKind === 'oc'
+                      ? 'Al registrar, la OC se marcará como «Retenida» automáticamente.'
+                      : 'Al registrar, la factura quedará enlazada al documento de Compras.'}
                   </small>
                 </div>
               ) : (
                 <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-                  💡 Puedes escribir para filtrar por proveedor, N° de OC, fecha o monto. Si hay órdenes con montos iguales, verás su fecha y código para diferenciarlas.
+                  💡 Incluye Órdenes de Compra, Compras directas y Servicios directos con factura pendiente (sincronizado con «Por hacer»).
                 </small>
               )}
             </div>
@@ -2289,17 +2460,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 <small className="hint muted">Monto del IVA impreso en la factura física (o 0 si no aplica).</small>
               </div>
 
-              <div className="form-row" style={{ flex: '1 1 130px' }}>
-                <label>Monto exento</label>
+              <div className="form-row" style={{ flex: '1 1 175px' }}>
+                <label>Monto exento / Sin derecho IVA</label>
                 <input className="input mono" value={exentoStr} readOnly={!!documento} onChange={(e) => { marcarSucio(); setExentoStr(e.target.value); }} inputMode="decimal" placeholder="0,00" />
                 <SeLeyo texto={exentoStr} />
-              </div>
-
-              <div className="form-row" style={{ flex: '1 1 150px' }}>
-                <label>Sin derecho a crédito IVA</label>
-                <input className="input mono" value={sinDerechoStr} onChange={(e) => { marcarSucio(); setSinDerechoStr(e.target.value); }} inputMode="decimal" placeholder="0,00" />
-                <SeLeyo texto={sinDerechoStr} />
-                <small className="hint muted">Dato interno; no deducible.</small>
+                <small className="hint muted">Compras exentas o sin derecho a crédito fiscal IVA (se resta de la base y va al comprobante).</small>
               </div>
             </div>
           )}
@@ -2486,49 +2651,48 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             </small>
           </div>
 
-          {/* Selector interactivo de retenciones por botón (ISLR, ISAE, IVA) gobernado por Parámetros */}
+          {/* Selector interactivo de retenciones por botón (ISLR, ISAE, IVA, Estadal, IGTF) gobernado por Parámetros */}
           <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: '.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Tributos a retener:</span>
-            {(direccion === 'recibida' || puedePracticarEmpresa('islr', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'islr') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'islr') ? 'Retención de ISLR activa (clic para quitar)' : 'Activar retención de ISLR para esta factura'}
-                onClick={() => toggleImpuesto('islr')}
-              >
-                {lineas.some((l) => l.tipo === 'islr') ? '✓ ISLR activo' : '+ Retener ISLR'}
-              </button>
-            )}
-            {(direccion === 'recibida' || puedePracticarEmpresa('municipal', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'municipal') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'municipal') ? 'Retención de ISAE activa (clic para quitar)' : 'Activar retención municipal ISAE'}
-                onClick={() => toggleImpuesto('municipal')}
-              >
-                {lineas.some((l) => l.tipo === 'municipal') ? '✓ ISAE activo' : '+ Retener ISAE (Municipal)'}
-              </button>
-            )}
-            {(direccion === 'recibida' || puedePracticarEmpresa('iva', config)) && (
-              <button
-                type="button"
-                className={`btn btn-sm ${lineas.some((l) => l.tipo === 'iva') ? 'btn-primary' : 'btn-ghost'}`}
-                style={{ fontSize: '.76rem', padding: '2px 8px' }}
-                title={lineas.some((l) => l.tipo === 'iva') ? 'Retención de IVA activa (clic para quitar)' : 'Activar retención de IVA (Solo agentes retenedores de IVA)'}
-                onClick={() => toggleImpuesto('iva')}
-              >
-                {lineas.some((l) => l.tipo === 'iva') ? '✓ Retener IVA activo' : '+ Retener IVA (Especial)'}
-              </button>
-            )}
+            {soloImpuestosActivos(TIPOS_IMPUESTO, impuestosActivos ?? null)
+              .filter((t) => admiteDireccion(fichasImpuesto?.get(t.key), direccion))
+              .map((t) => {
+                const activo = lineas.some((l) => l.tipo === t.key);
+                const noPuede = direccion === 'practicada' && !puedePracticarEmpresa(t.key, configEfectiva);
+                const motivoNoPuede = noPuede
+                  ? (empresaFicha
+                    ? `La empresa no practica ${labelImpuesto(t.key)} según su régimen en Parámetros.`
+                    : (motivoNoPuedePracticar(t.key, configEfectiva) ?? 'La empresa no practica este tributo según Parámetros.'))
+                  : undefined;
+                const etq = t.key === 'islr'
+                  ? (activo ? '✓ ISLR activo' : '+ Retener ISLR')
+                  : t.key === 'municipal'
+                    ? (activo ? '✓ ISAE activo' : '+ Retener ISAE (Municipal)')
+                    : t.key === 'iva'
+                      ? (activo ? '✓ Retener IVA activo' : '+ Retener IVA (Especial)')
+                      : t.key === 'regional'
+                        ? (activo ? '✓ Estadal activo' : '+ Timbre Estadal')
+                        : (activo ? '✓ IGTF activo' : '+ Percibir IGTF');
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    className={`btn btn-sm ${activo ? 'btn-primary' : 'btn-ghost'}`}
+                    style={{ fontSize: '.76rem', padding: '2px 8px', ...(noPuede && !activo ? { opacity: 0.48 } : {}) }}
+                    title={motivoNoPuede || (activo ? `${t.label} activo (clic para quitar)` : `Activar ${t.label} para esta factura`)}
+                    onClick={() => toggleImpuesto(t.key)}
+                  >
+                    {etq}
+                  </button>
+                );
+              })}
           </div>
         </div>
         {lineas.map((l) => {
           const calc = calculoDe(l);
           const monto = montoDe(l);
           const sugerido = l.tipo === 'islr' ? sugerirSujetoPorRif(rif) : null;
-          const noPuede = direccion === 'practicada' && !puedePracticarEmpresa(l.tipo, config);
+          const noPuede = direccion === 'practicada' && !puedePracticarEmpresa(l.tipo, configEfectiva);
           const etiquetaTitulo = l.tipo === 'islr'
             ? '🏷️ Retención de Impuesto Sobre la Renta (ISLR · Decreto 1.808)'
             : l.tipo === 'municipal'
@@ -2752,7 +2916,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </div>
                 );
               })()}
-              {noPuede && <small className="hint" style={{ color: 'var(--warning)' }}>{empresaFicha ? `La empresa no practica retención de ${labelImpuesto(l.tipo)} según su régimen (Parámetros → Régimen).` : motivoNoPuedePracticar(l.tipo, config)}</small>}
+              {noPuede && <small className="hint" style={{ color: 'var(--warning)' }}>{empresaFicha ? `La empresa no practica retención de ${labelImpuesto(l.tipo)} según su régimen (Parámetros → Régimen).` : motivoNoPuedePracticar(l.tipo, configEfectiva)}</small>}
               {!esManual && <small className="hint muted">{calc.explicacion}</small>}
               {monto === 0 && (
                 <div className="form-row" style={{ margin: '.3rem 0 0' }}>

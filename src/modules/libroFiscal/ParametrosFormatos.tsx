@@ -17,7 +17,7 @@ import {
   type ContenidoFormato, type FormatoGuardado,
 } from './formatos.repository';
 import {
-  CLAVES_TEXTO, NOMBRE_ROTULO, ROTULOS_FABRICA, aplicarFormato, columnasFabrica, faltaEnFormato, textosFabrica,
+  CLAVES_TEXTO, NOMBRE_ROTULO, ROTULOS_FABRICA, aplicarFormato, columnasCatalogo, faltaEnFormato, textosFabrica,
   type ColumnaFormato, type Orientacion,
 } from './formatoComprobante';
 import { retencionDeMuestra } from './formatoMuestra';
@@ -135,7 +135,7 @@ function EditorFormato({ edicion, hoy, onClose, onHecho }: { edicion: Edicion; h
   const [columnas, setColumnas] = useState<FilaColumna[]>(() => {
     const aplicado = aplicarFormato(imp.tipo, base);
     const propias = new Map(aplicado.columnas.map((c) => [c.campo, c]));
-    return columnasFabrica(imp.tipo).map((c) => {
+    return columnasCatalogo(imp.tipo).map((c) => {
       const p = propias.get(c.campo);
       return { campo: c.campo, rotulo: p?.rotulo ?? c.rotulo, visible: !!p, orden: String(p?.orden ?? c.orden), ancho: p?.ancho ? numeroATexto(p.ancho) : '' };
     });
@@ -145,7 +145,7 @@ function EditorFormato({ edicion, hoy, onClose, onHecho }: { edicion: Edicion; h
   const fabrica = textosFabrica(imp.tipo);
 
   // El nombre de fábrica de cada columna, para los avisos de una columna sin rótulo (nunca el campo interno).
-  const rotuloFabrica = useMemo(() => new Map(columnasFabrica(imp.tipo).map((c) => [c.campo, c.rotulo])), [imp.tipo]);
+  const rotuloFabrica = useMemo(() => new Map(columnasCatalogo(imp.tipo).map((c) => [c.campo, c.rotulo])), [imp.tipo]);
   // Las columnas escritas → las del formato (orden y ancho leídos; lo ilegible frena).
   const leidas = useMemo((): { cols: ColumnaFormato[]; error: string | null } => {
     const cols: ColumnaFormato[] = [];

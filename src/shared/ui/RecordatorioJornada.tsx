@@ -16,6 +16,7 @@ import { activarNotificaciones, estadoPermisoNotif, emitirWebPush, type ModuloNo
 import {
   CONFIG_DEFECTO_JORNADA,
   DESTINATARIOS_DEFECTO_JORNADA,
+  EVENTO_RECORDATORIO_JORNADA,
   esDestinatarioReporteJornada,
   evaluarRecordatorioJornada,
   formatearHora12,
@@ -107,13 +108,33 @@ export function useRecordatorioJornada({
       });
 
   useEffect(() => {
+    const syncLocal = () => {
+      setConfig(leerConfigRecordatorio(modulo));
+      recargarTick();
+    };
+    const onEvento = (e: Event) => {
+      const det = (e as CustomEvent<{ modulo?: ModuloReporteDiario }>).detail;
+      if (!det?.modulo || det.modulo === modulo) syncLocal();
+    };
+    window.addEventListener(EVENTO_RECORDATORIO_JORNADA, onEvento);
+    window.addEventListener('storage', syncLocal);
+    return () => {
+      window.removeEventListener(EVENTO_RECORDATORIO_JORNADA, onEvento);
+      window.removeEventListener('storage', syncLocal);
+    };
+  }, [modulo, recargarTick]);
+
+  useEffect(() => {
     if (!habilitado) return;
     const id = window.setInterval(recargarTick, 2_000);
     const onFocus = () => recargarTick();
+    const onVis = () => recargarTick();
     window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVis);
     return () => {
       window.clearInterval(id);
       window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [habilitado, recargarTick]);
 
@@ -138,6 +159,9 @@ export function useRecordatorioJornada({
     if (!habilitado || !evalRec.hitoANotificar) return;
     const hito = evalRec.hitoANotificar;
     const actual = leerEstadoDia(modulo, evalRec.fechaVe);
+    if (actual.enviado) return;
+    if ((hito === 1 && actual.hito1Notificado) || (hito === 2 && actual.hito2Notificado)) return;
+
     const next = {
       ...actual,
       hito1Notificado: actual.hito1Notificado || hito >= 1,
@@ -157,6 +181,7 @@ export function useRecordatorioJornada({
       push: true,
       modulo: meta.notifModulo,
       link: meta.link,
+      dedup_key: `jornada:${modulo}:${evalRec.fechaVe}:h${hito}`,
       detail: detalle,
     });
     setTick((t) => t + 1);

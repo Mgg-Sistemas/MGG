@@ -21,9 +21,9 @@ function consulta(tabla: string) {
 vi.mock('@/shared/lib/supabase', () => ({ supabase: { from: (t: string) => consulta(t), rpc: (...a: unknown[]) => rpc(...a) } }));
 vi.mock('./disponibilidad', () => ({ tablaDisponible: async () => conR8 }));
 
-import { aplicarFormato, columnasFabrica, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
+import { aplicarFormato, columnasCatalogo, columnasFabrica, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
 import { corregirFormato, filaContenido, formatoParaImprimir, nuevaVersionFormato, volverAFabrica } from './formatos.repository';
-import { valoresDeColumnas } from './comprobanteRetencionPdf';
+import { montoExentoColumna, montoSinDerechoColumna, valoresDeColumnas } from './comprobanteRetencionPdf';
 import { retencionDeMuestra } from './formatoMuestra';
 
 beforeEach(() => { cola.length = 0; llamadas.length = 0; rpc.mockReset(); conR8 = true; });
@@ -135,6 +135,27 @@ describe('formatos en la base (R8)', () => {
     cola.push({ data: [{ id: 'f-3' }], error: null });
     await volverAFabrica('ISLR', 'comprobante', '2026-12-01', 'Se vuelve al oficial');
     expect(llamadas[1].metodos.find((m) => m[0] === 'insert')?.[1]).toMatchObject({ impuesto_clave: 'ISLR', de_fabrica: true });
+  });
+
+  it('columnasCatalogo ofrece exento en ISLR y concepto en IVA ocultos por defecto sin alterar fábrica', () => {
+    expect(columnasFabrica('islr').some((c) => c.campo === 'exento')).toBe(false);
+    const catIslr = columnasCatalogo('islr').find((c) => c.campo === 'exento');
+    expect(catIslr).toMatchObject({ campo: 'exento', visible: false });
+    const aplicadoIslr = aplicarFormato('islr', { columnas: [{ campo: 'exento', visible: true, rotulo: 'EXENTO', orden: 5 }] });
+    expect(aplicadoIslr.columnas.some((c) => c.campo === 'exento' && c.visible)).toBe(true);
+    const catIva = columnasCatalogo('iva').find((c) => c.campo === 'concepto');
+    expect(catIva).toMatchObject({ campo: 'concepto', visible: false });
+  });
+
+  it('montoExentoColumna y montoSinDerechoColumna unifican exento y sinDerechoCreditoIva sin doble conteo', () => {
+    expect(montoExentoColumna({ exento: 50, sinDerechoCreditoIva: 0 })).toBe(50);
+    expect(montoExentoColumna({ exento: 0, sinDerechoCreditoIva: 40 })).toBe(40);
+    expect(montoSinDerechoColumna({ exento: 50, sinDerechoCreditoIva: 0 })).toBe(50);
+    expect(montoSinDerechoColumna({ exento: 50, sinDerechoCreditoIva: 30 })).toBe(30);
+    const muestra = retencionDeMuestra('iva', '2026-10-21');
+    const v = valoresDeColumnas({ ...muestra, exento: 25, sinDerechoCreditoIva: 0 });
+    expect(v.sin_derecho).toBe('Bs 25,00');
+    expect(v.exento).toBe('Bs 25,00');
   });
 
   it('para imprimir: la vigente a la fecha del comprobante; si no hay, la de hoy; sin R8 o con error, de fábrica', async () => {

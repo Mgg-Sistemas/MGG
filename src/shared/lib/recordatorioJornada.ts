@@ -179,6 +179,14 @@ export const ESTADO_VACIO_DIA: EstadoRecordatorioDia = {
 
 const KEY_CONFIG = (m: ModuloReporteDiario) => `mgg.reporte_diario.config.${m}`;
 const KEY_DIA = (m: ModuloReporteDiario, fechaVe: string) => `mgg.reporte_diario.dia.${m}.${fechaVe}`;
+export const EVENTO_RECORDATORIO_JORNADA = 'mgg:recordatorio-jornada';
+
+function notificarCambioRecordatorio(modulo: ModuloReporteDiario): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new CustomEvent(EVENTO_RECORDATORIO_JORNADA, { detail: { modulo } }));
+  } catch { /* ignore */ }
+}
 
 /** Convierte una fecha/hora ISO o Date al día YYYY-MM-DD en Caracas (-04:00). */
 export function fechaEnCaracas(valor: Date | string = new Date()): string {
@@ -309,6 +317,7 @@ export function guardarConfigRecordatorio(modulo: ModuloReporteDiario, cfg: Conf
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(KEY_CONFIG(modulo), JSON.stringify(cfg));
+    notificarCambioRecordatorio(modulo);
   } catch { /* ignore */ }
 }
 
@@ -333,6 +342,7 @@ export function guardarEstadoDia(modulo: ModuloReporteDiario, fechaVe: string, e
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(KEY_DIA(modulo, fechaVe), JSON.stringify(estado));
+    notificarCambioRecordatorio(modulo);
   } catch { /* ignore */ }
 }
 
@@ -340,6 +350,7 @@ export function limpiarEstadoDia(modulo: ModuloReporteDiario, fechaVe: string): 
   if (typeof window === 'undefined') return;
   try {
     localStorage.removeItem(KEY_DIA(modulo, fechaVe));
+    notificarCambioRecordatorio(modulo);
   } catch { /* ignore */ }
 }
 

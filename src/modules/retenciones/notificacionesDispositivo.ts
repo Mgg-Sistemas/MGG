@@ -19,7 +19,32 @@ import {
   registrarServiceWorkerPush,
 } from '@/shared/lib/webpush';
 
-const PREF_AVISOS_PANTALLA = 'gt.retenciones.avisos_pantalla';
+const PREF_AVISOS_PANTALLA = 'mgg.retenciones.avisos_pantalla';
+const SESSION_AVISADAS = 'mgg.retenciones.buzon_avisadas';
+
+export function yaFueAvisadaFactura(facId?: string | null): boolean {
+  if (!facId || typeof window === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem(SESSION_AVISADAS);
+    if (!raw) return false;
+    return new Set<string>(JSON.parse(raw)).has(facId);
+  } catch {
+    return false;
+  }
+}
+
+export function marcarFacturaAvisada(facId?: string | null): void {
+  if (!facId || typeof window === 'undefined') return;
+  try {
+    const raw = sessionStorage.getItem(SESSION_AVISADAS);
+    const list: string[] = raw ? JSON.parse(raw) : [];
+    if (!list.includes(facId)) {
+      list.push(facId);
+      if (list.length > 100) list.splice(0, list.length - 100);
+      sessionStorage.setItem(SESSION_AVISADAS, JSON.stringify(list));
+    }
+  } catch { /* ignore */ }
+}
 
 let _avisosMemoria = true;
 let _intervaloTitulo: number | null = null;
@@ -129,6 +154,8 @@ export function lanzarAvisoFactura(
   fac: Partial<FacturaExternaBuzon> & { id?: string },
   opciones?: { conSonido?: boolean }
 ): void {
+  marcarFacturaAvisada(fac.id);
+
   // 1. Sonido distintivo (si aplica)
   if (opciones?.conSonido !== false) {
     reproducirSonidoFacturaNueva();
@@ -178,7 +205,10 @@ export function lanzarAvisoFactura(
       try {
         const notif = new Notification(titulo, notifOptions);
         notif.onclick = () => {
-          if (typeof window !== 'undefined') window.focus();
+          if (typeof window !== 'undefined') {
+            window.focus();
+            window.location.hash = '#/app/retenciones';
+          }
           notif.close();
         };
       } catch {

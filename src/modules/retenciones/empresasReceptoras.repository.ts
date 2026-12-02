@@ -141,10 +141,7 @@ export async function subirLogoEmpresaReceptora(
       .from('retenciones-logos')
       .upload(ruta, archivo, { upsert: true, contentType: archivo.type });
     if (!errSubida) {
-      const { data: pubData } = supabase.storage.from('retenciones-logos').getPublicUrl(ruta);
-      if (pubData?.publicUrl) {
-        return pubData.publicUrl;
-      }
+      return ruta;
     }
   } catch {
     /* fallback seguro */
@@ -295,10 +292,7 @@ export async function guardarElementoDigitalEmpresa(
       .from('retenciones-logos')
       .upload(rutaStorage, archivo, { upsert: true, contentType: archivo.type });
     if (!errSubida) {
-      const { data: pubData } = supabase.storage.from('retenciones-logos').getPublicUrl(rutaStorage);
-      if (pubData?.publicUrl) {
-        rutaFinal = pubData.publicUrl;
-      }
+      rutaFinal = rutaStorage;
     }
   } catch {
     // fallback seguro
@@ -395,11 +389,36 @@ export async function obtenerElementosDigitalesEmpresa(
   return resultado;
 }
 
+async function resolverUrlImagenPrivada(valor: string): Promise<string | null> {
+  if (!valor) return null;
+  if (valor.startsWith('data:') || valor.startsWith('blob:')) return valor;
+  const prefijoPublico = '/storage/v1/object/public/retenciones-logos/';
+  const idx = valor.indexOf(prefijoPublico);
+  const esUrlHttp = valor.startsWith('http://') || valor.startsWith('https://') || valor.startsWith('/');
+  const rutaBucket = idx >= 0
+    ? decodeURIComponent(valor.slice(idx + prefijoPublico.length).split('?')[0])
+    : (!esUrlHttp ? valor : null);
+
+  if (rutaBucket) {
+    try {
+      const { data, error } = await supabase.storage.from('retenciones-logos').createSignedUrl(rutaBucket, 60 * 10);
+      if (!error && data?.signedUrl) return data.signedUrl;
+    } catch {
+      /* fallback */
+    }
+    return esUrlHttp ? valor : null;
+  }
+  return valor;
+}
+
 async function urlADataUrlSeguro(url: string): Promise<string | null> {
   if (!url) return null;
   if (url.startsWith('data:')) return url;
   try {
-    const resp = await fetch(url);
+    const urlFinal = await resolverUrlImagenPrivada(url);
+    if (!urlFinal) return null;
+    if (urlFinal.startsWith('data:')) return urlFinal;
+    const resp = await fetch(urlFinal);
     if (!resp.ok) return null;
     const blob = await resp.blob();
     return new Promise<string>((resolve, reject) => {

@@ -139,17 +139,22 @@ export async function registrarCondicion(c: CondicionNueva, empresaId?: string |
   }
   const id = (data as { id: string }[] | null)?.[0]?.id;
   if (!id) throw new Error('No se guardó el régimen: sin permiso de escritura en Retenciones.');
-  try {
-    const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
-    if (cfgRow?.value) {
-      const v = { ...(cfgRow.value as Record<string, unknown>) };
-      if (c.condicion === 'agente_retencion' && c.impuestoClave === 'IVA') v.agente_retencion_iva = c.valor;
-      if (c.condicion === 'contribuyente_especial') v.contribuyente_especial = c.valor;
-      if (c.condicion === 'agente_retencion' && c.impuestoClave === 'MUNICIPAL') v.retiene_municipal = c.valor;
-      await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+  const esPrincipal = !empresaId || esEmpresaPrincipal({ id: empresaId });
+  if (esPrincipal) {
+    try {
+      const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
+      if (cfgRow?.value) {
+        const v = { ...(cfgRow.value as Record<string, unknown>) };
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'IVA') v.agente_retencion_iva = c.valor;
+        if (c.condicion === 'contribuyente_especial') v.contribuyente_especial = c.valor;
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'MUNICIPAL') v.retiene_municipal = c.valor;
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'ESTADAL') v.retiene_estadal = c.valor;
+        if (c.condicion === 'agente_retencion' && c.impuestoClave === 'ISLR') v.retiene_islr = c.valor;
+        await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
+      }
+    } catch {
+      /* sincronización accesoria */
     }
-  } catch {
-    /* sincronización accesoria */
   }
   return id;
 }
@@ -223,6 +228,22 @@ export async function aplicarRegimenMaestro({
         desde,
         motivo,
         fuente: fuente || null,
+      },
+      {
+        impuestoClave: 'ISLR',
+        condicion: 'agente_retencion',
+        valor: true,
+        desde,
+        motivo,
+        fuente: null,
+      },
+      {
+        impuestoClave: 'MUNICIPAL',
+        condicion: 'agente_retencion',
+        valor: true,
+        desde,
+        motivo,
+        fuente: null,
       },
     ];
 
@@ -338,14 +359,16 @@ export async function actualizarCondicion(id: string, c: Partial<CondicionNueva>
   }
   if (!data?.length) throw new Error('No se actualizó el régimen: sin permiso de escritura en Retenciones, o el registro ya no existe.');
   try {
-    const { data: row } = await supabase.from(T_CONDICIONES).select('condicion, impuesto_clave, valor').eq('id', id).maybeSingle();
-    if (row) {
+    const { data: row } = await supabase.from(T_CONDICIONES).select('empresa_id, condicion, impuesto_clave, valor').eq('id', id).maybeSingle();
+    if (row && (!row.empresa_id || esEmpresaPrincipal({ id: String(row.empresa_id) }))) {
       const { data: cfgRow } = await supabase.from('config').select('value').eq('key', 'retenciones.parametros').maybeSingle();
       if (cfgRow?.value) {
         const v = { ...(cfgRow.value as Record<string, unknown>) };
         if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'IVA') v.agente_retencion_iva = row.valor;
         if (row.condicion === 'contribuyente_especial') v.contribuyente_especial = row.valor;
         if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'MUNICIPAL') v.retiene_municipal = row.valor;
+        if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'ESTADAL') v.retiene_estadal = row.valor;
+        if (row.condicion === 'agente_retencion' && row.impuesto_clave === 'ISLR') v.retiene_islr = row.valor;
         await supabase.from('config').update({ value: v }).eq('key', 'retenciones.parametros');
       }
     }

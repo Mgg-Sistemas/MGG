@@ -36,7 +36,8 @@ import { LibroFiscalView, ConfiguracionFiscalModal, RegistrarRetencionModal, typ
 import { getConfigRetencion, listRetenciones, tipoAGt, tipoDeGt } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import { listImpuestos } from '@/modules/libroFiscal/impuestos.repository';
 import { soloImpuestosActivos, filtrarActivos, type ImpuestosActivos, type FichaRetencionVista } from './impuestosVista';
-import { impuestosQuePractica, noAplicaDisponible, noAplicaPorOrden } from '@/modules/libroFiscal/noAplica.repository';
+import { noAplicaDisponible, noAplicaPorOrden } from '@/modules/libroFiscal/noAplica.repository';
+import { resolverImpuestosPracticaEmpresa } from '@/modules/libroFiscal/practicaEmpresa';
 import { NoAplicaModal, type ObjetivoNoAplica } from '@/modules/libroFiscal/NoAplicaModal';
 import { PeriodosRetencion } from '@/modules/libroFiscal/PeriodosRetencion';
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
@@ -54,7 +55,7 @@ import { BarraLista, Paginador, type ControlFiltro } from '@/modules/libroFiscal
 import { ReportesView } from './ReportesView';
 import { BuzonFacturasExternasView } from './BuzonFacturasExternasView';
 import { listFacturasBuzon, ultimaCreacionBuzon, actualizarEstatusFacturaBuzon, type FacturaBuzon } from './facturasBuzon.repository';
-import { lanzarAvisoFactura } from './notificacionesDispositivo';
+import { lanzarAvisoFactura, yaFueAvisadaFactura } from './notificacionesDispositivo';
 // Multi-empresa (andamiaje F-ME2): empresa actual arriba del módulo. Oculto y
 // sin efecto mientras la base no traiga la empresa en las retenciones.
 import { useEmpresaActual, esEmpresaGt, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
@@ -154,16 +155,19 @@ export function RetencionesPage() {
       const visto = buzonVistoRef.current ?? '';
       setBuzonNuevas(facsEmpresa.filter((f) => f.createdAt > visto).length);
 
-      // Si entró una factura nueva por realtime: alertar con sonido, vibración y push
+      // Si entró una factura nueva por realtime: alertar con sonido, vibración y push (deduplicado en sesión)
       if (emitirAlerta && prevUltimaBuzonAlertaRef.current !== null && ultima > prevUltimaBuzonAlertaRef.current && facsEmpresa.length > 0) {
         const facReciente = facsEmpresa[0];
-        lanzarAvisoFactura(facReciente, { conSonido: true });
-        notify(`🧾 Factura recibida de ${facReciente.proveedorNombre || 'Proveedor'}: ${facReciente.facturaNumero || 'S/N'}`, 'info', {
-          push: true,
-          modulo: 'retenciones',
-          link: '/retenciones',
-          detail: `Monto: ${facReciente.moneda === 'USD' ? '$' : 'Bs'} ${Number(facReciente.montoTotal || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`,
-        });
+        if (!yaFueAvisadaFactura(facReciente.id)) {
+          lanzarAvisoFactura(facReciente, { conSonido: true });
+          notify(`🧾 Factura recibida de ${facReciente.proveedorNombre || 'Proveedor'}: ${facReciente.facturaNumero || 'S/N'}`, 'info', {
+            push: true,
+            modulo: 'retenciones',
+            link: '#/app/retenciones',
+            dedup_key: `buzon:${facReciente.id}`,
+            detail: `Monto: ${facReciente.moneda === 'USD' ? '$' : 'Bs'} ${Number(facReciente.montoTotal || 0).toLocaleString('es-VE', { minimumFractionDigits: 2 })}`,
+          });
+        }
       }
       prevUltimaBuzonAlertaRef.current = ultima;
     } catch { /* el badge es best-effort: sin lectura, queda como estaba */ }
@@ -213,7 +217,7 @@ export function RetencionesPage() {
       'IGTF',
       'ESTADAL',
     ];
-    impuestosQuePractica(claves, hoyVE(), empresaId ?? ID_EMPRESA_PRINCIPAL)
+    resolverImpuestosPracticaEmpresa(claves, hoyVE(), empresaId ?? ID_EMPRESA_PRINCIPAL, esEspecialEmpresa)
       .then((s) => {
         if (s && !esEspecialEmpresa) {
           s.delete('IVA');
@@ -528,14 +532,18 @@ export function RetencionesPage() {
     const map: Record<string, number> = {};
     for (const e of empresas) {
       if (esEmpresaGt(e)) {
-        const buzonGt = facturasBuzon.filter((f) => (!f.empresaId || f.empresaId === e.id) && f.estatus !== 'retenida' && f.estatus !== 'descartada').length;
-        map[e.id] = (facturasCompras.length || 0) + buzonGt;
+        if (esGt && esIdEmpresaPrincipal(empresaId)) {
+          map[e.id] = colaPorHacer.length;
+        } else {
+          const buzonGt = facturasBuzon.filter((f) => (!f.empresaId || esIdEmpresaPrincipal(f.empresaId)) && f.estatus !== 'retenida' && f.estatus !== 'descartada').length;
+          map[e.id] = (facturasCompras.length || 0) + buzonGt;
+        }
       } else {
         map[e.id] = facturasBuzon.filter((f) => f.empresaId === e.id && f.estatus !== 'retenida' && f.estatus !== 'descartada').length;
       }
     }
     return map;
-  }, [empresas, facturasBuzon, facturasCompras]);
+  }, [empresas, empresaId, esGt, colaPorHacer.length, facturasBuzon, facturasCompras]);
 
   return (
     <div>
@@ -609,7 +617,16 @@ export function RetencionesPage() {
 
       {/* ── Libro fiscal consolidado (con switch interno entre vista por factura, lista o por impuesto) ── */}
       {(vista === 'agrupada' || vista === 'libro') && (
-        <LibroFiscalView canWrite={canWrite} actor={actor} actorName={actorName} empresaId={empresaId} empresaFicha={empresaFicha} foco={focoLibro} />
+        <LibroFiscalView
+          canWrite={canWrite}
+          actor={actor}
+          actorName={actorName}
+          empresaId={empresaId}
+          empresaFicha={empresaFicha}
+          foco={focoLibro}
+          colaPendientes={colaPorHacer}
+          directosExtra={directosExtra}
+        />
       )}
 
       {/* ── Períodos fiscales (v8: filtros + atención + timeline) ── */}
@@ -807,6 +824,8 @@ export function RetencionesPage() {
           semilla={registrarFactura} actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto}
           empresaId={buzonEnRegistro ? buzonEnRegistro.empresaId : empresaId}
           empresaFicha={buzonEnRegistro ? fichaDeBuzon(buzonEnRegistro.empresaId) : empresaFicha}
+          colaPendientes={colaPorHacer}
+          directosExtra={directosExtra}
           onClose={() => { setRegistrarFactura(null); setBuzonEnRegistro(null); }}
           onHecho={async () => {
             const buz = buzonEnRegistro;

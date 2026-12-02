@@ -117,6 +117,7 @@ export function configDeJson(v: JsonParametros | null | undefined): ConfigRetenc
     esContribuyenteEspecial: bool('contribuyente_especial', CONFIG_RETENCION_DEFECTO.esContribuyenteEspecial),
     retieneIslr: bool('retiene_islr', true),
     retieneMunicipal: bool('retiene_municipal', false),
+    retieneEstadal: bool('retiene_estadal', false),
     estadosKanbanRetencion: Array.isArray(j.estados_kanban_retencion) ? (j.estados_kanban_retencion as EstadoOrden[]) : CONFIG_RETENCION_DEFECTO.estadosKanbanRetencion,
     pctIvaGeneral: n(j.iva_retencion) || 75,
     pctIvaEspecial: n(j.iva_retencion_especial) || 100,
@@ -150,6 +151,7 @@ export function jsonDeConfig(c: ConfigRetencion, previo: JsonParametros | null |
     contribuyente_especial: c.esContribuyenteEspecial,
     retiene_islr: c.retieneIslr !== false,
     retiene_municipal: c.retieneMunicipal === true,
+    retiene_estadal: c.retieneEstadal === true,
     estados_kanban_retencion: c.estadosKanbanRetencion ?? CONFIG_RETENCION_DEFECTO.estadosKanbanRetencion,
     iva_retencion: c.pctIvaGeneral,
     iva_retencion_especial: c.pctIvaEspecial,
@@ -201,6 +203,9 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
     if (n(mggData.pct_igtf) > 0) cfg.pctIgtf = n(mggData.pct_igtf);
     if (mggData.retiene_municipal != null && json?.retiene_municipal == null) {
       cfg.retieneMunicipal = !!mggData.retiene_municipal;
+    }
+    if (mggData.retiene_estadal != null && json?.retiene_estadal == null) {
+      cfg.retieneEstadal = !!mggData.retiene_estadal;
     }
   }
   if (await hayTabla('retencion_agente_condiciones')) {
@@ -266,6 +271,7 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
     agente_retencion_iva: c.esAgenteRetencionIva === true,
     contribuyente_especial: c.esContribuyenteEspecial === true,
     retiene_municipal: c.retieneMunicipal === true,
+    retiene_estadal: c.retieneEstadal === true,
     retiene_islr: c.retieneIslr !== false,
     ...parametros,
   };
@@ -1135,24 +1141,39 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
   if (!tieneRol) {
     // Esquema nativo MGG (`retenciones` sin columnas `rol`/`comprobante_nro`)
     const periodoFinal = input.periodo;
-    if (!numero.texto && llevaNumeroPropio(input)) {
-      try {
-        const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
-        if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
-      } catch { /* fallback */ }
-    }
+    const pDatosFull = filaMggDeNueva(input, numero, tieneEmpresaId);
+    const {
+      numero_comprobante: _numComp,
+      anulada: _anulada,
+      estado: _estado,
+      actor: _actor,
+      actor_name: _actorName,
+      ...pDatosRpc
+    } = pDatosFull;
     try {
-      const pDatos = filaMggDeNueva(input, numero, tieneEmpresaId);
       const { data: rpcData, error: rpcErr } = await supabase.rpc('retencion_registrar', {
-        p_datos: { ...pDatos, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null },
+        p_datos: { ...pDatosRpc, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null },
         p_actor: input.actor,
         p_actor_name: input.actorName ?? '',
         p_numero: numero.texto,
         p_editar_numero: false,
         p_sin_numero: false,
       });
-      if (!rpcErr && rpcData) return aRetencion(rpcData as Record<string, unknown>);
+      if (!rpcErr && rpcData) {
+        const ret = aRetencion(rpcData as Record<string, unknown>);
+        if (tieneEmpresaId && input.empresaId && !ret.empresaId) {
+          await supabase.from(T_RETENCIONES).update({ empresa_id: input.empresaId }).eq('id', ret.id);
+          ret.empresaId = input.empresaId;
+        }
+        return ret;
+      }
     } catch { /* fallback a insert directo */ }
+    if (!numero.texto && llevaNumeroPropio(input)) {
+      try {
+        const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
+        if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
+      } catch { /* fallback */ }
+    }
     const filaMgg = { ...filaMggDeNueva(input, numero, tieneEmpresaId), valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null };
     const { data: dMgg, error: errMgg } = await supabase.from(T_RETENCIONES).insert(filaMgg).select('*').single();
     if (errMgg) throw errorLegible(errMgg);

@@ -39,6 +39,7 @@ import {
   setAvisosPantallaHabilitados,
   solicitarPermisoAvisos,
   lanzarAvisoFactura,
+  yaFueAvisadaFactura,
 } from './notificacionesDispositivo';
 import { mensajeFacturaExterna } from './mensajeFacturaExterna';
 import { EmpresaEditor } from './EmpresaEditor';
@@ -135,8 +136,10 @@ export function BuzonFacturasExternasView({
       const ultima = ultimaCreacionBuzon(facs);
       if (reproducirSonido && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
         const facMasReciente = facs[0];
-        lanzarAvisoFactura(facMasReciente, { conSonido: true });
-        toast('🔔 Llegó una factura nueva al buzón', 'info');
+        if (!yaFueAvisadaFactura(facMasReciente?.id)) {
+          lanzarAvisoFactura(facMasReciente, { conSonido: true });
+          toast('🔔 Llegó una factura nueva al buzón', 'info');
+        }
       }
       prevUltimaCreacionRef.current = ultima;
       setFacturas(facs);

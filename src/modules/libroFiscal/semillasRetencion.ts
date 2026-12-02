@@ -7,7 +7,7 @@
    ============================================================ */
 import type { FacturaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
 import type { RetencionItem } from '@/modules/retenciones/retenciones.repository';
-import type { ImpuestoPendiente } from '@/modules/retenciones/colaPorHacer';
+import { resolverArchivoFacturaOrden, type ImpuestoPendiente } from '@/modules/retenciones/colaPorHacer';
 import type { FacturaDeOrigen } from './documentosOrigen.repository';
 import type { SemillaFactura } from './RegistrarFacturaRetencion';
 import type { SemillaRetencion } from './LibroFiscal';
@@ -50,6 +50,7 @@ export function semillaFacturaDesdeOrdenArchivo(f: FacturaDeOrigen, item: Retenc
 /** Orden seleccionada para practicar retención multilínea (v8 VF). */
 export function semillaFacturaDesdeOrden(item: RetencionItem): SemillaFactura {
   const o = item.orden;
+  const archivo = resolverArchivoFacturaOrden(o);
   return {
     direccion: 'practicada',
     docKind: 'oc',
@@ -60,11 +61,7 @@ export function semillaFacturaDesdeOrden(item: RetencionItem): SemillaFactura {
     facturaTotal: o?.total ?? null,
     baseImponible: o ? Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0)) : null,
     iva: o?.iva_monto ?? 0,
-    adjunto: o?.factura_recepcion_path ? {
-      nombre: o.factura_recepcion_nombre || 'factura_recepcion',
-      bucket: 'compras-oc',
-      path: o.factura_recepcion_path,
-    } : undefined,
+    adjunto: archivo ?? undefined,
   };
 }
 

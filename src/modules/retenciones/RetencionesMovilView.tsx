@@ -46,7 +46,7 @@ import {
   reproducirSonidoFacturaNueva, isSonidoRetencionesHabilitado, toggleSonidoRetenciones,
 } from './soundRetenciones';
 import {
-  lanzarAvisoFactura, solicitarPermisoAvisos, isNotificacionesSoportadas, getEstadoPermisoNotificacion,
+  lanzarAvisoFactura, yaFueAvisadaFactura, solicitarPermisoAvisos, isNotificacionesSoportadas, getEstadoPermisoNotificacion,
 } from './notificacionesDispositivo';
 import { mensajeFacturaExterna } from './mensajeFacturaExterna';
 import { EmpresaEditor } from './EmpresaEditor';
@@ -136,8 +136,11 @@ export function RetencionesMovilView() {
       // (si está activo), vibra y avisa en pantalla. facs[0] es la más reciente (orden desc).
       const ultima = ultimaCreacionBuzon(facs);
       if (avisarNuevas && prevUltimaCreacionRef.current !== null && ultima > prevUltimaCreacionRef.current) {
-        lanzarAvisoFactura(facs[0], { conSonido: true });
-        toast('🔔 Llegó una factura nueva al buzón', 'info');
+        const facReciente = facs[0];
+        if (!yaFueAvisadaFactura(facReciente?.id)) {
+          lanzarAvisoFactura(facReciente, { conSonido: true });
+          toast('🔔 Llegó una factura nueva al buzón', 'info');
+        }
       }
       prevUltimaCreacionRef.current = ultima;
       setFacturas(facs);

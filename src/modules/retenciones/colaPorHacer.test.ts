@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { construirColaPorHacer } from './colaPorHacer';
+import { construirColaPorHacer, desglosarColaParaRegistro } from './colaPorHacer';
 import type { Orden } from '@/shared/lib/types';
 import type { FacturaBuzon } from './facturasBuzon.repository';
 import type { FacturaDeOrigen } from '@/modules/libroFiscal/documentosOrigen.repository';
@@ -312,6 +312,102 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       expect(cola).toHaveLength(1);
       expect(cola[0].soporteFisico?.recibido).toBe(true);
       expect(cola[0].soporteFisico?.entregadoPor).toBe('Kelvin Peña');
+    });
+
+    it('desglosarColaParaRegistro unifica OC, compras directas, servicios directos y buzón manteniendo conteo 1:1', () => {
+      const directosExtra = new Map([
+        ['cd-1', { id: 'cd-1', codigo: 'CD-2026-0010', proveedorId: 'prov-cd', proveedorNombre: 'Ferretería Uno', moneda: 'USD' as const, total: 120 }],
+        ['sd-1', { id: 'sd-1', codigo: 'SD-2026-0005', proveedorId: 'prov-sd', proveedorNombre: 'Taller Dos', moneda: 'Bs' as const, total: 4500 }],
+      ]);
+      const cola = construirColaPorHacer({
+        empresaId: 'empresa-mgg',
+        esGt: true,
+        facturasBuzon: [mockBuzon('buz-1')],
+        facturasCompras: [
+          mockFacturaOrigen('cd-1', {
+            adjuntoId: 'adj-cd-1',
+            origen: { tipo: 'compra_directa', id: 'cd-1', codigo: 'CD-2026-0010' },
+            nombre: 'fact_cd.pdf',
+          }),
+          mockFacturaOrigen('sd-1', {
+            adjuntoId: 'adj-sd-1',
+            origen: { tipo: 'servicio_directo', id: 'sd-1', codigo: 'SD-2026-0005' },
+            nombre: 'fact_sd.pdf',
+          }),
+        ],
+        pendientesOrdenes: [{
+          orden: mockOrden('oc-1', { factura_recepcion_path: 'oc-1/rec.pdf', factura_recepcion_nombre: 'rec.pdf' }),
+          proveedorNombre: 'Proveedor OC',
+        }],
+        directosExtra,
+        registradas: registradasVacias,
+        practica: practicaDefecto,
+      });
+
+      const { comprasYServicios, buzon } = desglosarColaParaRegistro(cola, directosExtra);
+
+      expect(buzon).toHaveLength(1);
+      expect(comprasYServicios).toHaveLength(3);
+      expect(comprasYServicios.map((x) => x.docKind).sort()).toEqual(['compra_directa', 'oc', 'servicio_directo']);
+      expect(comprasYServicios.find((x) => x.docId === 'cd-1')?.proveedorId).toBe('prov-cd');
+      expect(comprasYServicios.find((x) => x.docId === 'sd-1')?.etiquetaTipo).toBe('Servicio');
+    });
+
+    it('incluye OCs con factura en facturas_almacen, factura_path de compras y facturas_delivery (excluyendo soportes de Tesorería)', () => {
+      const cola = construirColaPorHacer({
+        empresaId: 'empresa-mgg',
+        esGt: true,
+        facturasBuzon: [],
+        facturasCompras: [],
+        pendientesOrdenes: [
+          {
+            orden: mockOrden('oc-almacen', {
+              factura_recepcion_path: null,
+              facturas_almacen: [{ path: 'oc-almacen/fac-alm.jpg', filename: 'fac-alm.jpg' }],
+            }),
+            proveedorNombre: 'Prov Almacén',
+          },
+          {
+            orden: mockOrden('oc-compras-path', {
+              factura_recepcion_path: null,
+              factura_path: 'oc-compras-path/fact-final.pdf',
+              factura_nombre: 'fact-final.pdf',
+              historial: [{ evento: 'finalizada', factura_path: 'oc-compras-path/fact-final.pdf' }] as any,
+            }),
+            proveedorNombre: 'Prov Compras',
+          },
+          {
+            orden: mockOrden('oc-pago-tesoreria', {
+              factura_recepcion_path: null,
+              factura_path: 'oc-pago-tesoreria/pago-123.pdf',
+              historial: [{ evento: 'pagada', comprobante_path: 'oc-pago-tesoreria/pago-123.pdf' }] as any,
+            }),
+            proveedorNombre: 'Prov Solo Pago Tesorería',
+          },
+          {
+            orden: mockOrden('oc-delivery', {
+              factura_recepcion_path: null,
+              facturas_delivery: [{ path: 'oc-delivery/foto.jpg', filename: 'foto.jpg', tipo: 'factura', quien: 'Chofer' }],
+            }),
+            proveedorNombre: 'Prov Delivery',
+          },
+          {
+            orden: mockOrden('oc-historica-path', {
+              factura_recepcion_path: null,
+              factura_path: 'oc-historica-path/fact.pdf',
+              pagada_en: '2026-10-15T12:00:00Z',
+            }),
+            proveedorNombre: 'Prov Histórica',
+          },
+        ],
+        registradas: registradasVacias,
+        practica: practicaDefecto,
+      });
+
+      expect(cola.map((i) => i.id)).toEqual(['orden-oc-almacen', 'orden-oc-compras-path', 'orden-oc-delivery', 'orden-oc-historica-path']);
+      expect(cola.find((i) => i.id === 'orden-oc-delivery')?.archivoBucket).toBe('delivery-fotos');
+      expect(cola.find((i) => i.id === 'orden-oc-almacen')?.archivoBucket).toBe('compras-oc');
+      expect(cola.find((i) => i.id === 'orden-oc-historica-path')?.archivoBucket).toBe('compras-oc');
     });
   });
 });

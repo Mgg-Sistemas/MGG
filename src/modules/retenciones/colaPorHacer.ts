@@ -24,6 +24,7 @@ import { ESTADOS_NUNCA_RETENCION } from './retenciones.repository';
 import { esEmpresaGt, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
 import type { RegistroSoporteFisico, SoportesFisicosMap } from './soporteFisico.repository';
 import { resolverSoporteFisicoClave } from './soporteFisico.repository';
+import { nombreArchivo, origenFactura } from '@/modules/pedidos/facturaCompras';
 
 export type ImpuestoPendiente = 'iva' | 'islr' | 'municipal';
 
@@ -70,6 +71,69 @@ export type Registradas = Map<string, Set<string>>;
 
 export function tipoAGt(k: ImpuestoPendiente): 'iva' | 'islr' | 'municipal' {
   return k;
+}
+
+export interface ArchivoFacturaOrden {
+  nombre: string;
+  bucket: string;
+  path: string;
+}
+
+/**
+ * Resuelve el archivo de factura adjunto a una Orden de Compra en MGG,
+ * contemplando los distintos puntos del flujo donde se carga soporte:
+ *   1. `factura_recepcion_path` (recepción histórica / compras-oc)
+ *   2. `facturas_almacen` (subida obligatoria en Almacén al recibir, bucket compras-oc)
+ *   3. `facturas_delivery` con tipo `'factura'` (bucket delivery-fotos)
+ *   4. `factura_path` cuando no es comprobante de pago de Tesorería (`origen !== 'tesoreria'`)
+ */
+export function resolverArchivoFacturaOrden(
+  o: Partial<Pick<
+    Orden,
+    | 'factura_recepcion_path'
+    | 'factura_recepcion_nombre'
+    | 'facturas_almacen'
+    | 'factura_path'
+    | 'factura_nombre'
+    | 'facturas_delivery'
+    | 'historial'
+    | 'pagada_en'
+  >> | null | undefined,
+): ArchivoFacturaOrden | null {
+  if (!o) return null;
+  if (o.factura_recepcion_path) {
+    return {
+      nombre: o.factura_recepcion_nombre || nombreArchivo(o.factura_recepcion_path) || 'Factura recepción',
+      bucket: 'compras-oc',
+      path: o.factura_recepcion_path,
+    };
+  }
+  const alm = Array.isArray(o.facturas_almacen) ? o.facturas_almacen.find((a) => !!a?.path) : undefined;
+  if (alm?.path) {
+    return {
+      nombre: alm.filename || nombreArchivo(alm.path) || 'Factura almacén',
+      bucket: 'compras-oc',
+      path: alm.path,
+    };
+  }
+  const dlv = Array.isArray(o.facturas_delivery)
+    ? o.facturas_delivery.find((f) => f?.tipo === 'factura' && !!f.path)
+    : undefined;
+  if (dlv?.path) {
+    return {
+      nombre: dlv.filename || nombreArchivo(dlv.path) || 'Factura delivery',
+      bucket: 'delivery-fotos',
+      path: dlv.path,
+    };
+  }
+  if (o.factura_path && origenFactura({ factura_path: o.factura_path, historial: o.historial, pagada_en: o.pagada_en }) !== 'tesoreria') {
+    return {
+      nombre: o.factura_nombre || nombreArchivo(o.factura_path) || 'Factura de compra',
+      bucket: 'compras-oc',
+      path: o.factura_path,
+    };
+  }
+  return null;
 }
 
 export function filtrarActivos(
@@ -283,6 +347,9 @@ export function construirColaPorHacer({
         });
       } else {
         // compra_directa o servicio_directo
+        const yaDir = registradas.get(fc.origen.id);
+        const pendsDir = yaDir ? impsBuzon.filter((k) => !yaDir.has(k)) : impsBuzon;
+        if (pendsDir.length === 0 && yaDir?.size) continue;
         const extra = directosExtra?.get(fc.origen.id);
         const cod = extra?.codigo || `${NOMBRE_ORIGEN[fc.origen.tipo]}`;
         const provNombre = extra?.proveedorNombre || 'Proveedor compras directas';
@@ -308,8 +375,8 @@ export function construirColaPorHacer({
           archivoPath: fc.path,
           archivoBucket: fc.bucket,
           adjuntosCount: 1,
-          impuestosPendientes: impsBuzon,
-          retencionesCargadasCount: 0,
+          impuestosPendientes: pendsDir,
+          retencionesCargadasCount: Math.max(0, impsBuzon.length - pendsDir.length),
           totalImpuestosCount: impsBuzon.length,
           soporteFisico: soporte,
           rawFacturaOrigen: fc,
@@ -325,8 +392,9 @@ export function construirColaPorHacer({
       // Si ya está cubierta por un archivo en facturasCompras, no duplicar
       if (ordenesCubiertasPorArchivo.has(o.id)) continue;
 
-      // REGLA: Solo si tiene archivo adjunto de recepción
-      if (!o.factura_recepcion_path) continue;
+      // REGLA: Solo si tiene archivo adjunto de factura (recepción, almacén, compras o delivery)
+      const archivoOrden = resolverArchivoFacturaOrden(o);
+      if (!archivoOrden) continue;
 
       const pends = impuestosPendientesDeOrden(o, registradas, practica, configFiscal, impuestosActivos);
       const totalImp = filtrarActivos(IMPUESTOS_PENDIENTES.map((t) => t.key), impuestosActivos).length;
@@ -350,9 +418,9 @@ export function construirColaPorHacer({
         total: o.total,
         ivaMonto: o.iva_monto,
         baseImponible: Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0)),
-        archivoNombre: o.factura_recepcion_nombre || 'Factura recepción',
-        archivoPath: o.factura_recepcion_path,
-        archivoBucket: 'compras-oc',
+        archivoNombre: archivoOrden.nombre,
+        archivoPath: archivoOrden.path,
+        archivoBucket: archivoOrden.bucket,
         adjuntosCount: 1,
         impuestosPendientes: pends,
         retencionesCargadasCount: Math.max(0, totalImp - pends.length),
@@ -367,5 +435,89 @@ export function construirColaPorHacer({
   items.sort((a, b) => String(b.fecha ?? '').localeCompare(String(a.fecha ?? '')));
 
   return items;
+}
+
+export interface OrigenSeleccionableRegistro {
+  id: string;
+  docKind: 'oc' | 'compra_directa' | 'servicio_directo';
+  docId: string;
+  adjuntoId: string | null;
+  codigo: string;
+  etiquetaTipo: string;
+  proveedorId: string | null;
+  proveedorNombre: string;
+  proveedorRif: string | null;
+  fecha: string | null;
+  moneda: 'Bs' | 'USD';
+  total: number;
+  ivaMonto: number;
+  archivoNombre: string;
+  archivoBucket: string | null;
+  archivoPath: string | null;
+  impuestosPendientes: ImpuestoPendiente[];
+  ordenItem?: RetencionItem;
+  facturaOrigen?: FacturaDeOrigen;
+}
+
+/**
+ * Extrae desde la cola «Por hacer» las opciones seleccionables para el formulario
+ * `+ Retener factura` (OC, Compras directas y Servicios directos) y los pendientes del Buzón Móvil,
+ * garantizando conteo 1:1 entre la pestaña Por hacer y los selectores del formulario.
+ */
+export function desglosarColaParaRegistro(
+  cola: ItemColaPorHacer[],
+  directosExtra?: Map<string, DatosDirectoExtra>,
+): {
+  comprasYServicios: OrigenSeleccionableRegistro[];
+  buzon: FacturaBuzon[];
+} {
+  const comprasYServicios: OrigenSeleccionableRegistro[] = [];
+  const buzon: FacturaBuzon[] = [];
+
+  for (const item of cola) {
+    if (item.origen === 'buzon') {
+      if (item.rawBuzon) buzon.push(item.rawBuzon);
+      continue;
+    }
+    const rawFc = item.rawFacturaOrigen;
+    const rawOrd = item.rawOrdenItem;
+    const docKind: 'oc' | 'compra_directa' | 'servicio_directo' = rawFc
+      ? rawFc.origen.tipo
+      : 'oc';
+    const docId = rawFc
+      ? rawFc.origen.id
+      : rawOrd?.orden.id ?? '';
+    if (!docId) continue;
+    const extra = docKind !== 'oc' ? directosExtra?.get(docId) : undefined;
+    const archivoOrden = rawOrd ? resolverArchivoFacturaOrden(rawOrd.orden) : null;
+    const etiquetaTipo = docKind === 'servicio_directo'
+      ? 'Servicio'
+      : docKind === 'compra_directa'
+        ? 'Compra directa'
+        : 'OC';
+    comprasYServicios.push({
+      id: item.id,
+      docKind,
+      docId,
+      adjuntoId: rawFc?.adjuntoId ?? null,
+      codigo: item.codigo,
+      etiquetaTipo,
+      proveedorId: rawOrd?.orden.proveedor_id ?? extra?.proveedorId ?? null,
+      proveedorNombre: item.proveedorNombre,
+      proveedorRif: item.proveedorRif ?? extra?.proveedorRif ?? null,
+      fecha: item.fecha ?? null,
+      moneda: item.moneda,
+      total: item.total,
+      ivaMonto: Number(item.ivaMonto ?? rawOrd?.orden.iva_monto ?? 0) || 0,
+      archivoNombre: item.archivoNombre || archivoOrden?.nombre || 'Factura',
+      archivoBucket: item.archivoBucket ?? rawFc?.bucket ?? archivoOrden?.bucket ?? null,
+      archivoPath: item.archivoPath ?? rawFc?.path ?? archivoOrden?.path ?? null,
+      impuestosPendientes: item.impuestosPendientes,
+      ordenItem: rawOrd,
+      facturaOrigen: rawFc,
+    });
+  }
+
+  return { comprasYServicios, buzon };
 }
 

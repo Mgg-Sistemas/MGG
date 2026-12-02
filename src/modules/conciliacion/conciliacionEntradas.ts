@@ -158,7 +158,10 @@ export function calcularMontosRetencion(
 ): { usd: number; bs: number | null; totalUsd: number; totalBs: number | null } {
   const rs = retencionesDe(o);
   const totalR = totalRetenciones(rs);
-  const esBs = (o.moneda ?? 'USD').toUpperCase() === 'BS';
+  const monedaOrd = String(o.moneda ?? o.total_moneda ?? 'USD').toUpperCase();
+  const esBs = monedaOrd === 'BS';
+  const tasaOrd = Number(o.retencion_tasa);
+  const tasaEf = (Number.isFinite(tasaOrd) && tasaOrd > 0 ? tasaOrd : null) ?? (tasa && tasa > 0 ? tasa : null);
 
   let usd = 0;
   let bs: number | null = null;
@@ -166,17 +169,33 @@ export function calcularMontosRetencion(
   if (totalR > 0) {
     if (esBs) {
       bs = totalR;
-      usd = tasa && tasa > 0 ? r2(totalR / tasa) : 0;
+      usd = tasaEf ? r2(totalR / tasaEf) : 0;
     } else {
       usd = totalR;
-      bs = tasa && tasa > 0 ? r2(totalR * tasa) : null;
+      bs = tasaEf ? r2(totalR * tasaEf) : null;
     }
+  } else if ((Number(o.retencion_bs) || 0) > 0 || (Number(o.retencion_usd) || 0) > 0) {
+    const rBs = Number(o.retencion_bs) || 0;
+    const rUsd = Number(o.retencion_usd) || 0;
+    bs = rBs > 0 ? r2(rBs) : (tasaEf && rUsd > 0 ? r2(rUsd * tasaEf) : null);
+    usd = rUsd > 0 ? r2(rUsd) : (tasaEf && rBs > 0 ? r2(rBs / tasaEf) : 0);
   } else {
-    // Si no está en retencionesDe pero tiene un reintegro ya registrado:
-    const reint = reintegroDeOrden(o.historial);
-    if (reint && reint.montoBs > 0) {
-      bs = reint.montoBs;
-      usd = reint.montoUsd ?? (tasa && tasa > 0 ? r2(reint.montoBs / tasa) : 0);
+    const escalar = Math.max(Number(o.retencion_monto) || 0, Number(o.reembolso_monto) || 0);
+    if (escalar > 0) {
+      if (esBs) {
+        bs = r2(escalar);
+        usd = tasaEf ? r2(escalar / tasaEf) : 0;
+      } else {
+        usd = r2(escalar);
+        bs = tasaEf ? r2(escalar * tasaEf) : null;
+      }
+    } else {
+      // Si no está en retencionesDe ni en los campos escalares, mirar un reintegro ya registrado:
+      const reint = reintegroDeOrden(o.historial);
+      if (reint && reint.montoBs > 0) {
+        bs = reint.montoBs;
+        usd = reint.montoUsd ?? (tasaEf ? r2(reint.montoBs / tasaEf) : 0);
+      }
     }
   }
 

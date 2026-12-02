@@ -67,6 +67,26 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
   return cols.map(([campo, rotulo], i) => ({ campo, rotulo, visible: true, orden: i + 1, ancho: null }));
 }
 
+/**
+ * Catálogo completo de columnas editables en Parámetros → Formatos de impresión por impuesto:
+ * incluye las columnas de fábrica (`visible: true`) y columnas opcionales (`visible: false`
+ * por defecto, activables desde Parámetros sin alterar el diseño de fábrica por omisión).
+ */
+export function columnasCatalogo(tipo: TipoImpuesto): ColumnaFormato[] {
+  const base = columnasFabrica(tipo);
+  const ya = new Set(base.map((c) => c.campo));
+  const extras: Array<[string, string]> = tipo === 'iva'
+    ? [['concepto', 'CONCEPTO']]
+    : tipo === 'islr'
+      ? [['exento', 'MONTO EXENTO']]
+      : [['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO']];
+  let nextOrden = base.length + 1;
+  const adicionales = extras
+    .filter(([campo]) => !ya.has(campo))
+    .map(([campo, rotulo]) => ({ campo, rotulo, visible: false, orden: nextOrden++, ancho: null }));
+  return [...base, ...adicionales];
+}
+
 /** Los textos de fábrica de cada impuesto. */
 export function textosFabrica(tipo: TipoImpuesto): Record<ClaveTexto, string> {
   const t: Record<string, { encabezado: string; nota_legal: string }> = {
@@ -121,6 +141,7 @@ export function aplicarFormato(tipo: TipoImpuesto, f: FormatoParaAplicar | null 
   const rotulos = { ...ROTULOS_FABRICA };
   for (const k of Object.keys(ROTULOS_FABRICA)) { const v = textoDe(f.rotulos?.[k]); if (v != null && v.trim()) rotulos[k] = v; }
   // Columnas: se toman las del formato que existan en el impuesto; las que el formato no nombra quedan como de fábrica.
+  const catalogoCols = columnasCatalogo(tipo);
   const delFormato = new Map<string, Partial<ColumnaFormato>>();
   for (const c of Array.isArray(f.columnas) ? f.columnas : []) {
     const x = c as Record<string, unknown>;
@@ -131,7 +152,7 @@ export function aplicarFormato(tipo: TipoImpuesto, f: FormatoParaAplicar | null 
       ancho: Number(x.ancho) > 0 ? Number(x.ancho) : null,
     });
   }
-  const columnas = fabricaCols
+  const columnas = catalogoCols
     .map((c) => {
       const o = delFormato.get(c.campo);
       return o ? { ...c, rotulo: o.rotulo?.trim() || c.rotulo, visible: o.visible ?? c.visible, orden: o.orden ?? c.orden, ancho: o.ancho ?? null } : c;

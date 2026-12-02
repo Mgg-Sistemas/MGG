@@ -121,6 +121,19 @@ export function conceptoFiscalPdf(r: RetencionPracticada): string {
   return norm || (r.tipo === 'islr' ? 'Servicios (contratistas y subcontratistas)' : 'SERVICIOS');
 }
 
+/** Resuelve el monto exento / sin derecho a crédito fiscal unificado evitando doble conteo entre exento y sinDerechoCreditoIva. */
+export function montoExentoColumna(r: Pick<RetencionPracticada, 'exento' | 'sinDerechoCreditoIva'>): number {
+  const ex = Number(r.exento ?? 0);
+  const sinDer = Number(r.sinDerechoCreditoIva ?? 0);
+  return ex > 0 ? ex : (sinDer > 0 ? sinDer : 0);
+}
+
+export function montoSinDerechoColumna(r: Pick<RetencionPracticada, 'exento' | 'sinDerechoCreditoIva'>): number {
+  const sinDer = Number(r.sinDerechoCreditoIva ?? 0);
+  const ex = Number(r.exento ?? 0);
+  return sinDer > 0 ? sinDer : (ex > 0 ? ex : 0);
+}
+
 /** El valor de cada columna de la tabla del comprobante (por su campo). */
 export function valoresDeColumnas(r: RetencionPracticada): Record<string, string> {
   const op = r.operacionNumero != null
@@ -130,7 +143,8 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
   const esNd = r.tipoDocumento === 'nota_debito';
   const esNc = r.tipoDocumento === 'nota_credito';
   const documento = r.facturaNumero || r.docCodigo || '—';
-  const exentoMonto = r.exento != null ? r.exento : 0;
+  const exentoMonto = montoExentoColumna(r);
+  const sinDerechoMonto = montoSinDerechoColumna(r);
   // En IVA el total se puede reconstruir como base + IVA + exento. En ISLR, si se conoce el IVA de la factura,
   // también se reconstruye exactamente como base + IVA + exento.
   const totFactura = r.facturaTotal != null
@@ -152,7 +166,7 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
     clase: '01-reg',
     afectada: r.facturaAfectadaNro || '—',
     total_factura: totFactura == null ? '—' : montoPdf(totFactura * signo, r.moneda),
-    sin_derecho: montoPdf((r.sinDerechoCreditoIva ?? 0) * signo, r.moneda),
+    sin_derecho: montoPdf(sinDerechoMonto * signo, r.moneda),
     exento: montoPdf(exentoMonto * signo, r.moneda),
     concepto: conceptoFiscalPdf(r),
     base: montoPdf(r.baseImponible * signo, r.moneda),
@@ -171,7 +185,7 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
  * En ISLR: el IVA de la factura que grava la operación comercial (o la diferencia entre total y base si no está explícito).
  */
 export function obtenerImpuestoCausado(r: RetencionPracticada): number {
-  const exento = r.exento != null ? r.exento : 0;
+  const exento = montoExentoColumna(r);
   if (r.tipo === 'islr') {
     // 1. Si la retención tiene registrado el IVA de la factura
     if (r.impuesto && r.impuesto > 0) return r.impuesto;
@@ -455,7 +469,7 @@ export async function generarDocComprobanteRetencionPdf(
   const facturaAfectadaNro = docCabecera?.factura_afectada_nro ?? r.facturaAfectadaNro ?? null;
   const exentoMonto = docCabecera?.exento != null
     ? Number(docCabecera.exento)
-    : (r.exento != null ? r.exento : 0);
+    : montoExentoColumna(r);
   const facturaTotal = docCabecera?.factura_total != null
     ? Number(docCabecera.factura_total)
     : r.facturaTotal != null
@@ -852,11 +866,12 @@ export async function generarDocComprobanteRetencionPdf(
   const causadoTotales = obtenerImpuestoCausado(rEnriquecida);
   const filaTotales = f.columnas.map((c, i) => {
     if (c.campo === 'total_factura') {
-      const total = rEnriquecida.facturaTotal ?? (rEnriquecida.impuesto > 0 ? (rEnriquecida.baseImponible + rEnriquecida.impuesto + (rEnriquecida.exento ?? 0)) : (r.tipo === 'islr' ? null : r.baseImponible + r.impuesto + (rEnriquecida.exento ?? 0)));
+      const exentoTot = montoExentoColumna(rEnriquecida);
+      const total = rEnriquecida.facturaTotal ?? (rEnriquecida.impuesto > 0 ? (rEnriquecida.baseImponible + rEnriquecida.impuesto + exentoTot) : (r.tipo === 'islr' ? null : r.baseImponible + r.impuesto + exentoTot));
       return total == null ? '—' : montoPdf(total * signoTabla, r.moneda);
     }
-    if (c.campo === 'sin_derecho') return montoPdf((rEnriquecida.sinDerechoCreditoIva ?? 0) * signoTabla, r.moneda);
-    if (c.campo === 'exento') return montoPdf((rEnriquecida.exento ?? 0) * signoTabla, r.moneda);
+    if (c.campo === 'sin_derecho') return montoPdf(montoSinDerechoColumna(rEnriquecida) * signoTabla, r.moneda);
+    if (c.campo === 'exento') return montoPdf(montoExentoColumna(rEnriquecida) * signoTabla, r.moneda);
     if (c.campo === 'base') return montoPdf(r.baseImponible * signoTabla, r.moneda);
     if (c.campo === 'iva') return montoPdf(causadoTotales * signoTabla, r.moneda);
     if (c.campo === 'causado') return montoPdf(causadoTotales * signoTabla, r.moneda);

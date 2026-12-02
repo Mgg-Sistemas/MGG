@@ -19,7 +19,8 @@ export function ImagenRetencion({ ruta, alt, ancho = 96, alto = 64, vacio = 'Sin
     let vivo = true;
     setUrl(null); setFallo(false);
     if (ruta) {
-      if (ruta.startsWith('data:') || ruta.startsWith('http://') || ruta.startsWith('https://') || ruta.startsWith('/')) {
+      const esUrlPublicaLegacy = ruta.includes('/storage/v1/object/public/retenciones-logos/');
+      if (!esUrlPublicaLegacy && (ruta.startsWith('data:') || ruta.startsWith('http://') || ruta.startsWith('https://') || ruta.startsWith('/'))) {
         setUrl(ruta);
       } else {
         urlImagen(ruta).then((u) => { if (vivo) setUrl(u); }).catch(() => { if (vivo) setFallo(true); });

@@ -22,7 +22,8 @@ vi.mock('@/shared/lib/supabase', () => ({
   },
 }));
 
-import { finalizarRetencion } from './retenciones.repository';
+import { esperaPagoParaRetener, finalizarRetencion } from './retenciones.repository';
+import { esOrdenReintegroPostPago } from './ReintegrosPendientesView';
 import type { Orden } from '@/shared/lib/types';
 
 // Datos inventados.
@@ -62,5 +63,23 @@ describe('finalizar la retención de una OC', () => {
     await finalizarRetencion({ orden, archivos: {}, actor: 'prueba@ejemplo.com', permitirSinArchivo: true });
     expect(subidas).toHaveLength(0);
     expect(metodos.find((m) => m[0] === 'update')?.[1]).toMatchObject({ retencion_finalizada: true, retencion_finalizada_por: 'prueba@ejemplo.com' });
+  });
+});
+
+describe('reglas de momento de retención y elegibilidad en Reintegros', () => {
+  it('esperaPagoParaRetener reconoce despues y despues_de_pagar antes del pago', () => {
+    expect(esperaPagoParaRetener({ estado: 'oc_aprobada', retencion_momento: 'despues' })).toBe(true);
+    expect(esperaPagoParaRetener({ estado: 'confirmada_metodo', retencion_momento: 'despues_de_pagar' })).toBe(true);
+    expect(esperaPagoParaRetener({ estado: 'pagada', retencion_momento: 'despues' })).toBe(false);
+    expect(esperaPagoParaRetener({ estado: 'oc_aprobada', retencion_momento: 'antes' })).toBe(false);
+  });
+
+  it('esOrdenReintegroPostPago excluye retenciones descontadas antes de pagar', () => {
+    expect(esOrdenReintegroPostPago({ retencion_momento: 'antes' })).toBe(false);
+    expect(esOrdenReintegroPostPago({ retencion_momento: 'antes_de_pagar' })).toBe(false);
+    expect(esOrdenReintegroPostPago({ retencion_momento: 'despues' })).toBe(true);
+    expect(esOrdenReintegroPostPago({ retencion_momento: 'despues_de_pagar' })).toBe(true);
+    expect(esOrdenReintegroPostPago({ retencion_modo: 'completo_reembolso' })).toBe(true);
+    expect(esOrdenReintegroPostPago({ retencion_momento: null })).toBe(false);
   });
 });

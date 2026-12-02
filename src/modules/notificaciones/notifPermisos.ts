@@ -89,6 +89,19 @@ export function moduloDeNotificacion(
   return null;
 }
 
+/** Devuelve los módulos destinatarios de una notificación para evaluar permisos de visibilidad y push. */
+export function modulosDeNotificacion(
+  n: Pick<Notificacion, 'link' | 'title' | 'message' | 'dedup_key'>,
+): ModuleKey[] {
+  if (/^(?:💬\s*mensaje en|🔔\s*te mencionaron en)\b/i.test((n.title ?? '').trim())) {
+    return ['pedidos', 'tesoreria'];
+  }
+  const mod = moduloDeNotificacion(n);
+  if (!mod) return [];
+  if (mod.startsWith('acopio') && mod !== 'acopio') return [mod, 'acopio'];
+  return [mod];
+}
+
 /**
  * Determina si el usuario actual tiene permisos para ver o recibir una notificación.
  * - Administradores: ven todas las notificaciones.
