@@ -34,3 +34,24 @@ describe('carga de actas Word de telefonía', () => {
     expect(r.acta).toBeNull();
   });
 });
+
+it('importa un equipo con IMEI aunque el acta no indique número de línea', () => {
+  const borrador = analizarTextoActaWord([
+    'Puerto Ordaz, 30 de abril de 2026', 'ACTA DE ASIGNACIÓN 001-2026',
+    'Empresa: ALFA SERVICIOS C.A.', 'Destinataria: MARÍA PÉREZ', 'C.I.: V-22.222.222',
+    'Equipo entregado: Celular Redmi 15C', 'Cantidad: 1', 'IMEI 1: 012345678901234',
+  ]);
+  const r = resolverActaWord(borrador, empresas, personal, []);
+  expect(r.problemas).toEqual([]);
+  expect(r.acta?.items[0]).toMatchObject({ categoria: 'equipo', descripcion: 'Celular Redmi 15C',
+    cantidad: 1, serial: '012345678901234', numero_linea: '' });
+});
+
+it('permite confirmar los datos faltantes en la vista previa', () => {
+  const incompleto = analizarTextoActaWord(['30/04/2026', 'ASIGNACIÓN 001-2026']);
+  expect(resolverActaWord(incompleto, empresas, personal, []).acta).toBeNull();
+  const r = resolverActaWord({ ...incompleto, empresaClave: 'ALFA', personaId: 'p',
+    categoria: 'equipo', descripcion: 'Redmi 15C', cantidad: 1 }, empresas, personal, []);
+  expect(r.acta).toMatchObject({ personal_id: 'p', empresa_clave: 'ALFA' });
+  expect(r.acta?.items[0]).toMatchObject({ categoria: 'equipo', serial: '' });
+});

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { obtenerActa, subirFotosActa } from './actas.repository';
-import { leerActaWord, resolverActaWord, type ActaWord } from './importarActaWord';
+import { CATEGORIAS_WORD, leerActaWord, resolverActaWord, type ActaWord, type CategoriaWord } from './importarActaWord';
 import { Modal } from '@/shared/ui/Modal';
 import { supabase } from '@/shared/lib/supabase';
 import type { Empresa } from '@/modules/administracion/admin.repository';
@@ -17,10 +17,15 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState('');
   const [resultado, setResultado] = useState('');
-  const [word, setWord] = useState<{ borrador: ActaWord; anexos: File[] } | null>(null);
+  const [word, setWord] = useState<{ borrador: ActaWord; anexos: File[]; texto: string; archivo: string } | null>(null);
   const [pendiente, setPendiente] = useState<{ id: string; archivos: File[] } | null>(null);
+  const borrador = word?.borrador;
   const revisionWord = word ? resolverActaWord(word.borrador, empresas, personal, actasExistentes) : null;
 
+
+  function cambiarBorrador(cambios: Partial<ActaWord>) {
+    setWord((prev) => prev && { ...prev, borrador: { ...prev.borrador, ...cambios } });
+  }
 
   function descargar() {
     const url = URL.createObjectURL(new Blob([plantillaAsignaciones()], { type: 'text/csv;charset=utf-8' }));
@@ -40,7 +45,7 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
     setLeyendo(true);
     try {
       if (/\.docx$/i.test(file.name)) {
-        setWord(await leerActaWord(file));
+        setWord({ ...await leerActaWord(file), archivo: file.name });
         return;
       }
       if (!empresa?.activa) throw new Error('Selecciona una empresa activa en Asignaciones para importar un CSV o Excel.');
@@ -133,7 +138,7 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
     <Modal title={empresa ? `Importar asignaciones · ${empresa.nombre}` : 'Importar asignaciones'} size="lg" onClose={guardando ? () => {} : onClose}>
       <p>Importa actas históricas sin mover inventario. Repite el número de acta en cada renglón de la misma entrega.</p>
       <p className="muted">Usa la primera hoja de Excel y fechas AAAA-MM-DD o DD/MM/AAAA. Conserva cédulas, seriales y teléfonos como texto. Categorías: Línea, Equipo, Oficina, Dotación, EPP, Herramienta y Otro.</p>
-      <p className="muted">Para Word, carga un acta de línea telefónica en el formato narrativo con la foto bajo «Anexo fotográfico». El emisor del Word determina la empresa.</p>
+      <p className="muted">Carga un acta Word (.docx) de entrega de equipos, líneas u otros bienes. Revisa los datos detectados, completa los que falten y verifica las fotos del anexo antes de guardar.</p>
       <button type="button" className="btn btn-ghost" onClick={descargar}>Descargar plantilla CSV</button>
       <div className="form-row">
         <label htmlFor="archivo-asignaciones">Archivo de asignaciones</label>
@@ -149,18 +154,84 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
       {resultado && <p role="status">{resultado}</p>}
       {pendiente && <button type="button" className="btn btn-primary" disabled={guardando}
         onClick={() => void reintentarAnexos()}>Reintentar anexo fotográfico</button>}
-      {word && revisionWord && (
+      {word && borrador && revisionWord && (
         <section aria-label="Vista previa del acta Word">
           <h3>Vista previa del acta Word</h3>
-          <dl>
-            <dt>Empresa</dt><dd>{revisionWord.empresa?.nombre || word.borrador.empresaNombre || 'Sin identificar'}</dd>
-            <dt>Destinatario</dt><dd>{word.borrador.trabajador || 'Sin identificar'}{word.borrador.cedula && ` · ${word.borrador.cedula}`}</dd>
-            <dt>Acta y fecha</dt><dd>{word.borrador.numero || '—'} · {word.borrador.fecha || '—'}</dd>
-            <dt>Entrega</dt><dd>{[word.borrador.entregaNombre, word.borrador.entregaCedula, word.borrador.entregaCargo].filter(Boolean).join(' · ') || '—'}</dd>
-            <dt>Asignación</dt><dd>{word.borrador.descripcion || '—'}{word.borrador.cantidad > 0 && ` · ${word.borrador.cantidad} UND`}</dd>
-            <dt>Línea y serial</dt><dd>{word.borrador.linea || '—'} · {word.borrador.serial || '—'}</dd>
-            <dt>Retornable</dt><dd>{word.borrador.retornable ? 'Sí' : 'No indicado en el acta'}</dd>
-          </dl>
+          <p className="muted">{word.archivo}</p>
+          <fieldset className="form-grid-2" disabled={guardando}>
+            <legend>Datos del acta</legend>
+            <label className="form-row">Empresa
+              <select className="input" value={revisionWord.empresa?.clave ?? ''} onChange={(e) => cambiarBorrador({ empresaClave: e.target.value, empresaNombre: '' })}>
+                <option value="">{borrador.empresaNombre || 'Selecciona la empresa'}</option>
+                {empresas.filter((e) => e.activa).map((e) => <option key={e.clave} value={e.clave}>{e.nombre}</option>)}
+              </select>
+            </label>
+            <label className="form-row">Cédula del destinatario
+              <input className="input" value={borrador.cedula} onChange={(e) => cambiarBorrador({ cedula: e.target.value, personaId: undefined })} />
+            </label>
+            <label className="form-row">Destinatario
+              <select className="input" value={revisionWord.problemas.some((p) => p.startsWith('El nombre del documento')) ? '' : revisionWord.persona?.id ?? ''} onChange={(e) => {
+                const p = personal.find((ficha) => ficha.id === e.target.value);
+                cambiarBorrador({ personaId: p?.id, trabajador: p ? [p.nombre, p.apellido].filter(Boolean).join(' ') : '', cedula: p?.cedula ?? '' });
+              }}>
+                <option value="">{borrador.trabajador || 'Selecciona el destinatario'}</option>
+                {personal.map((p) => <option key={p.id} value={p.id}>{p.nombre} {p.apellido}{p.cedula ? ' · ' + p.cedula : ''}</option>)}
+              </select>
+            </label>
+            <label className="form-row">Categoría
+              <select className="input" value={borrador.categoria} onChange={(e) => cambiarBorrador({ categoria: e.target.value as CategoriaWord | '' })}>
+                <option value="">Selecciona la categoría</option>
+                {Object.entries(CATEGORIAS_WORD).map(([clave, nombre]) => <option key={clave} value={clave}>{nombre}</option>)}
+              </select>
+            </label>
+            <label className="form-row">Número de acta
+              <input className="input" type="text" value={borrador.numero}
+                onChange={(e) => cambiarBorrador({ numero: e.target.value })} />
+            </label>
+            <label className="form-row">Fecha
+              <input className="input" type="date" value={borrador.fecha}
+                onChange={(e) => cambiarBorrador({ fecha: e.target.value })} />
+            </label>
+            <label className="form-row">Descripción de lo entregado
+              <input className="input" type="text" value={borrador.descripcion}
+                onChange={(e) => cambiarBorrador({ descripcion: e.target.value })} />
+            </label>
+            <label className="form-row">Cantidad
+              <input className="input" type="number" min={1} step={1} value={borrador.cantidad || ''}
+                onChange={(e) => cambiarBorrador({ cantidad: Number(e.target.value) })} />
+            </label>
+            <label className="form-row">Serial o IMEI
+              <input className="input" type="text" value={borrador.serial}
+                onChange={(e) => cambiarBorrador({ serial: e.target.value })} />
+            </label>
+            <label className="form-row">Número de línea
+              <input className="input" type="text" value={borrador.linea}
+                onChange={(e) => cambiarBorrador({ linea: e.target.value })} />
+            </label>
+            <label className="form-row">Operador
+              <input className="input" type="text" value={borrador.operador}
+                onChange={(e) => cambiarBorrador({ operador: e.target.value })} />
+            </label>
+            <label className="form-row">Nombre de quien entrega
+              <input className="input" type="text" value={borrador.entregaNombre}
+                onChange={(e) => cambiarBorrador({ entregaNombre: e.target.value })} />
+            </label>
+            <label className="form-row">Cédula de quien entrega
+              <input className="input" type="text" value={borrador.entregaCedula}
+                onChange={(e) => cambiarBorrador({ entregaCedula: e.target.value })} />
+            </label>
+            <label className="form-row">Cargo de quien entrega
+              <input className="input" type="text" value={borrador.entregaCargo}
+                onChange={(e) => cambiarBorrador({ entregaCargo: e.target.value })} />
+            </label>
+            <label className="form-row">Observaciones
+              <input className="input" type="text" value={borrador.observaciones}
+                onChange={(e) => cambiarBorrador({ observaciones: e.target.value })} />
+            </label>
+            <label className="form-row"><span><input type="checkbox" checked={borrador.retornable}
+              onChange={(e) => cambiarBorrador({ retornable: e.target.checked })} /> Retornable</span></label>
+          </fieldset>
+          {word.texto && <details><summary>Ver texto leído del Word</summary><p style={{ whiteSpace: 'pre-wrap' }}>{word.texto}</p></details>}
           <h4>Anexo fotográfico ({word.anexos.length})</h4>
           <FotosWord archivos={word.anexos} />
           {revisionWord.problemas.length > 0 && <ul role="alert">{revisionWord.problemas.map((e) => <li key={e}>{e}</li>)}</ul>}

@@ -7,7 +7,14 @@ interface PersonaWord {
   id: string; nombre: string; apellido?: string | null; cedula?: string | null;
 }
 
+export const CATEGORIAS_WORD = { linea: 'Línea telefónica', equipo: 'Equipo', oficina: 'Material de oficina',
+  dotacion: 'Dotación', epp: 'EPP', herramienta: 'Herramienta', otro: 'Otro' };
+export type CategoriaWord = keyof typeof CATEGORIAS_WORD;
+
 export interface ActaWord {
+  categoria: CategoriaWord | '';
+  empresaClave?: string;
+  personaId?: string;
   numero: string;
   fecha: string;
   empresaNombre: string;
@@ -42,28 +49,34 @@ function leerFecha(texto: string): string {
   return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === iso ? iso : '';
 }
 
-/** Formato narrativo del acta de entrega de línea telefónica. */
+/** Lee los formatos narrativos y los campos identificados por su etiqueta. */
 export function analizarTextoActaWord(parrafos: readonly string[]): ActaWord {
   const texto = parrafos.join('\n');
   const encabezado = parrafos.find((p) => /\basignaci[oó]n\s+(?:n[°ºo.]\s*)?\d{3,}-\d{4}\b/i.test(p)) ?? '';
   const numero = encabezado.match(/\b\d{3,}-\d{4}\b/)?.[0] ?? '';
   const entrega = texto.match(/quien\s+suscribe[,\s]+([^,\n]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)\s*,\s*(.*?)(?:\s+de\s+la\s+empresa\s+|\s+empresa\s+)(.+?)\s*[.,]?\s*(?:(?:le\s+)?hace\s+entrega|(?:hago|realizo)\s+entrega)/is);
-  const recibe = texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?[ \t]*(?:la\s+ciudadana\s*:?|el\s+ciudadano\s*:?)?\s*([^,\n:]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)/i);
-  const epigrafe = recibe ? texto.slice((recibe.index ?? 0) + recibe[0].length) : '';
-  const item = epigrafe.match(/(?:\(\s*(\d+)\s*\)|\b(\d+)\b)\s+(l[ií]neas?\s+[^.\n]+?)(?=\s+(?:la|las|el|los)\s+cual(?:es)?\b|\s*\. |\s*\.\s*$)/i);
-  const linea = [...epigrafe.matchAll(/\b(?:nro\.?|n[uú]mero(?:\s+de\s+l[ií]nea)?|l[ií]nea)\s*:\s*(\+?\d[\d .()-]{5,}\d)/gi)];
-  const serial = [...epigrafe.matchAll(/\bserial\s*:\s*([\da-z-]+)/gi)];
-  const descripcion = item?.[3]?.trim() ?? '';
+  const recibe = texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?[ \t]*(?:la\s+ciudadana\s*:?|el\s+ciudadano\s*:?)?\s*([^,\n:]+),\s*(?:titular\s+de\s+la\s+)?c[eé]dula(?:\s+de\s+identidad)?\s*(?:n[°ºo.]\s*)?:?\s*([VEJPG][-\s]?[\d.]+)/i)
+    ?? texto.match(/(?:hace|hago|realizo)\s+entrega\s+a\s*:?\s*([^,\n:(]+)\s*[(,]\s*C[.]?\s*I[.]?\s*:?\s*([VEJPG][-\s]?[\d.]+)\)?/i);
+  const campo = (patron: string) => texto.match(new RegExp('(?:^|\\n)\\s*(?:' + patron + ')\\s*[:\\t]\\s*([^\\n]+)', 'i'))?.[1]?.trim() ?? '';
+  const epigrafe = recibe ? texto.slice((recibe.index ?? 0) + recibe[0].length) : texto;
+  const item = epigrafe.match(/(?:\(\s*(\d+)\s*\)|\b(\d+)\b)\s+([^.;\n]+?)(?=\s+(?:la|las|el|los)\s+cual(?:es)?\b|\s*[,;.]|\n|$)/i);
+  const descripcion = campo('descripci[oó]n(?: del equipo)?|equipo(?: entregado)?|bien(?: entregado)?|art[ií]culo|modelo') || (recibe ? item?.[3]?.trim() ?? '' : '');
+  const categoria = /\bl[ií]neas?\s+(?:telef[oó]nic|digitel|movistar|movilnet)/i.test(descripcion) ? 'linea'
+    : /\b(?:equipo|celular|tel[eé]fono|smartphone|redmi|xiaomi|samsung|iphone|laptop|computadora|tablet)\b/i.test(descripcion) ? 'equipo' : '';
+  const linea = [...epigrafe.matchAll(/\b(?:n[uú]mero\s+de\s+l[ií]nea|l[ií]nea)\s*:\s*(\+?\d[\d .()-]{5,}\d)/gi)];
+  const nro = categoria === 'linea' ? epigrafe.match(/\bnro\.?\s*:\s*(\+?\d[\d .()-]{5,}\d)/i)?.[1] : '';
+  const serial = [...new Set([...epigrafe.matchAll(/\b(?:n[uú]mero de serie|n[°º.]?\s*de\s*serie|serial)\s*[:\t]\s*([\da-z-]+)/gi)].map((m) => m[1]))];
+  const imei = epigrafe.match(/\bimei(?:\s*1)?\s*[:\t]\s*(\d{14,16})\b/i)?.[1] ?? '';
   const operador = descripcion.match(/\b(Digitel|Movistar|Movilnet)\b/i)?.[0]?.toUpperCase() ?? '';
   const textoDevolucion = epigrafe.match(/(?:devoluci[oó]n|devolver)[^.\n]+/i)?.[0] ?? '';
   return {
-    numero, fecha: leerFecha(texto), empresaNombre: entrega?.[4]?.trim().replace(/[.,]$/, '') ?? '',
-    trabajador: recibe?.[1]?.trim() ?? '', cedula: recibe?.[2]?.trim() ?? '',
+    numero, fecha: leerFecha(texto), categoria, empresaNombre: entrega?.[4]?.trim().replace(/[.,]$/, '') || campo('empresa(?: emisora)?|raz[oó]n social'),
+    trabajador: recibe?.[1]?.trim() || campo('trabajador|destinatari[oa]|recibe|nombre del trabajador'), cedula: recibe?.[2]?.trim() || campo('c[eé]dula(?: del trabajador| de identidad)?|c[.]?i[.]?'),
     entregaNombre: entrega?.[1]?.trim() ?? '', entregaCedula: entrega?.[2]?.trim() ?? '',
     entregaCargo: entrega?.[3]?.trim() ?? '',
-    descripcion, cantidad: Number(item?.[1] ?? item?.[2] ?? 0),
-    serial: serial.length === 1 ? serial[0][1] : '',
-    linea: linea.length === 1 ? linea[0][1].trim() : '',
+    descripcion, cantidad: Number(campo('cantidad') || (recibe && (item?.[1] ?? item?.[2])) || (descripcion && categoria === 'equipo' ? 1 : 0)),
+    serial: serial.length === 1 ? serial[0] : imei,
+    linea: linea.length === 1 ? linea[0][1].trim() : nro?.trim() ?? '',
     operador, retornable: Boolean(textoDevolucion), observaciones: textoDevolucion,
   };
 }
@@ -72,22 +85,25 @@ export function resolverActaWord(
   borrador: ActaWord, empresas: readonly Empresa[], personal: readonly PersonaWord[],
   actasExistentes: readonly { empresa_clave?: string | null; numero: string }[],
 ): { acta: ActaHistorica | null; problemas: string[]; empresa: Empresa | null; persona: PersonaWord | null } {
-  const candidatas = empresas.filter((e) => normalizar(e.nombre) === normalizar(borrador.empresaNombre));
+  const candidatas = empresas.filter((e) => borrador.empresaClave ? e.clave === borrador.empresaClave
+    : Boolean(borrador.empresaNombre) && normalizar(e.nombre) === normalizar(borrador.empresaNombre));
   const empresa = candidatas.length === 1 ? candidatas[0] : null;
   const ci = digitos(borrador.cedula);
-  const candidatasPersona = ci ? personal.filter((p) => digitos(p.cedula ?? '') === ci) : [];
+  const nombre = normalizar(borrador.trabajador);
+  const candidatasPersona = personal.filter((p) => borrador.personaId ? p.id === borrador.personaId
+    : ci ? digitos(p.cedula ?? '') === ci : Boolean(nombre) && normalizar(`${p.nombre} ${p.apellido ?? ''}`) === nombre);
   const persona = candidatasPersona.length === 1 ? candidatasPersona[0] : null;
   const problemas: string[] = [];
   if (!empresa?.activa) problemas.push('La empresa emisora debe coincidir con una empresa activa de Administración.');
   if (!persona) problemas.push('La cédula del destinatario debe coincidir con una sola ficha de Personal.');
-  else if (normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
+  else if (!borrador.personaId && nombre && normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
     problemas.push('El nombre del documento difiere del nombre de la ficha con esa cédula.');
   }
-  if (!borrador.numero || !borrador.fecha) problemas.push('No se pudo identificar el número o la fecha del acta.');
-  if (!borrador.descripcion || !Number.isSafeInteger(borrador.cantidad) || borrador.cantidad <= 0 || !borrador.linea) {
-    problemas.push('No se pudo identificar de forma inequívoca la línea y su cantidad. Revisa el documento o usa la plantilla CSV.');
+  if (!/^\d{3,}-\d{4}$/.test(borrador.numero) || !borrador.fecha || leerFecha(borrador.fecha) !== borrador.fecha) problemas.push('No se pudo identificar el número o la fecha del acta.');
+  if (!borrador.categoria || !borrador.descripcion.trim() || !Number.isSafeInteger(borrador.cantidad) || borrador.cantidad <= 0) {
+    problemas.push('Completa la categoría, la descripción y la cantidad de lo entregado.');
   }
-  if (!borrador.serial) problemas.push('No se pudo identificar un único serial.');
+  if (borrador.categoria === 'linea' && !borrador.linea.trim()) problemas.push('Indica el número de línea.');
   if (empresa && actasExistentes.some((a) => a.empresa_clave === empresa.clave && a.numero === borrador.numero)) {
     problemas.push(`El acta ${borrador.numero} ya existe en esta empresa.`);
   }
@@ -100,7 +116,7 @@ export function resolverActaWord(
       entrega_nombre: borrador.entregaNombre, entrega_cedula: borrador.entregaCedula, entrega_cargo: borrador.entregaCargo,
       observaciones: borrador.observaciones,
       items: [{
-        categoria: 'linea', descripcion: borrador.descripcion, cantidad: borrador.cantidad,
+        categoria: borrador.categoria, descripcion: borrador.descripcion.trim(), cantidad: borrador.cantidad,
         unidad: 'UND', serial: borrador.serial, numero_linea: borrador.linea,
         operador: borrador.operador, retornable: borrador.retornable,
       }],
@@ -120,7 +136,7 @@ function xml(data: Uint8Array | undefined): Document {
   return doc;
 }
 
-export async function leerActaWord(file: File): Promise<{ borrador: ActaWord; anexos: File[] }> {
+export async function leerActaWord(file: File): Promise<{ borrador: ActaWord; anexos: File[]; texto: string }> {
   let total = 0;
   const fs = unzipSync(new Uint8Array(await file.arrayBuffer()), { filter: (entrada) => {
     const ruta = entrada.name;
@@ -163,5 +179,15 @@ export async function leerActaWord(file: File): Promise<{ borrador: ActaWord; an
       anexos.push(new File([new Uint8Array(data).buffer], `Anexo-${anexos.length + 1}.${target.split('.').pop()}`, { type }));
     }
   }
-  return { borrador: analizarTextoActaWord(texto), anexos };
+  const filas = new Map<Element, string[]>();
+  const hasta = inicio < 0 ? parrafos.length : inicio;
+  for (const [i, p] of parrafos.slice(0, hasta).entries()) {
+    const celda = p.parentElement;
+    const fila = celda?.localName === 'tc' && celda.parentElement?.localName === 'tr' ? celda.parentElement : null;
+    if (fila && texto[i]) filas.set(fila, [...(filas.get(fila) ?? []), texto[i]]);
+  }
+  const pares = [...filas.values()].filter((fila) => fila.length === 2)
+    .map(([etiqueta, valor]) => etiqueta.replace(/:$/, '') + ': ' + valor);
+  const antesDelAnexo = texto.slice(0, hasta);
+  return { borrador: analizarTextoActaWord([...antesDelAnexo, ...pares]), anexos, texto: antesDelAnexo.filter(Boolean).join('\n') };
 }
