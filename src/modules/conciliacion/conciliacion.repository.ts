@@ -23,6 +23,7 @@ export interface DatosConciliacion {
   filas: FilaConciliacion[];
   ordenes: Map<string, Orden>;
   tasaHoy: number | null;
+  fiscalesPorOrden: Map<string, RetencionFiscalOc[]>;
   /** false si el libro fiscal no se pudo leer (permisos): los N° de retención no salen. */
   conLibroFiscal: boolean;
   /** OC viejas cuya factura de Compras solo se sabe mirando el storage (se resuelven después). */
@@ -82,7 +83,7 @@ export async function cargarConciliacion(): Promise<DatosConciliacion> {
     facturas: cantidadFacturas(o),
   }, i + 1));
   const porResolver = ordenes.filter((o) => origenFactura(o) === 'desconocido').map((o) => o.id);
-  return { filas, ordenes: new Map(ordenes.map((o) => [o.id, o])), tasaHoy, conLibroFiscal: fiscales != null, porResolver };
+  return { filas, ordenes: new Map(ordenes.map((o) => [o.id, o])), tasaHoy, conLibroFiscal: fiscales != null, fiscalesPorOrden: fiscales ?? new Map(), porResolver };
 }
 
 /** Las OC viejas en las que la factura de Compras SÍ está (mirando la hora de subida en el storage). */

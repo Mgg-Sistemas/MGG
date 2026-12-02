@@ -65,7 +65,7 @@ export async function cargarOrdenesEsperandoReintegro(): Promise<ReintegroEspera
     if (!(f.retencion.lleva || ordenLlevaRetencion(o))) continue;
     if (!esOrdenReintegroPostPago(o)) continue;
     const tasaEfectiva = f.tasa ?? datos.tasaHoy ?? null;
-    const fila = armarFilaEntrada(o, f.proveedor, tasaEfectiva, item++, f.retencion.fiscales ?? [], f.facturas);
+    const fila = armarFilaEntrada(o, f.proveedor, tasaEfectiva, item++, datos.fiscalesPorOrden.get(o.id) ?? [], f.facturas);
     const empRaw = (o as unknown as { empresa_id?: string | null }).empresa_id;
     const empresaId = empRaw?.trim() || ID_EMPRESA_PRINCIPAL;
     const reint = fila.reintegro;
