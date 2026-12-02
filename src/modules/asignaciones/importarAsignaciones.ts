@@ -33,7 +33,7 @@ interface ItemHistorico {
   operador: string; retornable: boolean;
 }
 export interface ActaHistorica {
-  empresa_clave: string; numero: string; fecha: string; personal_id: string; trabajador: string;
+  empresa_clave: string; numero: string; fecha: string; personal_id: string | null; trabajador: string; destinatario_grupo?: string;
   entrega_nombre: string; entrega_cedula: string; entrega_cargo: string; observaciones: string;
   items: ItemHistorico[];
 }

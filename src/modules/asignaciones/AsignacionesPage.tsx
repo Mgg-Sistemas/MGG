@@ -172,7 +172,7 @@ export function AsignacionesPage() {
     const fila = porReabrir;
     setPorReabrir(null);
     try {
-      await reabrirAsignacion(fila.id, nombreDe(fila.personal_id), { actor, actorName });
+      await reabrirAsignacion(fila.id, fila.destinatario_grupo || nombreDe(fila.personal_id), { actor, actorName });
       toast('Asignación reabierta', 'success');
       await recargar();
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo reabrir', 'error'); }
@@ -396,7 +396,7 @@ export function AsignacionesPage() {
                       : <span className="muted">—</span>}
                   </td>
                   <td>
-                    {nombreDe(a.personal_id)}
+                    {a.destinatario_grupo || nombreDe(a.personal_id)}
                     {persona?.numero_ficha && (
                       <div className="muted" style={{ fontSize: '.72rem' }}>{numeroFicha(persona.numero_ficha)}</div>
                     )}
@@ -446,7 +446,7 @@ export function AsignacionesPage() {
                       <button className="btn btn-icon btn-ghost" title="Reabrir: se cerró por error"
                         onClick={() => setPorReabrir(a)}>⟲</button>
                     )}
-                    {canWrite && (
+                    {canWrite && !a.destinatario_grupo && (
                       <button className="btn btn-icon btn-ghost" title="Corregir"
                         onClick={() => setForm({ abierto: true, editando: a })}>✎</button>
                     )}
@@ -488,10 +488,10 @@ export function AsignacionesPage() {
       {devolviendo && (
         <DevolverModal
           asignacion={devolviendo}
-          quien={nombreDe(devolviendo.personal_id)}
+          quien={(devolviendo.destinatario_grupo || nombreDe(devolviendo.personal_id))}
           onHecho={async (cierre) => {
             try {
-              await devolverAsignacion(devolviendo.id, cierre, nombreDe(devolviendo.personal_id), { actor, actorName });
+              await devolverAsignacion(devolviendo.id, cierre, (devolviendo.destinatario_grupo || nombreDe(devolviendo.personal_id)), { actor, actorName });
               toast(cierre.estado === 'devuelto' && devolviendo.descontado
                 ? 'Devuelta · el material volvió al almacén'
                 : 'Asignación cerrada', 'success');
@@ -514,7 +514,7 @@ export function AsignacionesPage() {
                   {pendientesTodos.map((a) => (
                     <tr key={a.id} style={{ cursor: 'pointer' }}
                       onClick={() => { setFiltro({ ...FILTRO_ASIGNACIONES_VACIO, personalId: a.personal_id }); setVerLista(null); }}>
-                      <td>{nombreDe(a.personal_id)}</td>
+                      <td>{a.destinatario_grupo || nombreDe(a.personal_id)}</td>
                       <td>{iconoTipo(a.tipo)} {labelTipo(a.tipo)}</td>
                       <td>{a.descripcion}</td>
                       <td>{date(a.fecha_asignacion)}</td>
@@ -558,8 +558,8 @@ export function AsignacionesPage() {
         <ConfirmDialog
           title="Reabrir asignación"
           message={porReabrir.estado === 'devuelto' && porReabrir.producto_id && !porReabrir.historico
-            ? `¿Reabrir «${porReabrir.descripcion}»?\n\nVuelve a quedar en poder de ${nombreDe(porReabrir.personal_id)} y el material sale otra vez del almacén.`
-            : `¿Reabrir «${porReabrir.descripcion}»?\n\nVuelve a quedar en poder de ${nombreDe(porReabrir.personal_id)}.`}
+            ? `¿Reabrir «${porReabrir.descripcion}»?\n\nVuelve a quedar en poder de ${(porReabrir.destinatario_grupo || nombreDe(porReabrir.personal_id))} y el material sale otra vez del almacén.`
+            : `¿Reabrir «${porReabrir.descripcion}»?\n\nVuelve a quedar en poder de ${(porReabrir.destinatario_grupo || nombreDe(porReabrir.personal_id))}.`}
           confirmText="Reabrir"
           onConfirm={() => void confirmarReapertura()}
           onCancel={() => setPorReabrir(null)} />

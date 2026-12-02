@@ -92,7 +92,7 @@ export async function verActaEntregaPdf(
   doc.text(textoPdf(`ASIGNACIÓN ${acta.numero}`), W / 2, y, { align: 'center' });
   y += 26;
 
-  const recibeNombre = recibe ? nombreCarta(recibe) : '—';
+  const recibeNombre = acta.destinatario_grupo || (recibe ? nombreCarta(recibe) : '—');
   const parrafo = fragmentosParrafoActa({
     entregaNombre: acta.entrega_nombre ?? '', entregaCedula: acta.entrega_cedula ?? '', entregaCargo: acta.entrega_cargo ?? '',
     empresa: empresa?.nombre, recibeNombre, recibeCedula: recibe?.cedula, items, observaciones: acta.observaciones,

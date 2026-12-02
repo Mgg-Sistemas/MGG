@@ -40,7 +40,7 @@ export function ActaModal({ empresa, acta: inicial, items, personal, canWrite, a
   const [editarEntrega, setEditarEntrega] = useState(false);
 
   const personaPorId = useMemo(() => new Map(personal.map((p) => [p.id, p])), [personal]);
-  const recibe = personaPorId.get(acta.personal_id) ?? null;
+  const recibe = personaPorId.get(acta.personal_id ?? '') ?? null;
   const nombre = (p: Personal | null | undefined) => (p ? `${p.nombre} ${p.apellido ?? ''}`.trim() : '—');
 
   // Miniaturas del anexo: URL firmada por foto (10 min), solo de las que faltan.
@@ -128,7 +128,7 @@ export function ActaModal({ empresa, acta: inicial, items, personal, canWrite, a
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '.6rem', marginBottom: '.7rem' }}>
         <div className="card" style={{ padding: '.55rem .7rem' }}>
           <div className="muted" style={{ fontSize: '.7rem', letterSpacing: '.04em' }}>RECIBE</div>
-          <strong>{nombre(recibe)}</strong>
+          <strong>{acta.destinatario_grupo || nombre(recibe)}</strong>
           <div className="muted" style={{ fontSize: '.76rem' }}>{[recibe?.cedula ? `C.I. ${cedulaConPuntos(recibe.cedula)}` : '', recibe?.cargo ?? ''].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         <div className="card" style={{ padding: '.55rem .7rem' }}>

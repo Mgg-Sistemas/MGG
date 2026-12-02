@@ -15,6 +15,7 @@ export interface ActaWord {
   categoria: CategoriaWord | '';
   empresaClave?: string;
   personaId?: string;
+  destinatarioGrupo?: string;
   numero: string;
   fecha: string;
   empresaNombre: string;
@@ -69,10 +70,13 @@ export function analizarTextoActaWord(parrafos: readonly string[]): ActaWord {
   const serial = [...new Set([...epigrafe.matchAll(/\b(?:n[uú]mero de serie|n[°º.]?\s*de\s*serie|serial)\s*[:\t]\s*([\da-z-]+)/gi)].map((m) => m[1]))];
   const imei = epigrafe.match(/\bimei(?:\s*1)?\s*[:\t]\s*(\d{14,16})\b/i)?.[1] ?? '';
   const operador = descripcion.match(/\b(Digitel|Movistar|Movilnet)\b/i)?.[0]?.toUpperCase() ?? '';
+  const trabajador = recibe?.[1]?.trim() || campo('trabajador|destinatari[oa]|recibe|asignado a|nombre del trabajador');
+  const cedula = recibe?.[2]?.trim() || campo('c[eé]dula(?: del trabajador| de identidad)?|c[.]?i[.]?');
+  const grupo = !cedula && /^(personal|equipo|grupo|departamento|área|cuadrilla|turno)\s+de\b/i.test(trabajador) ? trabajador : undefined;
   const textoDevolucion = epigrafe.match(/(?:devoluci[oó]n|devolver)[^.\n]+/i)?.[0] ?? '';
   return {
     numero, fecha: leerFecha(texto), categoria, empresaNombre: entrega?.[4]?.trim().replace(/[.,]$/, '') || campo('empresa(?: emisora)?|raz[oó]n social'),
-    trabajador: recibe?.[1]?.trim() || campo('trabajador|destinatari[oa]|recibe|asignado a|nombre del trabajador'), cedula: recibe?.[2]?.trim() || campo('c[eé]dula(?: del trabajador| de identidad)?|c[.]?i[.]?'),
+    trabajador, cedula, destinatarioGrupo: grupo,
     entregaNombre: entrega?.[1]?.trim() ?? '', entregaCedula: entrega?.[2]?.trim() ?? '',
     entregaCargo: entrega?.[3]?.trim() ?? '',
     descripcion, cantidad: Number(campo('cantidad') || (recibe && (item?.[1] ?? item?.[2])) || (descripcion && categoria === 'equipo' ? 1 : 0)),
@@ -89,15 +93,19 @@ export function resolverActaWord(
   const candidatas = empresas.filter((e) => borrador.empresaClave ? e.clave === borrador.empresaClave
     : Boolean(borrador.empresaNombre) && normalizar(e.nombre) === normalizar(borrador.empresaNombre));
   const empresa = candidatas.length === 1 ? candidatas[0] : null;
+  const esGrupo = borrador.destinatarioGrupo !== undefined;
+  const grupo = borrador.destinatarioGrupo?.trim();
   const ci = digitos(borrador.cedula);
   const nombre = normalizar(borrador.trabajador);
   const candidatasPersona = personal.filter((p) => borrador.personaId ? p.id === borrador.personaId
     : ci ? digitos(p.cedula ?? '') === ci : Boolean(nombre) && normalizar(`${p.nombre} ${p.apellido ?? ''}`) === nombre);
-  const persona = candidatasPersona.length === 1 ? candidatasPersona[0] : null;
+  const persona = !esGrupo && candidatasPersona.length === 1 ? candidatasPersona[0] : null;
   const problemas: string[] = [];
   if (!empresa?.activa) problemas.push('La empresa emisora debe coincidir con una empresa activa de Administración.');
-  if (!persona) problemas.push('Selecciona la ficha de Personal del responsable que recibe el bien.');
-  else if (!borrador.personaId && nombre && normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
+  if (esGrupo) {
+    if (!grupo || grupo.length > 120) problemas.push('Indica el nombre del grupo que recibe el bien (hasta 120 caracteres).');
+  } else if (!persona) problemas.push('Selecciona la ficha de Personal del responsable que recibe el bien.');
+  else if (persona && !borrador.personaId && nombre && normalizar(`${persona.nombre} ${persona.apellido ?? ''}`) !== normalizar(borrador.trabajador)) {
     problemas.push('El nombre del documento difiere del nombre de la ficha con esa cédula.');
   }
   if (!/^\d{3,}-\d{4}$/.test(borrador.numero) || !borrador.fecha || leerFecha(borrador.fecha) !== borrador.fecha) problemas.push('No se pudo identificar el número o la fecha del acta.');
@@ -108,12 +116,13 @@ export function resolverActaWord(
   if (empresa && actasExistentes.some((a) => a.empresa_clave === empresa.clave && a.numero === borrador.numero)) {
     problemas.push(`El acta ${borrador.numero} ya existe en esta empresa.`);
   }
-  if (problemas.length || !empresa || !persona) return { acta: null, problemas, empresa, persona };
+  if (problemas.length || !empresa || (!persona && !grupo)) return { acta: null, problemas, empresa, persona };
   return {
     empresa, persona, problemas,
     acta: {
       empresa_clave: empresa.clave, numero: borrador.numero, fecha: borrador.fecha,
-      personal_id: persona.id, trabajador: `${persona.nombre} ${persona.apellido ?? ''}`.trim(),
+      personal_id: persona?.id ?? null, trabajador: grupo || [persona?.nombre, persona?.apellido].filter(Boolean).join(' '),
+      ...(grupo ? { destinatario_grupo: grupo } : {}),
       entrega_nombre: borrador.entregaNombre, entrega_cedula: borrador.entregaCedula, entrega_cargo: borrador.entregaCargo,
       observaciones: borrador.observaciones,
       items: [{

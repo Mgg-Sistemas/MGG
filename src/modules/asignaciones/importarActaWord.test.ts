@@ -55,3 +55,15 @@ it('permite confirmar los datos faltantes en la vista previa', () => {
   expect(r.acta).toMatchObject({ personal_id: 'p', empresa_clave: 'ALFA' });
   expect(r.acta?.items[0]).toMatchObject({ categoria: 'equipo', serial: '' });
 });
+
+it('registra un destinatario colectivo sin una ficha de trabajador', () => {
+  const borrador = analizarTextoActaWord([
+    '30/04/2026', 'ASIGNACIÓN 001-2026', 'Empresa: Alfa Servicios C.A.',
+    'Asignado a: PERSONAL DE SEGURIDAD', 'Equipo: Redmi 15 C', 'Cantidad: 1',
+  ]);
+  expect(borrador.destinatarioGrupo).toBe('PERSONAL DE SEGURIDAD');
+  const r = resolverActaWord(borrador, empresas, [], []);
+  expect(r.problemas).toEqual([]);
+  expect(r.acta).toMatchObject({ personal_id: null, destinatario_grupo: 'PERSONAL DE SEGURIDAD' });
+  expect(resolverActaWord({ ...borrador, destinatarioGrupo: '  ' }, empresas, [], []).acta).toBeNull();
+});

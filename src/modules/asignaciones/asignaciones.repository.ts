@@ -56,11 +56,12 @@ export interface AsignacionInput {
  * trabajador viejo desaparecería del reporte sin un solo error.
  */
 export async function listAsignaciones(): Promise<Asignacion[]> {
-  return todasLasFilas<Asignacion>((desde, hasta) =>
+  const filas = await todasLasFilas<Asignacion>((desde, hasta) =>
     supabase.from(TABLE).select('*')
       .order('fecha_asignacion', { ascending: false })
       .order('created_at', { ascending: false })
       .range(desde, hasta));
+  return filas.map((a) => ({ ...a, personal_id: a.personal_id ?? '' }));
 }
 
 /** El histórico de UNA persona, que es lo que se mira al liquidarla. */

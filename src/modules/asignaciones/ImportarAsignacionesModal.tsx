@@ -166,19 +166,33 @@ export function ImportarAsignacionesModal({ empresa, empresas, personal, actasEx
                 {empresas.filter((e) => e.activa).map((e) => <option key={e.clave} value={e.clave}>{e.nombre}</option>)}
               </select>
             </label>
-            <label className="form-row">Cédula del destinatario
-              <input className="input" value={borrador.cedula} onChange={(e) => cambiarBorrador({ cedula: e.target.value, personaId: undefined })} />
-            </label>
-            <label className="form-row">Destinatario
-              {borrador.trabajador && !revisionWord.persona && <small>En el Word: {borrador.trabajador}</small>}
-              <select className="input" value={revisionWord.problemas.some((p) => p.startsWith('El nombre del documento')) ? '' : revisionWord.persona?.id ?? ''} onChange={(e) => {
-                const p = personal.find((ficha) => ficha.id === e.target.value);
-                cambiarBorrador({ personaId: p?.id, trabajador: p ? [p.nombre, p.apellido].filter(Boolean).join(' ') : '', cedula: p?.cedula ?? '' });
-              }}>
-                <option value="">{borrador.trabajador || 'Selecciona el destinatario'}</option>
-                {personal.map((p) => <option key={p.id} value={p.id}>{p.nombre} {p.apellido}{p.cedula ? ' · ' + p.cedula : ''}</option>)}
+            <label className="form-row">Tipo de destinatario
+              <select className="input" value={borrador.destinatarioGrupo === undefined ? 'trabajador' : 'grupo'}
+                onChange={(e) => cambiarBorrador({ destinatarioGrupo: e.target.value === 'grupo' ? borrador.trabajador : undefined })}>
+                <option value="trabajador">Trabajador</option>
+                <option value="grupo">Grupo o área</option>
               </select>
             </label>
+            {borrador.destinatarioGrupo !== undefined ? (
+              <label className="form-row">Nombre del grupo
+                <input className="input" maxLength={120} value={borrador.destinatarioGrupo}
+                  onChange={(e) => cambiarBorrador({ destinatarioGrupo: e.target.value })} />
+              </label>
+            ) : <>
+              <label className="form-row">Cédula del destinatario
+                <input className="input" value={borrador.cedula} onChange={(e) => cambiarBorrador({ cedula: e.target.value, personaId: undefined })} />
+              </label>
+              <label className="form-row">Destinatario
+                {borrador.trabajador && !revisionWord.persona && <small>En el Word: {borrador.trabajador}</small>}
+                <select className="input" value={revisionWord.problemas.some((p) => p.startsWith('El nombre del documento')) ? '' : revisionWord.persona?.id ?? ''} onChange={(e) => {
+                  const p = personal.find((ficha) => ficha.id === e.target.value);
+                  cambiarBorrador({ personaId: p?.id, trabajador: p ? [p.nombre, p.apellido].filter(Boolean).join(' ') : '', cedula: p?.cedula ?? '' });
+                }}>
+                  <option value="">{borrador.trabajador || 'Selecciona el destinatario'}</option>
+                  {personal.map((p) => <option key={p.id} value={p.id}>{p.nombre} {p.apellido}{p.cedula ? ' · ' + p.cedula : ''}</option>)}
+                </select>
+              </label>
+            </>}
             <label className="form-row">Categoría
               <select className="input" value={borrador.categoria} onChange={(e) => cambiarBorrador({ categoria: e.target.value as CategoriaWord | '' })}>
                 <option value="">Selecciona la categoría</option>

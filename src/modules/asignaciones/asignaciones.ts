@@ -140,6 +140,7 @@ export function textoEstado(estado: string | null | undefined, retornable: boole
 export interface AsignacionBase {
   id?: string;
   personal_id?: string | null;
+  destinatario_grupo?: string | null;
   tipo?: string | null;
   descripcion?: string | null;
   producto_id?: string | null;
@@ -344,7 +345,7 @@ export function filtrarAsignaciones<T extends AsignacionBase>(
     if (!enRango(a, f.desde, f.hasta)) return false;
     if (!q) return true;
     const heno = plano([
-      a.descripcion, a.serial, a.numero_linea, labelTipo(a.tipo), nombrePersonal(a.personal_id),
+      a.descripcion, a.serial, a.numero_linea, labelTipo(a.tipo), a.destinatario_grupo || nombrePersonal(a.personal_id),
     ].join(' '));
     return heno.includes(q);
   });

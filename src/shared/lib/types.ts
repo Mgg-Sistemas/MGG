@@ -2443,6 +2443,7 @@ export interface Asignacion {
   empresa_clave?: string | null;
   id: string;
   personal_id: string;
+  destinatario_grupo?: string | null;
   tipo: string;
   descripcion: string;
   /** Ficha del inventario de donde salió. Null cuando no es algo fichado. */
