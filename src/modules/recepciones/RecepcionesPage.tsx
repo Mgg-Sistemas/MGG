@@ -20,7 +20,7 @@ import {
   listHumedadFinal, eliminarHumedadFinal,
   sincronizarHumedadFinalPorProcedencia,
   promedioCol, sumaCol,
-  listPesajes, crearPesaje, actualizarPesaje, eliminarPesaje, bigBagLado, totalNetoLado, netoPorProcedencia, netoPorProcedenciaGrupo,
+  listPesajes, crearPesaje, actualizarPesaje, eliminarPesaje, bigBagLado, catLado, totalNetoLado, netoPorProcedencia, netoPorProcedenciaGrupo,
   listConciliaciones, crearConciliacion, actualizarConciliacion, eliminarConciliacion,
   totalReportadoConcil, kgFaltanteConcil, kgNoLlegoConcil, pctNoLlegoConcil,
   listTotales, crearTotales, actualizarTotales, eliminarTotales, gastosAcopioDeGrupo,
@@ -559,6 +559,22 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
       `📦 *Recepciones:* ${recepciones.length} · ${kgWhatsapp(recibido)} recibidos`,
     ];
     if (pesajes.length) lineas.push(`⚖ *Pesajes:* ${pesajes.length} · ${kgWhatsapp(humedo)} neto húmedo · ${kgWhatsapp(seco)} neto seco`);
+    const bolsas = pesajes.flatMap((p) => p.bigbags ?? []);
+    const pesoBruto = (lado: 'h' | 's') => bolsas.reduce((sum, b) => sum + Number((lado === 'h' ? b.peso_h : b.peso_s) ?? 0), 0);
+    const bigBags = (lado: 'h' | 's') => bolsas.reduce((sum, b) => {
+      const peso = lado === 'h' ? b.peso_h : b.peso_s;
+      return catLado(b, lado) === 'bigbag' && Number(peso) > 0 ? sum + (Number(b.cant) || 1) : sum;
+    }, 0);
+    if (bolsas.length) {
+      lineas.push(`🧺 *Big Bags pesados:* ${bigBags('h')} en húmedo · ${bigBags('s')} en seco`);
+      lineas.push(`⚖ *Peso bruto:* ${kgWhatsapp(pesoBruto('h'))} húmedo · ${kgWhatsapp(pesoBruto('s'))} seco`);
+    }
+    const tasaFinal = Number(totales[0]?.tasa_final) || Number(conciliaciones[0]?.tasa) || 0;
+    const tasasCierre = [...new Set(recepciones.map((r) => Number(r.tasa)).filter((tasa) => tasa > 0))];
+    const usdKg = (tasa: number) => `USD ${n2(tasa)}/kg`;
+    if (tasaFinal > 0) lineas.push(`💵 *Tasa final:* ${usdKg(tasaFinal)}`);
+    else if (tasasCierre.length) lineas.push(`💵 *Tasa de recepción:* ${tasasCierre.map(usdKg).join(' · ')}`);
+    else lineas.push('💵 *Tasa:* Sin registrar');
     if (subtotalesProcSeco.length) {
       lineas.push('', '*Neto seco por procedencia*', ...subtotalesProcSeco.map(({ proc, kg }) => `🔹 ${proc} · ${kgWhatsapp(kg)}`));
     }

@@ -300,8 +300,10 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
       </div>
 
       {opciones.length > 0 && (
-        <fieldset className="card" style={{ marginBottom: '1.25rem', minWidth: 0 }}>
-          <legend className="card-title">Centros para mostrar</legend>
+        <details className="card" style={{ marginBottom: '1.25rem', minWidth: 0 }}>
+          <summary style={{ cursor: 'pointer', fontWeight: 700, marginBottom: '.65rem' }}>
+            Centros para mostrar <span className="badge">{centrosTotales.length} de {opciones.length}</span>
+          </summary>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', marginBottom: '.65rem' }}>
             <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion({})}>Centros con datos</button>
             <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion(Object.fromEntries(opciones.map(({ clave }) => [clave, true])))}>Marcar todos</button>
@@ -319,7 +321,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
               </label>
             ))}
           </div>
-        </fieldset>
+        </details>
       )}
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
