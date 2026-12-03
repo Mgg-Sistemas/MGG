@@ -57,12 +57,13 @@ export function saldoTrasAnticipo(plan: AnticipoProgramado, abonado: number, sal
 }
 
 export function lineasAnticipoWhatsapp(plan: AnticipoProgramado | null | undefined, abonado: number, saldo?: number): string[] {
-  const pendiente = rotuloAnticipo(plan, abonado);
-  if (!pendiente || !plan) return [];
-  const destino = rotuloDestinoBinance(plan);
+  const saldoAnticipo = anticipoPendiente(plan, abonado);
+  if (!saldoAnticipo || !plan) return [];
+  const importe = Math.round((plan.monto * saldoAnticipo / plan.monto_aplicado) * 100) / 100;
+  const metodo = [METODOS_ANTICIPO[plan.metodo], rotuloDestinoBinance(plan)].filter(Boolean).join(' · ');
   return [
-    '💳 *' + pendiente.replace(' · ', ':* '),
-    ...(destino ? ['📍 *Destino:* ' + destino] : []),
-    ...(saldo == null ? [] : ['🧾 *Saldo restante pendiente:* ' + montoMoneda(saldoTrasAnticipo(plan, abonado, saldo), plan.moneda_orden)]),
+    '💵 *Anticipo pendiente de Tesorería:* ' + montoMoneda(importe, plan.moneda),
+    '💳 *Método de pago:* ' + metodo,
+    ...(saldo == null ? [] : ['🧾 *TOTAL PENDIENTE:* ' + montoMoneda(saldoTrasAnticipo(plan, abonado, saldo), plan.moneda_orden) + ' (después del anticipo)']),
   ];
 }
