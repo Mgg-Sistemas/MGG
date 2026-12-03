@@ -1,3 +1,4 @@
+import { mostrarResumenOcPdf, resumenOc } from './resumenOcPdf';
 /* ============================================================
    Golden Touch · Compras · Diálogo del Reporte Moldeable
    (10/11/2026)
@@ -178,6 +179,15 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     estadosSel: estadosSel.length ? estadosSel : undefined,
     tiposSel: tiposSel.length ? tiposSel : undefined,
   }), [departamentosSel, proveedoresSel, estadosSel, tiposSel]);
+
+  const resumenOcs = resumenOc(filtrarFilasCompras(filasOrdenes, filtrosBase));
+  const [generandoResumenOc, setGenerandoResumenOc] = useState(false);
+  async function abrirResumenOc() {
+    setGenerandoResumenOc(true);
+    try { await mostrarResumenOcPdf(resumenOcs.ordenes, `Período: ${desde} al ${hasta}`); }
+    catch (e) { toast(mensajeError(e, 'No se pudo generar el Resumen de OC'), 'error'); }
+    finally { setGenerandoResumenOc(false); }
+  }
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
@@ -437,8 +447,16 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 <span>{f.icon}</span><span>{f.label}</span>
               </button>
             ))}
+            <button type="button" className="btn btn-xs btn-ghost" disabled={cargando || generandoResumenOc || !resumenOcs.ordenes.length}
+              onClick={() => void abrirResumenOc()}>
+              {generandoResumenOc ? 'Generando PDF…' : '📄 Resumen de OC'}
+            </button>
           </div>
           <div className="muted" style={{ fontSize: '.73rem', marginTop: '.4rem', fontStyle: 'italic' }}>{FORMATOS.find((f) => f.id === formato)?.hint}</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.55rem', marginTop: '.55rem' }}>
+            <div style={surf2}><div className="muted">Total de OC</div><strong>{resumenOcs.ordenes.length}</strong></div>
+            <div style={surf2}><div className="muted">Total $</div><strong>{fmtUsd(resumenOcs.totalUsd)}</strong></div>
+          </div>
         </div>
 
         {/* Dimensión */}

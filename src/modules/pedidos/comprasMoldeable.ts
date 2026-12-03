@@ -165,6 +165,8 @@ export interface FilaReporteCompras {
   monto_bs: number;
   pagado_usd: number;
   pagado_bs: number;
+  solicitante_nombre?: string | null;
+  nota_oc?: string | null;
   analista?: string | null;
   notas?: string | null;
   items_lista?: Array<{
@@ -272,6 +274,8 @@ export function normalizarOrdenes(ordenes: Orden[], ctx: ContextoCompras): FilaR
       pagado_bs: pagado.bs,
       es_credito: esCred,
       subtipo_credito: esCred ? (esServ ? 'OS' : 'OC') : null,
+      solicitante_nombre: o.ci_solicitante?.trim() || null,
+      nota_oc: o.notas?.trim() || null,
       analista: nombrePersonaCompras(o.oc_creada_por || o.oc_emitida_por || o.solicitante_email),
       notas: (o.notas || o.motivo || o.finalidad || '').trim() || null,
       items_lista: (Array.isArray(o.items) ? o.items : []).map((it) => {
