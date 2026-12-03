@@ -1,0 +1,167 @@
+import { useState } from 'react';
+import { supabase } from '@/shared/lib/supabase';
+import { mensajeError } from '@/shared/lib/errores';
+import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
+
+interface Columna {
+  nombre: string;
+  tipo: string;
+  nullable: boolean;
+  predeterminado: string | null;
+  identidad: string;
+  generada: string;
+  comentario: string | null;
+}
+
+interface Relacion {
+  esquema: string;
+  nombre: string;
+  clase: string;
+  comentario: string | null;
+  rls: boolean;
+  rls_forzada: boolean;
+  vista: string | null;
+  columnas: Columna[];
+  restricciones: { nombre: string; tipo: string; definicion: string; destino: string | null }[];
+  indices: string[];
+  triggers: string[];
+  politicas: { nombre: string; modo: string; roles: string[]; operacion: string; using: string | null; check: string | null }[];
+  permisos: string[];
+}
+
+const clave = (t: Relacion) => t.esquema + '.' + t.nombre;
+const clases: Record<string, string> = { r: 'Tabla', p: 'Tabla particionada', v: 'Vista', m: 'Vista materializada', f: 'Tabla externa' };
+const atributos = (c: Columna) => [c.identidad ? 'Identidad' : '', c.generada ? 'Generada' : ''].filter(Boolean).join(', ');
+const politica = (p: Relacion['politicas'][number]) =>
+  [p.nombre, p.operacion, p.modo, p.roles.join(', '), p.using && 'USING (' + p.using + ')', p.check && 'WITH CHECK (' + p.check + ')'].filter(Boolean).join(' · ');
+
+function detalles(t: Relacion): [string, string[]][] {
+  return [
+    ['Restricciones y claves', t.restricciones.map((r) => r.nombre + ' · ' + r.definicion)],
+    ['Índices', t.indices],
+    ['Triggers', t.triggers],
+    ['Políticas RLS', t.politicas.map(politica)],
+    ['Permisos de la relación', t.permisos],
+    ['Definición SQL de la vista', t.vista ? [t.vista] : []],
+  ];
+}
+
+function mermaid(tablas: Relacion[]): string {
+  const ids = new Map(tablas.map((t, i) => [clave(t), 't' + i]));
+  const lineas = ['flowchart LR'];
+  const etiqueta = (s: string) => s.replace(/[&"<>]/g, (c) => ({ '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' })[c] ?? c).replace(/[\r\n]/g, ' ');
+  for (const t of tablas) lineas.push('  ' + ids.get(clave(t)) + '["' + etiqueta(clave(t)) + '"]');
+  for (const t of tablas) {
+    for (const r of t.restricciones) {
+      if (r.destino && ids.has(r.destino)) lineas.push('  ' + ids.get(clave(t)) + ' --> ' + ids.get(r.destino));
+    }
+  }
+  return lineas.join('\n') + '\n';
+}
+
+function diccionario(tablas: Relacion[]): string {
+  const celda = (v: string) => v.replace(/\|/g, '\\|').replace(/[\r\n]+/g, ' ');
+  const partes = ['# Esquema de ' + EMPRESA_NOMBRE, '', 'Relaciones definidas por claves foráneas en PostgreSQL.', ''];
+  for (const t of tablas) {
+    partes.push('## ' + clave(t), '', clases[t.clase], '', 'RLS ' + (t.rls ? (t.rls_forzada ? 'activa y forzada' : 'activa') : 'desactivada'), '');
+    if (t.comentario) partes.push(t.comentario, '');
+    partes.push('| Columna | Tipo | Admite NULL | Expresión o valor por defecto | Atributos | Comentario |', '| --- | --- | --- | --- | --- | --- |');
+    for (const c of t.columnas) partes.push('| ' + [c.nombre, c.tipo, c.nullable ? 'Sí' : 'No', c.predeterminado ?? '—', atributos(c), c.comentario ?? ''].map(celda).join(' | ') + ' |');
+    for (const [titulo, items] of detalles(t)) {
+      if (items.length) partes.push('', '### ' + titulo, '', ...items.map((d) => '- ' + d.replace(/\r?\n/g, '\n  ')));
+    }
+    partes.push('');
+  }
+  return partes.join('\n');
+}
+
+function descargar(texto: string, extension: string) {
+  const url = URL.createObjectURL(new Blob([texto], { type: 'text/plain;charset=utf-8' }));
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = EMPRESA_NOMBRE.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '') + '-esquema.' + extension;
+  enlace.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function EsquemaRespaldo() {
+  const [tablas, setTablas] = useState<Relacion[] | null>(null);
+  const [abierto, setAbierto] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState('');
+  const [busqueda, setBusqueda] = useState('');
+  const [seleccion, setSeleccion] = useState('');
+
+  async function cargar() {
+    setAbierto(true);
+    setCargando(true);
+    setError('');
+    try {
+      const { data, error: fallo } = await supabase.rpc('catalogo_esquema_respaldo');
+      if (fallo) throw fallo;
+      const filas = (data as Relacion[] | null) ?? [];
+      setTablas(filas);
+      const primera = filas.find((t) => t.esquema === 'public') ?? filas[0];
+      setSeleccion((prev) => filas.some((t) => clave(t) === prev) ? prev : (primera ? clave(primera) : ''));
+    } catch (e) {
+      setTablas(null);
+      setError(mensajeError(e, 'No se pudo consultar el esquema.'));
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  const actual = tablas?.find((t) => clave(t) === seleccion);
+  const q = busqueda.trim().toLowerCase();
+  const visibles = tablas?.filter((t) => clave(t).toLowerCase().includes(q) || t.columnas.some((c) => c.nombre.toLowerCase().includes(q))) ?? [];
+  const salidas = actual?.restricciones.filter((r) => r.destino) ?? [];
+  const entradas = actual ? tablas?.flatMap((t) => t.restricciones.filter((r) => r.destino === seleccion && clave(t) !== seleccion).map((r) => ({ tabla: clave(t), ...r }))) ?? [] : [];
+  function navegar(id: string) { setBusqueda(''); setSeleccion(id); }
+
+  return (
+    <section className="respaldo-card esquema-respaldo" aria-label="Esquema y relaciones">
+      <div className="respaldo-card-title">Esquema y relaciones de la base de datos</div>
+      <p className="muted">Consulta las columnas, claves foráneas y políticas de la base activa. Descarga la referencia para reconstruir el esquema.</p>
+      <div className="esquema-acciones">
+        <button type="button" className="btn btn-primary" disabled={cargando} onClick={() => abierto ? setAbierto(false) : void cargar()}>
+          {cargando ? 'Consultando…' : abierto ? 'Cerrar vista previa' : 'Ver vista previa'}
+        </button>
+        {abierto && tablas && <>
+          <button type="button" className="btn btn-ghost" onClick={() => void cargar()} disabled={cargando}>Actualizar</button>
+          <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => descargar(mermaid(tablas), 'mmd')}>Descargar diagrama (.mmd)</button>
+          <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => descargar(diccionario(tablas), 'md')}>Descargar diccionario (.md)</button>
+        </>}
+      </div>
+      {abierto && error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
+      {abierto && tablas && <>
+        <label className="form-row">Buscar tabla, vista o columna
+          <input className="input" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+        </label>
+        <label className="form-row">Tablas y vistas ({visibles.length} de {tablas.length})
+          <select className="select" value={visibles.some((t) => clave(t) === seleccion) ? seleccion : ''} onChange={(e) => setSeleccion(e.target.value)}>
+            <option value="" disabled>{visibles.length ? 'Selecciona una relación' : 'Sin resultados'}</option>
+            {visibles.map((t) => <option key={clave(t)} value={clave(t)}>{clave(t)} · {clases[t.clase]}</option>)}
+          </select>
+        </label>
+        {actual && <div>
+          <div className="esquema-diagrama" aria-label={'Relaciones de ' + seleccion}>
+            <div><strong>Referenciada por</strong>
+              {entradas.length ? entradas.map((r) => <button type="button" className="btn btn-ghost" key={r.tabla + r.nombre} onClick={() => navegar(r.tabla)} title={r.definicion}>{r.tabla} →</button>) : <small>Sin referencias entrantes</small>}
+            </div>
+            <div className="esquema-nodo"><strong>{seleccion}</strong><small>{clases[actual.clase]}</small></div>
+            <div><strong>Referencia a</strong>
+              {salidas.length ? salidas.map((r) => <button type="button" className="btn btn-ghost" disabled={!tablas.some((t) => clave(t) === r.destino)} key={r.nombre} onClick={() => navegar(r.destino ?? '')} title={r.definicion}>→ {r.destino}</button>) : <small>Sin claves foráneas</small>}
+            </div>
+          </div>
+          <p className="muted">RLS {actual.rls ? (actual.rls_forzada ? 'activa y forzada' : 'activa') : 'desactivada'} · {actual.columnas.length} columnas</p>
+          {actual.comentario && <p>{actual.comentario}</p>}
+          <div className="esquema-tabla"><table>
+            <thead><tr><th>Columna</th><th>Tipo</th><th>Admite NULL</th><th>Expresión o valor por defecto</th><th>Atributos</th><th>Comentario</th></tr></thead>
+            <tbody>{actual.columnas.map((c) => <tr key={c.nombre}><th scope="row">{c.nombre}</th><td>{c.tipo}</td><td>{c.nullable ? 'Sí' : 'No'}</td><td>{c.predeterminado ?? '—'}</td><td>{atributos(c) || '—'}</td><td>{c.comentario ?? '—'}</td></tr>)}</tbody>
+          </table></div>
+          {detalles(actual).filter(([, items]) => items.length > 0).map(([titulo, items]) => <details key={titulo}><summary>{titulo} ({items.length})</summary><ul>{items.map((d) => <li key={d}><code>{d}</code></li>)}</ul></details>)}
+        </div>}
+      </>}
+    </section>
+  );
+}

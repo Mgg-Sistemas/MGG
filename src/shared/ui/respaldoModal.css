@@ -1,0 +1,298 @@
+/* ============================================================
+   Golden Touch · Modal de Respaldo de Base de Datos
+   Diseño ejecutivo con tarjetas duales y estado de salud
+   ============================================================ */
+
+.respaldo-modal-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 0;
+}
+
+/* Encabezado */
+.respaldo-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+}
+
+.respaldo-header-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-md);
+  background: var(--grad-primary-soft);
+  border: 1px solid rgba(255, 138, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.5rem;
+  color: var(--primary);
+  flex-shrink: 0;
+  box-shadow: 0 0 16px rgba(255, 138, 0, 0.2);
+}
+
+.respaldo-header-text h3 {
+  margin: 0 0 0.25rem 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.respaldo-header-text p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+/* Banner de Salud / Estado del Respaldo */
+.respaldo-salud-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 1.1rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.respaldo-salud-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.respaldo-salud-icon {
+  font-size: 1.25rem;
+}
+
+.respaldo-salud-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.respaldo-salud-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.respaldo-salud-sub {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+.respaldo-salud-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.respaldo-sync-btn {
+  background: transparent;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  color: var(--text-muted);
+  border-radius: var(--r-sm);
+  padding: 0.25rem 0.55rem;
+  font-size: 0.72rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.2s ease;
+}
+
+.respaldo-sync-btn:hover {
+  border-color: var(--primary);
+  color: var(--text);
+  background: rgba(255, 138, 0, 0.08);
+}
+
+/* Grid de Acciones Principales */
+.respaldo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 1rem;
+}
+
+.respaldo-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--grad-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 1.25rem;
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.respaldo-card:hover {
+  border-color: rgba(255, 138, 0, 0.45);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  transform: translateY(-2px);
+}
+
+.respaldo-card.disabled {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.respaldo-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  margin-bottom: 0.75rem;
+}
+
+.respaldo-card-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.25rem;
+  flex-shrink: 0;
+}
+
+.respaldo-card-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 0.2rem;
+}
+
+.respaldo-card-desc {
+  font-size: 0.82rem;
+  color: var(--text-muted);
+  line-height: 1.45;
+  margin: 0;
+}
+
+.respaldo-card-emails {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.65rem 0;
+}
+
+.respaldo-email-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.2rem 0.5rem;
+  border-radius: var(--r-sm);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.73rem;
+  color: var(--text);
+  font-family: var(--font-mono);
+}
+
+.respaldo-card-badges {
+  display: flex;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.respaldo-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  background: rgba(0, 0, 0, 0.25);
+  padding: 0.15rem 0.45rem;
+  border-radius: 4px;
+}
+
+.respaldo-card-action {
+  margin-top: auto;
+}
+
+.respaldo-card-action .btn {
+  width: 100%;
+  justify-content: center;
+  font-weight: 600;
+}
+
+/* Progreso / Proceso en Curso */
+.respaldo-progreso {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem 1.2rem;
+  background: rgba(255, 138, 0, 0.08);
+  border: 1px solid rgba(255, 138, 0, 0.3);
+  border-radius: var(--r-md);
+  margin-top: 0.25rem;
+}
+
+.respaldo-progreso-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.respaldo-progreso-bar-bg {
+  width: 100%;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  overflow: hidden;
+  position: relative;
+}
+
+.respaldo-progreso-bar-fill {
+  height: 100%;
+  width: 100%;
+  background: var(--grad-primary);
+  border-radius: 999px;
+  animation: respaldoPulse 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes respaldoPulse {
+  0% { transform: translateX(-40%) scaleX(0.6); opacity: 0.7; }
+  100% { transform: translateX(40%) scaleX(1); opacity: 1; }
+}
+
+.respaldo-progreso-hint {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+/* Footer / Disclaimer */
+.respaldo-footer-note {
+  font-size: 0.74rem;
+  color: var(--text-dim);
+  line-height: 1.4;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  padding-top: 0.85rem;
+}
+
+.esquema-respaldo { margin-top: 1.25rem; }
+.esquema-acciones { display: flex; gap: .5rem; flex-wrap: wrap; margin: .75rem 0; }
+.esquema-diagrama { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin: .75rem 0; }
+.esquema-diagrama > div { display: grid; align-content: start; gap: .35rem; padding: .7rem; border: 1px solid var(--border); border-radius: .65rem; overflow-wrap: anywhere; }
+.esquema-diagrama .esquema-nodo { border-color: var(--primary-3, #ff8a00); align-content: center; text-align: center; }
+.esquema-diagrama .btn { white-space: normal; justify-content: start; }
+.esquema-tabla { overflow: auto; max-height: 26rem; margin-bottom: .6rem; }
+.esquema-tabla table { width: 100%; border-collapse: collapse; }
+.esquema-tabla th, .esquema-tabla td { text-align: left; padding: .45rem; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.esquema-respaldo details { padding: .35rem 0; overflow-wrap: anywhere; }
+.esquema-respaldo code { white-space: pre-wrap; }
+@media (max-width: 650px) { .esquema-diagrama { grid-template-columns: 1fr; } .esquema-nodo { grid-row: 1; } }

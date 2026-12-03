@@ -12,8 +12,8 @@ import { GlobalSearch } from '@/shared/ui/GlobalSearch';
 import { TasaChip } from '@/modules/tesoreria/TasaChip';
 import { toast } from '@/shared/ui/Toast';
 import type { CapturasManual } from '@/shared/lib/manualUsuarioPdf';
-import { descargarRespaldoSql, enviarRespaldoPorCorreo, chequearRespaldoAutomatico, textoPaso, BACKUP_EMAIL, BACKUP_EMAILS, correosValidos, type AvanceRespaldo } from '@/shared/lib/backup';
-import { Modal } from '@/shared/ui/Modal';
+import { chequearRespaldoAutomatico, BACKUP_EMAIL } from '@/shared/lib/backup';
+import { RespaldoDataModal } from '@/shared/ui/RespaldoDataModal';
 import { AvisoActualizacion } from '@/shared/ui/AvisoActualizacion';
 import { listLatest, scanStockAndNotify, unreadCount } from '@/modules/notificaciones/notif.repository';
 import { leerUltimoEscaneo, marcarEscaneo, tocaEscanear } from '@/modules/notificaciones/escaneoStock';
@@ -111,7 +111,6 @@ export function AppShell() {
   const manualSistemaUrl = `${import.meta.env.BASE_URL}manual-sistema.html`;
   const [notifOpen, setNotifOpen] = useState(false);
   const [descargandoManual, setDescargandoManual] = useState(false);
-  const [descargandoBackup, setDescargandoBackup] = useState(false);
   const mostrarRespaldo = can('respaldo');
   const [unread, setUnread] = useState(0);
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -337,69 +336,7 @@ export function AppShell() {
     }
   }
 
-  // Respaldo manual: al hacer clic se elige Descargar o Enviar por correo.
   const [respaldoOpen, setRespaldoOpen] = useState(false);
-  /* Generar el respaldo tarda MINUTOS: la base recorre 139 tablas. Sin nada que
-     mirar, el usuario cree que se colgó y recarga la página justo antes de que
-     termine. Por eso se muestra en qué paso va y cuánto lleva esperando. */
-  const [avance, setAvance] = useState<AvanceRespaldo | null>(null);
-  const [segundos, setSegundos] = useState(0);
-  useEffect(() => {
-    if (!descargandoBackup) { setSegundos(0); return; }
-    const t = setInterval(() => setSegundos((s) => s + 1), 1000);
-    return () => clearInterval(t);
-  }, [descargandoBackup]);
-
-  const actorRespaldo = user?.email ?? 'sistema';
-  /* A quién va ESTE envío. Arranca con los dos fijos y el correo de quien lo
-     pide: el respaldo se manda y no le llega a quien apretó el botón —pasó— y
-     desde afuera parece que el envío falló. */
-  const [correos, setCorreos] = useState<string[]>([]);
-  const [correoNuevo, setCorreoNuevo] = useState('');
-  useEffect(() => {
-    if (!respaldoOpen) return;
-    const mio = (user?.email ?? '').trim().toLowerCase();
-    const base = [...BACKUP_EMAILS];
-    if (mio && !base.some((c) => c.toLowerCase() === mio)) base.push(mio);
-    setCorreos(base);
-    setCorreoNuevo('');
-  }, [respaldoOpen, user?.email]);
-  function agregarCorreo() {
-    const e = correoNuevo.trim().toLowerCase();
-    if (!correosValidos([e]).length) { toast('Ese correo no parece válido', 'error'); return; }
-    if (correos.some((c) => c.toLowerCase() === e)) { toast('Ese correo ya está en la lista', 'warning'); return; }
-    setCorreos((v) => [...v, e]);
-    setCorreoNuevo('');
-  }
-
-  async function handleRespaldoDescargar() {
-    if (descargandoBackup) return;
-    setDescargandoBackup(true); setAvance(null);
-    try {
-      const { bytes } = await descargarRespaldoSql(actorRespaldo, false, setAvance);
-      toast(`Respaldo descargado (.sql · ${(bytes / (1024 * 1024)).toFixed(1)} MB)`, 'success');
-      setRespaldoOpen(false);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo generar el respaldo', 'error');
-    } finally {
-      setDescargandoBackup(false); setAvance(null);
-    }
-  }
-  async function handleRespaldoCorreo() {
-    if (descargandoBackup) return;
-    if (!correos.length) { toast('Dejá al menos un correo destinatario', 'error'); return; }
-    setDescargandoBackup(true); setAvance(null);
-    try {
-      const { destinatarios, bytesSql, bytesZip } = await enviarRespaldoPorCorreo(actorRespaldo, false, correos, setAvance);
-      const mb = (b: number) => `${(b / (1024 * 1024)).toFixed(1)} MB`;
-      toast(`Respaldo enviado a ${destinatarios.join(', ')} · ${mb(bytesZip)} comprimido (${mb(bytesSql)} sin comprimir)`, 'success');
-      setRespaldoOpen(false);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo enviar el respaldo', 'error');
-    } finally {
-      setDescargandoBackup(false); setAvance(null);
-    }
-  }
 
   // Respaldo AUTOMÁTICO cada 30 días: al entrar un admin/analista, si toca,
   // descarga el .sql y registra la fecha. Corre una sola vez por sesión.
@@ -687,83 +624,7 @@ export function AppShell() {
       />
 
 
-      {respaldoOpen && (
-        <Modal
-          title="Respaldo de la base de datos"
-          size="md"
-          onClose={() => { if (!descargandoBackup) setRespaldoOpen(false); }}
-          footer={
-            <>
-              <button className="btn btn-ghost" onClick={() => setRespaldoOpen(false)} disabled={descargandoBackup}>Cancelar</button>
-              <button className="btn btn-ghost" onClick={() => void handleRespaldoDescargar()} disabled={descargandoBackup}>↓ Descargar</button>
-              <button className="btn btn-primary" onClick={() => void handleRespaldoCorreo()} disabled={descargandoBackup}>✉ Enviar por correo</button>
-            </>
-          }
-        >
-          {!descargandoBackup ? (
-            <div>
-              <p className="muted" style={{ margin: '0 0 .7rem', fontSize: '.9rem' }}>
-                ¿Cómo querés el respaldo de la base de datos (.sql)? El correo va <strong>comprimido en .zip</strong> para que entre en el adjunto.
-              </p>
-              <div className="form-row">
-                <label>Se envía a</label>
-                <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', marginBottom: '.4rem' }}>
-                  {!correos.length && <span className="muted" style={{ fontSize: '.8rem' }}>Sin destinatarios: agregá al menos uno.</span>}
-                  {correos.map((c) => (
-                    <span key={c} className="badge" style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}>
-                      {c}
-                      <button type="button" onClick={() => setCorreos((v) => v.filter((x) => x !== c))}
-                        title="Quitar de la lista"
-                        style={{ background: 'none', border: 0, color: 'var(--danger)', cursor: 'pointer', padding: 0, lineHeight: 1 }}>✕</button>
-                    </span>
-                  ))}
-                </div>
-                <div style={{ display: 'flex', gap: '.4rem' }}>
-                  <input className="input" type="email" value={correoNuevo} placeholder="Agregar otro correo…"
-                    onChange={(e) => setCorreoNuevo(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); agregarCorreo(); } }}
-                    style={{ flex: 1 }} />
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={agregarCorreo} disabled={!correoNuevo.trim()}>+ Añadir</button>
-                </div>
-                <small className="hint muted">Los fijos son <strong>{BACKUP_EMAIL}</strong>. Tu propio correo se suma solo; los que agregues valen <strong>solo para este envío</strong>.</small>
-              </div>
-            </div>
-          ) : (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '.5rem', marginBottom: '.4rem' }}>
-                <strong style={{ fontSize: '.9rem' }}>
-                  {avance ? `${avance.numero}/${avance.total} · ${textoPaso(avance.paso)}` : 'Preparando…'}
-                </strong>
-                <span className="mono muted" style={{ fontSize: '.8rem' }}>
-                  {Math.floor(segundos / 60)}:{String(segundos % 60).padStart(2, '0')}
-                </span>
-              </div>
-              {/* La barra avanza por PASOS cumplidos, no por un porcentaje
-                  inventado: la base no informa cuánto le falta, y una barra que
-                  miente es peor que ninguna. Dentro del paso se mueve sola para
-                  que se vea que sigue trabajando. */}
-              <div style={{ height: 8, borderRadius: 999, background: 'var(--bg-2)', overflow: 'hidden' }}>
-                <div style={{
-                  height: '100%',
-                  width: avance ? `${Math.round(((avance.numero - 1) / avance.total) * 100)}%` : '4%',
-                  minWidth: 24,
-                  borderRadius: 999,
-                  background: 'var(--primary, #ff8a00)',
-                  transition: 'width .4s ease',
-                  backgroundImage: 'linear-gradient(90deg, rgba(255,255,255,.0) 0%, rgba(255,255,255,.35) 50%, rgba(255,255,255,.0) 100%)',
-                  backgroundSize: '200% 100%',
-                  animation: 'mgg-barra 1.2s linear infinite',
-                }} />
-              </div>
-              <style>{'@keyframes mgg-barra{0%{background-position:200% 0}100%{background-position:-200% 0}}'}</style>
-              <p className="muted" style={{ margin: '.5rem 0 0', fontSize: '.8rem' }}>
-                {avance?.detalle ? `${avance.detalle} · ` : ''}
-                La base recorre 139 tablas: esto puede tardar <strong>varios minutos</strong>. No cierres la ventana.
-              </p>
-            </div>
-          )}
-        </Modal>
-      )}
+      {mostrarRespaldo && <RespaldoDataModal open={respaldoOpen} onClose={() => setRespaldoOpen(false)} userEmail={user?.email} />}
     </div>
   );
 }

@@ -51,13 +51,26 @@ export async function generarRespaldoSql(): Promise<string> {
 }
 
 /** Marca en `config` la fecha del último respaldo (no rompe si falla). */
-async function registrarUltimoRespaldo(actorEmail: string, automatico: boolean): Promise<void> {
-  try {
-    await supabase.from('config').upsert(
-      { key: CONFIG_KEY, value: { at: new Date().toISOString(), por: actorEmail, automatico }, updated_at: new Date().toISOString() },
-      { onConflict: 'key' },
-    );
-  } catch { /* el registro de fecha es best-effort */ }
+export interface DetalleUltimoRespaldo {
+  at: string;
+  por: string;
+  automatico: boolean;
+}
+
+export async function registrarUltimoRespaldo(actorEmail: string, automatico: boolean): Promise<DetalleUltimoRespaldo> {
+  const detalle = { at: new Date().toISOString(), por: actorEmail, automatico };
+  const { error } = await supabase.from('config').upsert(
+    { key: CONFIG_KEY, value: detalle, updated_at: detalle.at },
+    { onConflict: 'key' },
+  );
+  if (error) throw error;
+  return detalle;
+}
+
+export async function obtenerDetalleUltimoRespaldo(): Promise<DetalleUltimoRespaldo | null> {
+  const { data } = await supabase.from('config').select('value').eq('key', CONFIG_KEY).maybeSingle();
+  const valor = data?.value as DetalleUltimoRespaldo | undefined;
+  return valor?.at ? valor : null;
 }
 
 /** Dispara la descarga de un texto como archivo. */
@@ -88,7 +101,7 @@ export async function descargarRespaldoSql(
   const fecha = new Date().toISOString().slice(0, 10);
   onAvance?.({ paso: 'enviando', numero: 2, total: 2, detalle: 'guardando el archivo' });
   descargarTexto(sql, `mgg-respaldo${automatico ? '-auto' : ''}-${fecha}.sql`);
-  await registrarUltimoRespaldo(actorEmail, automatico);
+  await registrarUltimoRespaldo(actorEmail, automatico).catch(console.warn);
   return { bytes: new TextEncoder().encode(sql).length };
 }
 
@@ -177,7 +190,7 @@ export async function enviarRespaldoPorCorreo(
   });
   if (error) throw new Error(error.message ?? 'No se pudo enviar el respaldo por correo.');
   if (!data || 'error' in data) throw new Error((data as { error?: string })?.error || 'Respuesta inválida del envío.');
-  await registrarUltimoRespaldo(actorEmail, automatico);
+  await registrarUltimoRespaldo(actorEmail, automatico).catch(console.warn);
   return { destinatarios: data.destinatarios ?? destino, bytesSql, bytesZip: zip.length };
 }
 

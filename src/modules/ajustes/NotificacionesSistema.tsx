@@ -41,7 +41,7 @@ function ConfiguracionPorRol({ isAdmin }: { isAdmin: boolean }) {
   }, [rol]);
 
   return (
-    <section className="card" aria-labelledby="ajustes-notificaciones-sistema">
+    <section className="card" style={{ marginBottom: '1.25rem' }} aria-labelledby="ajustes-notificaciones-sistema">
       <h2 id="ajustes-notificaciones-sistema" className="card-title">Notificaciones del sistema</h2>
       {errorRoles && <p role="alert">{errorRoles}</p>}
       {!roles && !errorRoles && <p>Cargando roles…</p>}
