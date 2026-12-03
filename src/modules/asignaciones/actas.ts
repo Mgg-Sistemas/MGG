@@ -151,11 +151,11 @@ export function entregaPorDefecto(personal: readonly Personal[], ultimoId?: stri
 }
 
 /** Un ítem como se nombra en la carta: «un (1) BOLSO TIPO MALETÍN, serial ABC123». */
-export function textoItemActa(a: Pick<AsignacionBase, 'descripcion' | 'cantidad' | 'serial' | 'numero_linea'> & { unidad?: string | null }): string {
+export function textoItemActa(a: Pick<AsignacionBase, 'descripcion' | 'cantidad' | 'serial' | 'numero_linea' | 'serial_linea' | 'operador'> & { unidad?: string | null }): string {
   const cant = cantidadEnLetras(a.cantidad ?? 1);
   const unidad = (a.unidad ?? '').trim();
   const conUnidad = unidad && !/^(und|unidad|unidades|u)$/i.test(unidad) ? `${cant} ${unidad.toLowerCase()} de ` : `${cant} `;
-  const extra = [a.serial ? `serial ${a.serial}` : '', a.numero_linea ? `línea ${a.numero_linea}` : ''].filter(Boolean).join(', ');
+  const extra = [a.serial ? `serial ${a.serial}` : '', a.numero_linea ? `línea ${a.numero_linea}${a.operador ? ' (' + a.operador + ')' : ''}` : '', a.serial_linea && a.serial_linea !== a.serial ? `serial SIM ${a.serial_linea}` : ''].filter(Boolean).join(', ');
   return `${conUnidad}${(a.descripcion ?? '').trim().toUpperCase()}${extra ? `, ${extra}` : ''}`;
 }
 

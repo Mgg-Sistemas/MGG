@@ -2442,6 +2442,9 @@ export interface Cocina {
  * la dotación y el material de oficina no.
  */
 export interface Asignacion {
+  categoria_personalizada?: string | null;
+  serial_linea?: string | null;
+  operador?: string | null;
   empresa_clave?: string | null;
   id: string;
   personal_id: string;

@@ -71,7 +71,8 @@ export const TIPOS_ASIGNACION: DefinicionTipo[] = [
   { key: 'dotacion',           label: 'Dotación / Uniformes',   icon: '👕', grupo: 'dotacion',  retornable: false },
   { key: 'epp',                label: 'Implementos de seguridad', icon: '🦺', grupo: 'dotacion', retornable: false },
   { key: 'material_oficina',   label: 'Material de oficina',    icon: '📎', grupo: 'dotacion',  retornable: false },
-  { key: 'equipo_electronico', label: 'Equipo electrónico',     icon: '💻', grupo: 'bienes',    retornable: true,  pideSerial: true },
+  { key: 'equipo_electronico', label: 'Equipo',     icon: '💻', grupo: 'bienes',    retornable: true,  pideSerial: true },
+  { key: 'equipo_linea',       label: 'Equipo + línea',       icon: '📲', grupo: 'bienes',    retornable: true, pideSerial: true, pideLinea: true },
   { key: 'linea_telefonica',   label: 'Línea telefónica',       icon: '📱', grupo: 'bienes',    retornable: true,  pideLinea: true },
   { key: 'herramienta',        label: 'Herramienta',            icon: '🔧', grupo: 'bienes',    retornable: true,  pideSerial: true },
   { key: 'otro',               label: 'Otro bien',              icon: '📦', grupo: 'bienes',    retornable: true },
@@ -147,6 +148,9 @@ export interface AsignacionBase {
   cantidad?: number | string | null;
   serial?: string | null;
   numero_linea?: string | null;
+  serial_linea?: string | null;
+  operador?: string | null;
+  categoria_personalizada?: string | null;
   fecha_asignacion?: string | null;
   retornable?: boolean | null;
   estado?: string | null;
@@ -345,7 +349,7 @@ export function filtrarAsignaciones<T extends AsignacionBase>(
     if (!enRango(a, f.desde, f.hasta)) return false;
     if (!q) return true;
     const heno = plano([
-      a.descripcion, a.serial, a.numero_linea, labelTipo(a.tipo), a.destinatario_grupo || nombrePersonal(a.personal_id),
+      a.descripcion, a.categoria_personalizada, a.serial, a.serial_linea, a.operador, a.numero_linea, labelTipo(a.tipo), a.destinatario_grupo || nombrePersonal(a.personal_id),
     ].join(' '));
     return heno.includes(q);
   });

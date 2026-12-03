@@ -5,6 +5,7 @@ import { fragmentosParrafoActa } from './actas';
 import { dibujarParrafoActa } from './dibujarParrafoActa';
 import { cargarLogoActa, dibujarLogoActa } from './logoActa';
 
+vi.mock('@/shared/lib/reportPreview', () => ({ previewPdfDoc: vi.fn() }));
 vi.mock('@/shared/lib/supabase', () => ({ supabase: {} }));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -54,4 +55,22 @@ it('incrusta el logo propio para cada empresa conocida y omite los logos ajenos'
   };
   expect(await cargarLogoActa('OTRA', personalizada)).not.toBeNull();
   expect(fetchLogo.mock.lastCall?.[0]).toBe(personalizada.logoPath);
+});
+
+it('imprime el SIM y la operadora y cierra el acta con líneas de firma', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 404 })));
+  const { verActaEntregaPdf } = await import('./actaEntregaPdf');
+  const { previewPdfDoc } = await import('@/shared/lib/reportPreview');
+  await verActaEntregaPdf({
+    numero: '002-2026', fecha: '2026-12-03', entrega_nombre: 'ENTREGA PRUEBA',
+  }, [{
+    descripcion: 'Teléfono de prueba', cantidad: 1, categoria: 'equipo_linea', tipo: 'equipo_linea',
+    serial: 'EQUIPO123', numero_linea: '0412-1234567', serial_linea: 'SIM456', operador: 'DIGITEL', retornable: true,
+  } as Parameters<typeof verActaEntregaPdf>[1][number]], {
+    nombre: 'RECIBE PRUEBA', cedula: 'V-12345678',
+  });
+  const doc = vi.mocked(previewPdfDoc).mock.lastCall?.[0];
+  const texto = new TextDecoder().decode(doc?.output('arraybuffer') as ArrayBuffer);
+  for (const valor of ['ENTREGA PRUEBA', 'RECIBE PRUEBA', 'SIM456', 'DIGITEL']) expect(texto).toContain(valor);
+  expect(texto).not.toContain('Firma y huella');
 });

@@ -160,7 +160,7 @@ export function ActaModal({ empresa, acta: inicial, items, personal, canWrite, a
           {items.map((a, i) => (
             <tr key={a.id}>
               <td className="muted">{i + 1}</td>
-              <td>{iconoTipo(a.tipo)} {labelTipo(a.tipo)}</td>
+              <td>{iconoTipo(a.tipo)} {a.categoria_personalizada || labelTipo(a.tipo)}</td>
               <td>{a.descripcion}{a.serial ? <span className="muted"> · S/N {a.serial}</span> : null}{a.numero_linea ? <span className="muted"> · línea {a.numero_linea}</span> : null}{Number(a.cantidad) > 1 ? <span className="muted"> · {a.cantidad} {a.unidad ?? 'und'}</span> : null}</td>
               <td>{textoEstado(a.estado, a.retornable)}</td>
             </tr>

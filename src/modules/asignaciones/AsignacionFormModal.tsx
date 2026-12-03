@@ -1,3 +1,4 @@
+import { CamposTelefonia, SelectorCategoriaAsignacion, useCategoriasAsignacion } from './catalogoCategoriasAsignacion';
 /* ============================================================
    MGG · Asignaciones · Registrar o corregir una entrega
 
@@ -23,7 +24,7 @@ import { num } from '@/shared/lib/format';
 import type { Asignacion, Existencia, Personal, Producto } from '@/shared/lib/types';
 import { numeroFicha } from '@/modules/rrhh/fichaPersonal';
 import {
-  TIPOS_ASIGNACION, GRUPOS_ASIGNACION, tiposDelGrupo, definicionTipo, errorRenglones, retornablePorDefecto,
+  TIPOS_ASIGNACION, grupoDe, definicionTipo, errorRenglones, retornablePorDefecto,
 } from './asignaciones';
 import { MAX_FOTOS_ACTA, cedulaConPuntos, entregaPorDefecto, errorFotosActa, errorNumeroActa, modoNumeroActa, nombreCorto } from './actas';
 import type { AsignacionInput, DatosActaEntrega } from './asignaciones.repository';
@@ -51,6 +52,9 @@ interface Renglon {
   cantidad: string;
   serial: string;
   numeroLinea: string;
+  serial_linea: string;
+  operador: string;
+  categoriaPersonalizada: string | null;
   retornable: boolean;
   /** Vehículo del catálogo (tipo vehiculo) y vigencia de la autorización. */
   vehiculoId: string;
@@ -69,7 +73,7 @@ function renglonVacio(tipo = 'dotacion'): Renglon {
     almacen: '',
     cantidad: '1',
     serial: '',
-    numeroLinea: '',
+    numeroLinea: '', serial_linea: '', operador: '', categoriaPersonalizada: null,
     retornable: retornablePorDefecto(tipo),
     vehiculoId: '',
     autorizacionHasta: '',
@@ -87,7 +91,7 @@ function renglonDe(a: Asignacion): Renglon {
     almacen: a.almacen ?? '',
     cantidad: String(a.cantidad ?? 1),
     serial: a.serial ?? '',
-    numeroLinea: a.numero_linea ?? '',
+    numeroLinea: a.numero_linea ?? '', serial_linea: a.serial_linea ?? (a.tipo === 'linea_telefonica' ? a.serial ?? '' : ''), operador: a.operador ?? '', categoriaPersonalizada: a.categoria_personalizada ?? null,
     retornable: a.retornable,
     vehiculoId: a.vehiculo_id ?? '',
     autorizacionHasta: a.autorizacion_hasta ?? '',
@@ -178,9 +182,7 @@ export function AsignacionFormModal({
   /* Al cambiar de tipo se propone su default de retorno. Es una PROPUESTA: hay
      laptops que se regalan y uniformes que se devuelven, así que la casilla
      queda editable. */
-  function cambiarTipo(key: string, tipo: string) {
-    cambiar(key, { tipo, retornable: retornablePorDefecto(tipo) });
-  }
+  const categorias = useCategoriasAsignacion();
 
   /* Al elegir el producto se propone su nombre como descripción y el almacén
      con más stock: casi siempre es lo que se quería escribir. */
@@ -199,7 +201,10 @@ export function AsignacionFormModal({
 
   /** El nuevo ítem hereda el tipo del anterior: se entrega por tandas del mismo palo. */
   function agregarItem() {
-    setRenglones((rs) => [...rs, renglonVacio(rs[rs.length - 1]?.tipo ?? 'dotacion')]);
+    setRenglones((rs) => {
+      const anterior = rs[rs.length - 1];
+      return [...rs, { ...renglonVacio(anterior?.tipo ?? 'dotacion'), categoriaPersonalizada: anterior?.categoriaPersonalizada ?? null }];
+    });
   }
 
   function quitarItem(key: string) {
@@ -216,7 +221,7 @@ export function AsignacionFormModal({
     cantidad: Number(r.cantidad),
     unidad: productos.find((p) => p.id === r.productoId)?.unidad ?? null,
     serial: r.serial,
-    numero_linea: r.numeroLinea,
+    numero_linea: r.numeroLinea, serial_linea: r.serial_linea, operador: r.operador, categoria_personalizada: r.categoriaPersonalizada,
     fecha_asignacion: fecha,
     retornable: r.retornable,
     historico,
@@ -363,16 +368,13 @@ export function AsignacionFormModal({
                 <div className="form-row" style={{ flex: '0 1 220px' }}>
                   <label>Categoría *</label>
                   {/* Agrupado en las tres clases: bienes y equipo, dotación, vehículos. */}
-                  <select className="select" value={r.tipo} onChange={(e) => cambiarTipo(r.key, e.target.value)}>
-                    {GRUPOS_ASIGNACION.map((g) => (
-                      <optgroup key={g.key} label={`${g.icon} ${g.label}`}>
-                        {tiposDelGrupo(g.key).map((t) => (
-                          <option key={t.key} value={t.key}>{t.icon} {t.label}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                    {TIPOS_ASIGNACION.some((t) => t.key === r.tipo) ? null : <option value={r.tipo}>{r.tipo}</option>}
-                  </select>
+                  <SelectorCategoriaAsignacion base={r.tipo} nombre={r.categoriaPersonalizada}
+                    alcance={grupoDe(r.tipo)} catalogo={categorias.catalogo} crear={categorias.guardar}
+                    opciones={TIPOS_ASIGNACION.map((t) => ({ value: t.key, label: t.label }))}
+                    onChange={(base, nombre, alcance) => {
+                      const tipo = nombre ? alcance === 'dotacion' ? 'dotacion' : alcance === 'vehiculos' ? 'vehiculo' : 'otro' : base;
+                      cambiar(r.key, { tipo, categoriaPersonalizada: nombre, retornable: retornablePorDefecto(tipo) });
+                    }} />
                 </div>
                 <div className="form-row" style={{ flex: '2 1 280px' }}>
                   <label>¿Qué se asigna? *</label>
@@ -411,11 +413,10 @@ export function AsignacionFormModal({
                       <input className="input mono" value={r.serial} onChange={(e) => cambiar(r.key, { serial: e.target.value })} placeholder="S/N del equipo" />
                     </div>
                   )}
-                  {def?.pideLinea && (
-                    <div className="form-row" style={{ flex: '1 1 200px' }}>
-                      <label>Número de la línea *</label>
-                      <input className="input mono" value={r.numeroLinea} onChange={(e) => cambiar(r.key, { numeroLinea: e.target.value })} placeholder="0414-1234567" />
-                    </div>
+                  {(def?.pideLinea || r.tipo === 'equipo_electronico') && (
+                    <CamposTelefonia linea={r.numeroLinea} serial={r.serial_linea} operadora={r.operador}
+                      requerida={!!def?.pideLinea} onChange={(campo, valor) => cambiar(r.key, campo === 'numero_linea'
+                        ? { numeroLinea: valor } : { [campo]: valor })} />
                   )}
                 </div>
               )}

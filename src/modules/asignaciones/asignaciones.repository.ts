@@ -35,6 +35,9 @@ export interface AsignacionInput {
   cantidad: number;
   unidad?: string | null;
   serial?: string | null;
+  serial_linea?: string | null;
+  operador?: string | null;
+  categoria_personalizada?: string | null;
   numero_linea?: string | null;
   fecha_asignacion: string;
   retornable: boolean;
@@ -153,6 +156,9 @@ export async function crearAsignacion(
     unidad: input.unidad || null,
     serial: (input.serial ?? '').trim() || null,
     numero_linea: (input.numero_linea ?? '').trim() || null,
+    serial_linea: input.serial_linea?.trim() || null,
+    operador: input.operador?.trim() || null,
+    categoria_personalizada: input.categoria_personalizada?.trim() || null,
     fecha_asignacion: input.fecha_asignacion,
     retornable: input.retornable,
     estado: 'asignado',
@@ -307,6 +313,9 @@ export async function actualizarAsignacion(
     unidad: input.unidad || null,
     serial: (input.serial ?? '').trim() || null,
     numero_linea: (input.numero_linea ?? '').trim() || null,
+    serial_linea: input.serial_linea?.trim() || null,
+    operador: input.operador?.trim() || null,
+    categoria_personalizada: input.categoria_personalizada?.trim() || null,
     fecha_asignacion: input.fecha_asignacion,
     retornable: input.retornable,
     historico: input.historico === true,

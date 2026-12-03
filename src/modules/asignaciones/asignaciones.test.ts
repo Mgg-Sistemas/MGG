@@ -319,7 +319,7 @@ describe('resumen para las tarjetas', () => {
   it('el conteo por tipo respeta el orden del catálogo y omite los vacíos', () => {
     expect(conteoPorTipo(lista)).toEqual([
       { tipo: 'dotacion', label: 'Dotación / Uniformes', cantidad: 1 },
-      { tipo: 'equipo_electronico', label: 'Equipo electrónico', cantidad: 3 },
+      { tipo: 'equipo_electronico', label: 'Equipo', cantidad: 3 },
       { tipo: 'herramienta', label: 'Herramienta', cantidad: 1 },
     ]);
   });

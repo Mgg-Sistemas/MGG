@@ -401,7 +401,7 @@ export function AsignacionesPage() {
                       <div className="muted" style={{ fontSize: '.72rem' }}>{numeroFicha(persona.numero_ficha)}</div>
                     )}
                   </td>
-                  <td>{iconoTipo(a.tipo)} {labelTipo(a.tipo)}</td>
+                  <td>{iconoTipo(a.tipo)} {a.categoria_personalizada || labelTipo(a.tipo)}</td>
                   <td>
                     {a.descripcion}
                     {!empresa && a.empresa_clave && <small className="muted" style={{ display: 'block' }}>{empresaDe(a.empresa_clave)?.nombre ?? a.empresa_clave}</small>}
@@ -515,7 +515,7 @@ export function AsignacionesPage() {
                     <tr key={a.id} style={{ cursor: 'pointer' }}
                       onClick={() => { setFiltro({ ...FILTRO_ASIGNACIONES_VACIO, personalId: a.personal_id }); setVerLista(null); }}>
                       <td>{a.destinatario_grupo || nombreDe(a.personal_id)}</td>
-                      <td>{iconoTipo(a.tipo)} {labelTipo(a.tipo)}</td>
+                      <td>{iconoTipo(a.tipo)} {a.categoria_personalizada || labelTipo(a.tipo)}</td>
                       <td>{a.descripcion}</td>
                       <td>{date(a.fecha_asignacion)}</td>
                     </tr>
