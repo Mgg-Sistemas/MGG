@@ -1,3 +1,4 @@
+import { ServicioEquipoPcModal } from './ServicioEquipoPcModal';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import { Quien } from '@/shared/ui/Quien';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -416,7 +417,7 @@ export function EquipoExpedientePage() {
       {modoEstado && <EstadoEquipoModal equipo={eq} modo={modoEstado} onClose={() => setModoEstado(null)} onSaved={() => void cargar()} />}
       {detalleEstado && <EstadoDetalleModal equipo={eq} evento={eventos[0] ?? null} enExpediente onClose={() => setDetalleEstado(false)} onCambio={() => void cargar()} />}
       {nuevaOrden && (
-        <OrdenServicioModal equipo={eq} horometro={horometro} kilometraje={km} aviso={aviso}
+        <ServicioEquipoPcModal equipo={eq} horometro={horometro} kilometraje={km} aviso={aviso}
           puedeSalidas={perm.salidas} puedePedidos={perm.pedidos} actor={{ email: actor, nombre: actorName }}
           onClose={() => setNuevaOrden(false)} onCreated={() => { setTab('servicios'); void cargar(); }} />
       )}

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { VistaPrevia, Dato } from '@/shared/ui/VistaPrevia';
@@ -68,7 +69,7 @@ function Decision({ l }: { l: Linea }) {
  * se cambian en la misma ventana y lo que haya que pedir se genera desde la orden.
  */
 export function OrdenServicioModal({
-  equipo, horometro, kilometraje, aviso, puedeSalidas, actor, orden, onClose, onCreated,
+  equipo, horometro, kilometraje, aviso, puedeSalidas, actor, orden, onClose, onCreated, selectorServicio,
 }: {
   equipo: MaquinariaEquipo; horometro: number | null; kilometraje: number | null; aviso: AvisoServicio | null;
   /** Ya no decide nada: la solicitud de servicio la crea la base con el permiso de Maquinaria. */
@@ -76,6 +77,7 @@ export function OrdenServicioModal({
   /** La orden a editar (si no viene, se crea una nueva). */
   orden?: OrdenServicio | null;
   onClose: () => void; onCreated: () => void;
+  selectorServicio?: ReactNode;
 }) {
   const editando = !!orden;
   const editables = !orden || repuestosEditables(orden);
@@ -266,7 +268,7 @@ export function OrdenServicioModal({
   const listo = paso === 0 ? !!tipo : paso === 1 && !editando ? nuevasSinCategoria === 0 : true;
 
   return (
-    <Modal title={editando ? `✎ Editar ${orden?.codigo} · ${equipo.equipo}` : `🔧 Orden de servicio · ${equipo.equipo}`} size="lg" onClose={onClose}
+    <Modal title={editando ? `✎ Editar ${orden?.codigo} · ${equipo.equipo}` : `🔧 ${selectorServicio ? 'Solicitar Servicio a Compras' : 'Orden de servicio'} · ${equipo.equipo}`} size="lg" onClose={onClose}
       footer={<>
         {paso > 0
           ? <button className="btn btn-ghost" onClick={() => setPaso(paso - 1)} disabled={saving}>Atrás</button>
@@ -278,6 +280,7 @@ export function OrdenServicioModal({
             : <button className="btn btn-primary" disabled={saving || fotosOS.preparando > 0} onClick={() => void crear()}>{saving ? 'Creando…' : fotosOS.preparando > 0 ? 'Preparando fotos…' : 'Crear orden de servicio'}</button>}
       </>}>
       <div className="flo" style={{ display: 'grid', gap: '.8rem' }}>
+        {!saving && selectorServicio}
         <ol className="flo-wizard-steps" aria-label="Pasos">
           {PASOS.map((p, i) => <li key={p} className={i < paso ? 'done' : i === paso ? 'current' : ''} aria-current={i === paso ? 'step' : undefined}>{i + 1}. {p}</li>)}
         </ol>

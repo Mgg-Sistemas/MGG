@@ -8,7 +8,7 @@ import type { MaquinariaEquipo } from './maquinariaEquipos.repository';
 import { ESTADOS_EQUIPO, avisoMasUrgente, avisoServicio, estadoEfectivo } from './flota';
 import { equipoAdmite, type AccionSubmodulo } from './flotaListados';
 import { lecturasVigentesEquipo, listLavados, type LavadoEquipo } from './flota.repository';
-import { OrdenServicioModal } from './OrdenServicioModal';
+import { ServicioEquipoPcModal } from './ServicioEquipoPcModal';
 import { EstadoEquipoModal } from './EstadoEquipoModal';
 import { LavadoModal } from './LavadoModal';
 
@@ -71,7 +71,7 @@ export function AccionConEquipo({ accion, equipos, equipoInicial, onClose, onDon
         avisoServicio(eq.mantenimiento_cada_km, km, eq.mantenimiento_base_km, 'km'),
       );
       return (
-        <OrdenServicioModal equipo={eq} horometro={horometro} kilometraje={km} aviso={aviso}
+        <ServicioEquipoPcModal equipo={eq} horometro={horometro} kilometraje={km} aviso={aviso}
           puedeSalidas={can('salidas', 'escritura')} puedePedidos={can('pedidos', 'escritura') || can('solicitud_pedido', 'escritura')} actor={actor}
           onClose={onClose} onCreated={onDone} />
       );

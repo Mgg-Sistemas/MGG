@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+import { EquipoMovimientosModal } from './EquipoMovimientosModal';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { VistaPrevia, Dato } from '@/shared/ui/VistaPrevia';
@@ -22,12 +24,15 @@ import { MAX_FOTOS_MANTENIMIENTO, subirFotosMantenimiento } from './entregasAlma
 import { tiposAlEditar } from './entregasAlmacen';
 import { useEntregasDisponibles } from './EntregasAlmacenPanel';
 
-export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
+export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, registroInicial = false, selectorServicio, onRegistrado }: {
   equipo: MaquinariaEquipo;
   canWrite: boolean;
   actor: string;
   actorName: string | null;
   onClose: () => void;
+  registroInicial?: boolean;
+  selectorServicio?: ReactNode;
+  onRegistrado?: () => void;
 }) {
   const [rows, setRows] = useState<MantenimientoCalc[]>([]);
   const [comb, setComb] = useState<DatosCombustibleEquipo | null>(null);
@@ -39,7 +44,8 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
   const [wspAbierto, setWspAbierto] = useState<string | null>(null);
   const quien = useQuien();
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
+  const [showForm, setShowForm] = useState(registroInicial);
+  const [reporte, setReporte] = useState(false);
   const [borrarId, setBorrarId] = useState<string | null>(null);
   // Edición: el mismo formulario precargado con el registro (se vuelve a montar con `formKey`).
   const [editando, setEditando] = useState<MantenimientoCalc | null>(null);
@@ -141,6 +147,7 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
       limpiar();
       setFormKey((k) => k + 1);
       setShowForm(false);
+      if (onRegistrado) { onRegistrado(); return; }
       await cargar();
     } catch (err) { toast(err instanceof Error ? err.message : 'No se pudo agregar', 'error'); }
     finally { setSaving(false); }
@@ -154,7 +161,13 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
   const footer = <button className="btn btn-primary" onClick={onClose}>Cerrar</button>;
 
   return (
-    <Modal title={`🔧 Bitácora · ${equipo.equipo}`} size="xl" onClose={onClose} footer={footer}>
+    <Modal title={`🔧 ${registroInicial ? 'Registrar Servicio' : 'Bitácora'} · ${equipo.equipo}`} size="xl" onClose={onClose} footer={footer}>
+      {!saving && selectorServicio}
+      {!registroInicial && <div style={{ marginBottom: '.7rem' }}>
+        <button type="button" className="btn btn-ghost" onClick={() => setReporte(true)}>📊 Reporte de bitácora</button>
+      </div>}
+      {reporte && <EquipoMovimientosModal equipo={equipo} onClose={() => setReporte(false)} />}
+      {!registroInicial && <>
       {/* KPIs de horómetro */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.6rem', marginBottom: '.75rem' }}>
         <div className="card" style={{ margin: 0, padding: '.55rem .8rem' }}>
@@ -246,7 +259,9 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
         </div>
       )}
 
-      {canWrite && (
+      </>}
+
+      {canWrite && !registroInicial && (
         <div style={{ marginBottom: '.6rem' }}>
           <button className="btn btn-sm btn-primary" onClick={() => (showForm ? cerrarForm() : setShowForm(true))}>{showForm ? '✕ Cancelar' : '+ Nuevo registro'}</button>
         </div>
@@ -326,8 +341,8 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose }: {
 
       {/* 12-11-2026: bitácora por segmentos (Filtros, Aceite, Combustible, Mangueras, Cauchos…),
           cada uno con rango de fechas y buscador; al tocar un registro, su detalle con fotos. */}
-      <BitacoraSegmentada rows={rows} equipo={equipo} canWrite={canWrite} loading={loading}
-        onEditar={abrirEdicion} onBorrar={(id) => setBorrarId(id)} />
+      {!registroInicial && <BitacoraSegmentada rows={rows} equipo={equipo} canWrite={canWrite} loading={loading}
+        onEditar={abrirEdicion} onBorrar={(id) => setBorrarId(id)} />}
       <p className="muted" style={{ fontSize: '.72rem', margin: '.4rem 0 0' }}>
         {equipo.combustible_equipo ? `Horómetro y gasoil ⛽ vinculados a Combustible (${equipo.combustible_equipo}).` : 'Equipo sin vincular a Combustible.'}
       </p>

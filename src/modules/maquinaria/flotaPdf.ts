@@ -1,3 +1,5 @@
+import type { MovimientoEquipoRow } from './servicioMantenimientoPdf';
+import { pdfSafe } from '@/shared/lib/pdfSafe';
 /* ============================================================
    Golden Touch · Control de Maquinaria · PDFs de Flota y Servicio
    · Ficha técnico-operativa del equipo: identificación (tablas
@@ -125,8 +127,14 @@ export interface DatosFicha {
   ultimoSurtido: string | null;
 }
 
+export interface HistorialFichaEquipo {
+  movimientos: MovimientoEquipoRow[];
+  formato: 'tabla' | 'ficha';
+  filtros: string;
+}
+
 /** Ficha técnico-operativa del equipo. */
-export async function fichaEquipoPdf(e: MaquinariaEquipo, datos: DatosFicha, ordenes: OrdenServicio[], fotos: FotoEquipo[], lavados: LavadoEquipo[] = []): Promise<void> {
+export async function fichaEquipoPdf(e: MaquinariaEquipo, datos: DatosFicha, ordenes: OrdenServicio[], fotos: FotoEquipo[], lavados: LavadoEquipo[] = [], reporte?: HistorialFichaEquipo): Promise<void> {
   const { jsPDF, autoTable } = await cargarPdf();
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const W = doc.internal.pageSize.getWidth();
@@ -162,6 +170,42 @@ export async function fichaEquipoPdf(e: MaquinariaEquipo, datos: DatosFicha, ord
     ['Último surtido', datos.ultimoSurtido ?? ''],
   ] as [string, string][]).filter(([, x]) => x);
   y = Math.max(tablaPar(doc, autoTable, M, y, col, opIzq), tablaPar(doc, autoTable, M + col + 6, y, col, opDer)) + 8;
+
+  if (reporte) {
+    const { movimientos, formato, filtros } = reporte;
+    if (y + 40 > H - 20) { doc.addPage(); y = 20; }
+    y = sec(y, 'HISTORIAL DE SERVICIOS Y MANTENIMIENTO');
+    doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...TINTA);
+    const resumen = doc.splitTextToSize(pdfSafe(filtros), W - M * 2) as string[];
+    doc.text(resumen, M, y + 2);
+    y += resumen.length * 4 + 4;
+    const detalle = movimientos.map((m) => [fmtDate(m.fecha), m.origen, m.tipo, m.detalle, m.repuesto ?? '—'].map(pdfSafe));
+    if (formato === 'tabla' || !detalle.length) {
+      autoTable(doc, {
+        startY: y, margin: { left: M, right: M, top: 20, bottom: 20 },
+        head: [['Fecha', 'Origen', 'Servicio', 'Detalle', 'Repuestos']],
+        body: detalle.length ? detalle : [['—', '—', '—', 'Sin movimientos en el período', '—']],
+        theme: 'grid', styles: { fontSize: 8, overflow: 'linebreak' },
+        headStyles: { fillColor: NARANJA, textColor: TINTA },
+      });
+    } else {
+      for (const [fecha, origen, tipo, descripcion, repuesto] of detalle) {
+        if (y > H - 53) { doc.addPage(); y = 20; }
+        autoTable(doc, {
+          startY: y, margin: { left: M, right: M, top: 20, bottom: 20 },
+          head: [[{ content: [fecha, origen, tipo].join(' · '), colSpan: 2 }]],
+          body: [['Trabajo / intervención', descripcion], ['Repuestos', repuesto]],
+          theme: 'grid', styles: { fontSize: 8, overflow: 'linebreak', lineColor: BORDE },
+          headStyles: { fillColor: FONDO_ETIQUETA, textColor: TINTA },
+          columnStyles: { 0: { cellWidth: 42, fontStyle: 'bold' } },
+        });
+        y = finalY(doc) + 5;
+      }
+    }
+    pies(doc, `Bitácora · ${e.equipo}`);
+    previewPdf(doc, `${nombreArchivo(`Ficha de bitácora ${e.equipo}`)}.pdf`);
+    return;
+  }
 
   const docs: [string, boolean][] = [['Documento físico', e.doc_fisico], ['Ficha de mantenimiento', e.ficha_mantt], ['Documentos en Drive', e.doc_drive], ['Especificaciones técnicas', e.esp_tecnicas], ['Revisión de mina', e.revision_mina]];
   const obs = [e.notas ? `Notas: ${e.notas}` : '', `Documentación: ${docs.map(([k, ok]) => `${k} ${ok ? '✓' : '✗'}`).join(' · ').replace(/✓/g, 'sí').replace(/✗/g, 'no')}`].filter(Boolean);
