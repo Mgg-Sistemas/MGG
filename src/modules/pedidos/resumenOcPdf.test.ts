@@ -17,7 +17,17 @@ it('cuenta las OC una sola vez y presenta los datos y la nota en el PDF', async 
   for (const texto of ['OC-2026-001', 'MARIA PRUEBA', 'COCINA', 'Nota: Nota de compra', 'Finalidad: Mantenimiento de la planta', 'Total de OC', 'Total de servicios', 'CS-2026-007', 'Reporte de Compras', 'J-50221930-7']) {
     expect(raw).toContain(texto);
   }
-  expect(raw).not.toContain('Nota privada de la prueba');
+  expect(raw).toContain('Nota: Nota privada de la prueba');
+  const automatica = 'Orden de servicio OS-2026-0014 · MACHITO BLANCO. 1 pieza(s) con nombre general: al cotizar, elige el producto del inventario o crea uno nuevo.';
+  const conNotas = await construirResumenOcPdf([
+    { ...servicio, nota_oc: automatica },
+    { ...servicio, id: 'sd-d', nota_oc: automatica + '\nConfirmar entrega con Taller.' },
+    { ...servicio, id: 'sd-e', nota_oc: 'Orden de servicio OS-2026-0014 · MACHITO BLANCO.' },
+  ], '2026-12-03');
+  expect(conNotas.output()).toContain('Nota: Confirmar entrega con Taller.');
+  expect(conNotas.output()).not.toContain('MACHITO BLANCO');
+  expect(conNotas.output()).not.toContain('al cotizar');
+  expect(conNotas.output().match(/Nota:/g)).toHaveLength(1);
   const largo = await construirResumenOcPdf([{ ...oc, nota_oc: 'Detalle de la orden. '.repeat(900) }], '2026-12-03');
   expect(largo.getNumberOfPages()).toBeGreaterThan(1);
 });

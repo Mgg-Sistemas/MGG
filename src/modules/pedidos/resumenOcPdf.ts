@@ -17,6 +17,13 @@ const saldoCentavos = (fila: FilaReporteCompras) =>
 
 const usd = (monto: number) => '$ ' + monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+function notaManualServicio(nota: string | null | undefined): string {
+  return (nota ?? '').trim()
+    .replace(/^Orden de servicio OS-\d{4}-\d+\s*·[^\r\n]*?\.\s*\d+\s+piezas?(?:\(s\))? con nombre general:\s*al cotizar,\s*elige el producto del inventario o crea uno nuevo\./i, '')
+    .replace(/^Orden de servicio OS-\d{4}-\d+\s*·[^\r\n]+?\.(?=\s*(?:\r?\n|$))/i, '')
+    .trim();
+}
+
 export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[], periodo: string) {
   const [{ jsPDF }, logo] = await Promise.all([
     import('jspdf'), loadLogoPdfEmpresa().catch(() => null),
@@ -70,12 +77,15 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
 
   function dibujarTarjeta(orden: FilaReporteCompras) {
     doc.setFont('helvetica', 'normal').setFontSize(10);
+    const esServicio = orden.tipo_compra === 'servicio';
+    const notaServicio = esServicio ? notaManualServicio(orden.nota_oc) : '';
+    const detalle = esServicio
+      ? ['Finalidad: ' + (orden.finalidad_servicio || '—'), ...(notaServicio ? ['Nota: ' + notaServicio] : [])]
+      : ['Nota: ' + (orden.nota_oc || '—')];
     const lineas = doc.splitTextToSize(pdfSafe([
       'Quién solicita: ' + (orden.solicitante_nombre || '—'),
       'Unidad solicitante: ' + orden.departamento,
-      orden.tipo_compra === 'servicio'
-        ? 'Finalidad: ' + (orden.finalidad_servicio || '—')
-        : 'Nota: ' + (orden.nota_oc || '—'),
+      ...detalle,
     ].join('\n')), ancho - 10) as string[];
     let offset = 0;
     while (offset < lineas.length) {
