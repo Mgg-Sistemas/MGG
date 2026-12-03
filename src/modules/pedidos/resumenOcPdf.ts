@@ -78,6 +78,8 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
   const todas = [...ordenes, ...servicios];
   const totalConsolidado = totalOcUsd + totalServiciosUsd;
   const proveedores = new Map<string, { saldo: number; cantidad: number }>();
+  const pagosPorMoneda = new Map<string, Map<string, number>>();
+  let sinMetodoUsd = 0;
   const metodos = new Map<string, { saldo: number; cantidad: number }>();
   for (const fila of todas) {
     const proveedor = fila.proveedor?.trim() || 'Sin proveedor registrado';
@@ -85,6 +87,15 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     grupo.saldo += saldoCentavos(fila) / 100;
     grupo.cantidad++;
     proveedores.set(proveedor, grupo);
+    for (const pago of fila.pagos_por_moneda ?? []) {
+      const moneda = /^(bs|ves)$/i.test(pago.moneda.trim()) ? 'Bs' : pago.moneda.trim().toUpperCase();
+      const acumulados = pagosPorMoneda.get(moneda) ?? new Map<string, number>();
+      acumulados.set(pago.metodo, (acumulados.get(pago.metodo) ?? 0) + Math.round(pago.monto * 100));
+      pagosPorMoneda.set(moneda, acumulados);
+    }
+    if (!fila.pagos_por_moneda?.length || fila.ambito === 'creditos') {
+      sinMetodoUsd += Math.max(0, saldoCentavos(fila) - Math.round((fila.anticipo_usd ?? 0) * 100));
+    }
     if (fila.anticipo_metodo && fila.anticipo_pendiente) {
       const metodo = metodos.get(fila.anticipo_metodo) ?? { saldo: 0, cantidad: 0 };
       metodo.saldo += fila.anticipo_usd ?? 0;
@@ -93,7 +104,7 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     }
   }
 
-  function bloqueResumen(titulo: string, monto: number, detalle: string, verde = false) {
+  function bloqueResumen(titulo: string, monto: number, detalle: string, verde = false, moneda = 'USD') {
     doc.setDrawColor(226, 232, 240).setFillColor(248, 250, 252).roundedRect(margen, y, ancho, 18, 2, 2, 'FD');
     const fondo = verde ? [22, 163, 74] : naranja;
     doc.setFillColor(fondo[0], fondo[1], fondo[2]).rect(margen, y, 1.2, 18, 'F');
@@ -101,13 +112,38 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     doc.text(pdfSafe(titulo), margen + 5, y + 6);
     const color = verde ? fondo : tinta;
     doc.setTextColor(color[0], color[1], color[2]);
-    doc.text(usd(monto), margen + ancho - 5, y + 6, { align: 'right' });
+    doc.text(moneda === 'USD' ? usd(monto) : moneda + ' ' + monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), margen + ancho - 5, y + 6, { align: 'right' });
     doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(...gris);
     doc.text(pdfSafe(detalle), margen + 5, y + 13);
     y += 22;
   }
 
   if (todas.length) {
+    doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...naranja);
+    doc.text('RESUMEN DE PAGOS POR MONEDA Y MÉTODO', margen, y + 4);
+    y += 9;
+    const monedas = [...new Set(['Bs', 'USD', ...pagosPorMoneda.keys()])];
+    for (const moneda of monedas) {
+      const pagos = [...(pagosPorMoneda.get(moneda) ?? [])];
+      if (y > limite - 40) { doc.addPage(); encabezado(); }
+      const etiqueta = moneda === 'Bs' ? 'BOLÍVARES (Bs)' : moneda === 'USD' ? 'DÓLARES (USD)' : moneda;
+      bloqueResumen(etiqueta, pagos.reduce((suma, [, centavos]) => suma + centavos, 0) / 100,
+        pagos.length ? 'Importes según los métodos indicados' : 'Sin pagos asignados en esta moneda', moneda !== 'Bs', moneda);
+      for (const [metodo, centavos] of pagos) {
+        if (y > limite - 20) { doc.addPage(); encabezado(); }
+        doc.setFont('helvetica', 'normal').setFontSize(9).setTextColor(...tinta);
+        doc.text(pdfSafe(metodo), margen + 5, y - 1);
+        const importe = (centavos / 100).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        doc.text((moneda === 'USD' ? '$' : moneda) + ' ' + importe, margen + ancho - 5, y - 1, { align: 'right' });
+        y += 5;
+      }
+      y += 2;
+    }
+    if (sinMetodoUsd > 0) {
+      if (y > limite - 23) { doc.addPage(); encabezado(); }
+      bloqueResumen('SALDO SIN MÉTODO INDICADO', sinMetodoUsd / 100, 'Equivalente en USD. Pendiente por distribuir por moneda.');
+    }
+    if (y > limite - 22) { doc.addPage(); encabezado(); }
     bloqueResumen('TOTAL CONSOLIDADO ($ USD)', totalConsolidado, `${todas.length} operaciones · ${proveedores.size} proveedores`, true);
     if (metodos.size) {
       doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...naranja);

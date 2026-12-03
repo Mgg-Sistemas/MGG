@@ -1,3 +1,4 @@
+import { calcularPreparacion } from '@/modules/tesoreria/pendientesPorPagar';
 import { montoMoneda } from '@/shared/lib/format';
 import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, saldoTrasAnticipo, type AnticipoProgramado } from './anticipoTesoreria';
 /* ============================================================
@@ -14,7 +15,7 @@ import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, saldoTrasAnticipo,
    fixtures. El ancla del rango es `created_at` (fecha de la compra).
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
-import { listOrdenes } from './pedidos.repository';
+import { listOrdenes, mapPorPagar } from './pedidos.repository';
 import type { CompraDirecta } from './compras.repository';
 import { listServiciosDirectos } from './serviciosDirectos.repository';
 import { list as listProveedores } from '@/modules/proveedores/proveedores.repository';
@@ -140,6 +141,11 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
       anticipo_pendiente: rotuloAnticipo(plan, abonado),
       saldo_tras_anticipo: plan && monto > 0 && saldo != null ? montoMoneda(saldoTrasAnticipo(plan, abonado, saldo), plan.moneda_orden) : null,
       anticipo_metodo: plan && monto > 0 ? METODOS_ANTICIPO[plan.metodo] : null,
+      pagos_por_moneda: plan && monto > 0 ? [{
+        moneda: plan.metodo === 'usdt' ? 'USDT' : plan.moneda,
+        monto: Math.round(plan.monto * monto / plan.monto_aplicado * 100) / 100,
+        metodo: METODOS_ANTICIPO[plan.metodo],
+      }] : [],
       anticipo_usd: plan?.moneda_orden === 'Bs' ? (tasaBcv > 0 ? monto / tasaBcv : 0) : monto,
     };
   };
@@ -189,7 +195,17 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
     filasOrdenes,
     filasComprasPorPagar: [
       ...filasCreditosPendientes,
-      ...normalizarOrdenes(ordenesAll.filter((o) => !reportadas(o.id) && (o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo')), ctx),
+      ...normalizarOrdenes(ordenesAll.filter((o) => !reportadas(o.id) && (o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo')), ctx).map((f) => {
+        const orden = ordenPorFila.get(f.id);
+        if (!orden) return f;
+        const filaTesoreria = mapPorPagar(orden, new Map());
+        const preparacion = calcularPreparacion({ ocRows: [filaTesoreria], comprasPP: [], serviciosPP: [], tasa: tasaBcv });
+        return {
+          ...f, monto_usd: filaTesoreria.montoAPagar, pagado_usd: 0,
+          pagos_por_moneda: preparacion.porMetodoMoneda.filter((p) => p.monto > 0)
+            .map((p) => ({ moneda: p.moneda, monto: p.monto, metodo: p.metodoLabel })),
+        };
+      }),
       ...filasServiciosPorPagar,
     ],
     filasItems,

@@ -172,6 +172,7 @@ export interface FilaReporteCompras {
   saldo_tras_anticipo?: string | null;
   anticipo_metodo?: string | null;
   anticipo_usd?: number;
+  pagos_por_moneda?: { moneda: string; monto: number; metodo: string }[];
   analista?: string | null;
   notas?: string | null;
   items_lista?: Array<{

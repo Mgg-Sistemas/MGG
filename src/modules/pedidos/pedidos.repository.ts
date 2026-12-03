@@ -1955,7 +1955,7 @@ export interface OrdenPorPagar {
   esperandoMetodo: boolean;
 }
 
-function mapPorPagar(orden: Orden, pm: Map<string, string>): OrdenPorPagar {
+export function mapPorPagar(orden: Orden, pm: Map<string, string>): OrdenPorPagar {
   const esContraEntrega = orden.condiciones_pago === 'contra_entrega';
   const base = esContraEntrega && orden.recibido_total != null ? Number(orden.recibido_total) : Number(orden.total);
   // Descuento indicado en el método de pago: reduce lo que Tesorería paga (no el total OC).
