@@ -2003,7 +2003,7 @@ export async function listOrdenesEnCredito(): Promise<OrdenPorPagar[]> {
   ]);
   if (error) throw error;
   const pm = new Map((provs ?? []).map((p) => [p.id as string, p.razon_social as string]));
-  return (os ?? []).map((r) => mapPorPagar(r as Orden, pm));
+  return (os ?? []).filter((r) => !(r as Orden).credito_cxp_id || !(r as Orden).anticipo_por_pagar).map((r) => mapPorPagar(r as Orden, pm));
 }
 
 /** Datos del proveedor (identidad + datos de pago guardados por método) para mostrar

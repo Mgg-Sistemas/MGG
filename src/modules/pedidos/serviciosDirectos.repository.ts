@@ -65,6 +65,7 @@ export function esRecarga(cat: string): boolean {
 }
 
 export interface ServicioDirecto {
+  anticipo_por_pagar?: import('./anticipoTesoreria').AnticipoProgramado | null;
   id: string;
   codigo: string | null;
   descripcion: string;
@@ -491,6 +492,9 @@ export async function pagarServicioDirecto(input: PagarServicioDirectoInput): Pr
   const { servicio } = input;
   validarPagoTecnologico(servicio, (input.legs ?? []).map((l) => l.moneda));
   if (servicio.estado !== 'por_pagar') throw new Error('Solo se paga un servicio que esté POR PAGAR.');
+  const { data: vigente, error: errorVigencia } = await supabase.from('servicios_directos').select('credito_cxp_id').eq('id', servicio.id).single();
+  if (errorVigencia) throw errorVigencia;
+  if (vigente.credito_cxp_id) throw new Error('Este servicio se abona desde su cuenta por pagar.');
   if (!input.cajaId) throw new Error('Elegí la caja de la que sale el dinero.');
   const total = Math.round(servicio.items.reduce((a, i) => a + (Number(i.gasto) || 0), 0) * 100) / 100;
   if (total <= 0) throw new Error('El servicio no tiene montos cargados.');
@@ -710,7 +714,7 @@ function fmtMoneda(n: number, moneda: string): string {
 /** Servicios directos POR PAGAR (los monta el analista; Tesorería los paga). */
 export async function listServiciosPorPagar(): Promise<ServicioDirecto[]> {
   const { data, error } = await supabase
-    .from('servicios_directos').select('*').eq('estado', 'por_pagar')
+    .from('servicios_directos').select('*').eq('estado', 'por_pagar').is('credito_cxp_id', null)
     .order('updated_at', { ascending: false });
   if (error) throw error;
   return (data ?? []).map((r) => normalizar(r as Record<string, unknown>));

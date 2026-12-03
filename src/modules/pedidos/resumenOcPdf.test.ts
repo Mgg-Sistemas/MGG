@@ -31,3 +31,13 @@ it('cuenta las OC una sola vez y presenta los datos y la nota en el PDF', async 
   const largo = await construirResumenOcPdf([{ ...oc, nota_oc: 'Detalle de la orden. '.repeat(900) }], '2026-12-03');
   expect(largo.getNumberOfPages()).toBeGreaterThan(1);
 });
+
+it('separa cuentas a crédito, resume proveedores y muestra el anticipo sin sumarlo al saldo', async () => {
+  const fila = { id: 'a', ambito: 'creditos', tipo_compra: 'orden', codigo: 'OC-2026-001', monto_usd: 8000,
+    departamento: 'COMPRAS', proveedor: 'Proveedor de prueba', pagado_usd: 0, anticipo_metodo: 'Transferencia',
+    anticipo_usd: 4000, anticipo_pendiente: 'Anticipo pendiente de Tesorería · $ 4.000,00 · Transferencia' } as FilaReporteCompras;
+  const raw = (await construirResumenOcPdf([fila], 'Pendientes por pagar')).output();
+  for (const texto of ['TOTAL CONSOLIDADO', '$ 8.000,00', 'ANTICIPOS PENDIENTES POR MÉTODO', 'Transferencia',
+    'Proveedor de prueba', 'Cuentas a crédito pendientes']) expect(raw).toContain(texto);
+  expect(raw).not.toContain('$ 12.000,00');
+});

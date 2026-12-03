@@ -168,6 +168,9 @@ export interface FilaReporteCompras {
   solicitante_nombre?: string | null;
   nota_oc?: string | null;
   finalidad_servicio?: string | null;
+  anticipo_pendiente?: string | null;
+  anticipo_metodo?: string | null;
+  anticipo_usd?: number;
   analista?: string | null;
   notas?: string | null;
   items_lista?: Array<{
@@ -533,7 +536,7 @@ export function normalizarCreditosCompras(
     const analista = nombrePersonaCompras(o.oc_creada_por || o.oc_emitida_por || o.solicitante_email);
     const notas = (o.notas || o.motivo || o.finalidad || '').trim() || null;
 
-    if (o.estado === 'cuenta_abierta') {
+    if (o.estado === 'cuenta_abierta' && !(o.credito_cxp_id && o.anticipo_por_pagar)) {
       const moneda = (o.total_moneda || o.moneda || 'USD').toUpperCase();
       const totalNat = Math.max(0, Number(o.total) || 0);
       const abonadoNat = Math.max(0, Number(o.abonado_total) || 0);

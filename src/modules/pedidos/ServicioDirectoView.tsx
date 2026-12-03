@@ -1,3 +1,4 @@
+import { AnticipoPagoBloque } from './AnticipoPagoBloque';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -18,7 +19,7 @@ import {
   urlAdjuntoServicio, gestionarFacturasServicio, editarServicioDirectoFinalizado, esRecargaAgua, esRecarga, type ServicioDirecto, type ServicioDirectoItem, type LineaServicioInput,
 } from './serviciosDirectos.repository';
 import {
-  guardarDetalleServicioDirecto, guardarAnticipoServicioDirecto, limpiarDetalleItems,
+  guardarDetalleServicioDirecto, limpiarDetalleItems,
 } from './serviciosDirectos.repository';
 import { FacturasModal } from './FacturasModal';
 import { EditarMontosModal } from './EditarMontosModal';
@@ -384,7 +385,7 @@ function ServicioCard({ servicio, onVer, onFinalizar, onPdf, onFacturas, onEdita
         {servicio.estado === 'finalizada' && <button className="btn btn-sm btn-ghost" onClick={onFacturas} title="Cargar nuevas facturas / quitar anteriores">🧾 Facturas</button>}
         {servicio.estado === 'en_proceso' && <button className="btn btn-sm btn-primary" onClick={onFinalizar}>Cargar factura y monto</button>}
         {servicio.estado === 'por_pagar' && <button className="btn btn-sm btn-ghost" onClick={onFinalizar} title="Editar factura/monto (en Tesorería para pagar)">✎ Factura/monto</button>}
-        {servicio.estado === 'por_pagar' && !servicio.credito_cxp_id && <button className="btn btn-sm btn-ghost" onClick={onAnticipo} title="Registrar pago anticipado (genera crédito por el pendiente)">💳 Anticipo</button>}
+        {servicio.estado === 'por_pagar' && <button className="btn btn-sm btn-ghost" onClick={onAnticipo} title="Registrar o programar el anticipo">💳 Anticipo</button>}
         {servicio.estado === 'finalizada' && servicio.anticipo_monto != null && <button className="btn btn-sm btn-ghost" onClick={onAnticipo} title="Editar el pago anticipado (ajusta el crédito pendiente)">💳 Editar anticipo</button>}
         {/* Un servicio directo FINALIZADO no se puede eliminar (registro definitivo). */}
         {servicio.estado !== 'finalizada' && <button className="btn btn-sm btn-ghost" style={{ color: 'var(--danger)' }} onClick={onEliminar} title="Eliminar">🗑 Eliminar</button>}
@@ -844,81 +845,14 @@ function MontarServicioModal({ servicio, actor, actorName, onClose, onSaved }: {
 
 /* ───────── Modal: PAGO ANTICIPADO (solo se registra; genera crédito por el pendiente) ───────── */
 
-function AnticipoModal({ servicio, actor, actorName, onClose, onSaved }: {
+function AnticipoModal({ servicio, onClose, onSaved }: {
   servicio: ServicioDirecto; actor: string; actorName?: string | null; onClose: () => void; onSaved: () => void;
 }) {
-  const esEdicion = servicio.anticipo_monto != null;
-  const total = useMemo(() => Math.round(servicio.items.reduce((a, i) => a + (Number(i.gasto) || 0), 0) * 100) / 100, [servicio.items]);
-  const monedaServicio = servicio.moneda === 'Bs' ? 'Bs' : 'USD';
-  const [moneda, setMoneda] = useState<'USD' | 'Bs'>((servicio.anticipo_moneda === 'Bs' || servicio.anticipo_moneda === 'USD') ? servicio.anticipo_moneda : monedaServicio);
-  const [monto, setMonto] = useState(servicio.anticipo_monto != null ? String(servicio.anticipo_monto) : '');
-  const [tasa, setTasa] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => { getTasaHoy().then((t) => setTasa(Number(t.usd) || 0)).catch(() => { /* sin tasa */ }); }, []);
-
-  // Anticipo convertido a la moneda del servicio (para el pendiente).
-  const antNum = Number(monto) || 0;
-  let antEnMoneda = antNum;
-  let sinTasa = false;
-  if (moneda !== monedaServicio) {
-    if (tasa > 0) antEnMoneda = moneda === 'Bs' ? Math.round((antNum / tasa) * 100) / 100 : Math.round((antNum * tasa) * 100) / 100;
-    else sinTasa = antNum > 0;
-  }
-  const pendiente = Math.round((total - antEnMoneda) * 100) / 100;
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault(); setError(null);
-    if (antNum <= 0) { setError('Indicá el monto del anticipo.'); return; }
-    if (sinTasa) { setError('No hay tasa BCV para convertir el anticipo a la moneda del servicio.'); return; }
-    if (antEnMoneda >= total) { setError('El anticipo no puede ser igual o mayor al total.'); return; }
-    setSaving(true);
-    try {
-      const r = await guardarAnticipoServicioDirecto({ servicio, anticipoMonto: antNum, anticipoMoneda: moneda, actor, actorName });
-      notify(`Anticipo ${esEdicion ? 'actualizado' : 'registrado'} · pendiente ${montoCaja(r.pendiente, monedaServicio)} (crédito en Tesorería)`, 'success', { link: '#/app/tesoreria' });
-      onSaved();
-    } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo registrar el anticipo.'); setSaving(false); }
-  }
-
-  const footer = (
-    <>
-      <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-      <button type="submit" form="sd-ant-form" className="btn btn-primary" disabled={saving}>{saving ? 'Guardando…' : (esEdicion ? 'Guardar cambios' : 'Registrar anticipo')}</button>
-    </>
-  );
-
-  return (
-    <Modal title={`${esEdicion ? 'Editar pago anticipado' : 'Pago anticipado'} · ${servicio.codigo ?? 'Servicio directo'}`} size="md" onClose={onClose} footer={footer}>
-      <form id="sd-ant-form" onSubmit={handleSubmit}>
-        {error && <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: '.75rem' }}><strong>Error:</strong> {error}</div>}
-        <p className="hint muted" style={{ marginTop: 0, fontSize: '.84rem' }}>
-          El anticipo <strong>solo se registra</strong> (no descuenta de una caja real). Se genera automáticamente un <strong>crédito</strong> (Cuenta por Pagar) por el <strong>pendiente = total − anticipo</strong>, visible en <strong>Tesorería</strong>.
-        </p>
-        <div className="card" style={{ margin: '0 0 .6rem' }}>Total del servicio: <strong className="mono">{montoCaja(total, monedaServicio)}</strong></div>
-
-        <div className="form-row">
-          <label>Moneda del anticipo</label>
-          <div className="view-toggle" role="tablist" style={{ margin: 0 }}>
-            <button type="button" className={moneda === 'USD' ? 'active' : ''} onClick={() => setMoneda('USD')}>$ Dólares</button>
-            <button type="button" className={moneda === 'Bs' ? 'active' : ''} onClick={() => setMoneda('Bs')}>Bs Bolívares</button>
-          </div>
-          {moneda !== monedaServicio && (
-            <small className="hint muted">Se convierte a {monedaServicio} con la tasa BCV{tasa > 0 ? ` (${tasa.toLocaleString('es-VE')})` : ' (no disponible)'} para calcular el pendiente.</small>
-          )}
-        </div>
-
-        <div className="form-row">
-          <label>Monto del anticipo <span style={{ color: 'var(--danger)' }}>*</span></label>
-          <input className="input mono" type="number" min={0} step="any" value={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0,00" required />
-        </div>
-
-        <div className="card" style={{ margin: '.4rem 0 0', background: 'var(--bg-2)' }}>
-          <div style={{ color: 'var(--success)' }}>Anticipo: <strong className="mono">{montoCaja(antNum, moneda)}</strong>{moneda !== monedaServicio && !sinTasa && antNum > 0 ? <span className="muted"> = {montoCaja(antEnMoneda, monedaServicio)}</span> : null}</div>
-          <div style={{ color: 'var(--warning)' }}>Pendiente (crédito): <strong className="mono">{sinTasa ? '—' : montoCaja(Math.max(0, pendiente), monedaServicio)}</strong></div>
-        </div>
-      </form>
-    </Modal>
-  );
+  return <Modal title={`Pago anticipado · ${servicio.codigo ?? 'Servicio directo'}`} size="md" onClose={onClose}>
+    <AnticipoPagoBloque id={servicio.id} directo cuentaId={servicio.credito_cxp_id} total={Number(servicio.gasto) || 0} abonado={servicio.anticipo_por_pagar?.abonado_base ?? 0}
+      monedaOrden={servicio.moneda === 'Bs' ? 'Bs' : 'USD'} plan={servicio.anticipo_por_pagar}
+      pagadoMonto={servicio.anticipo_monto} pagadoMoneda={servicio.anticipo_moneda} editable={!servicio.pago_externo} onSaved={onSaved} />
+  </Modal>;
 }
 
 /* ───────── Modal: editar el DETALLE (piezas/reparaciones) de un servicio ya creado ───────── */

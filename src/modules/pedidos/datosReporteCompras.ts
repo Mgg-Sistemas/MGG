@@ -1,3 +1,4 @@
+import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, type AnticipoProgramado } from './anticipoTesoreria';
 /* ============================================================
    Golden Touch · Compras · Capa de datos del Reporte Moldeable
    (10/11/2026)
@@ -129,6 +130,45 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
   // Cuentas a crédito abiertas originadas en Compras: únicamente OC y OS vigentes con saldo pendiente.
   const creditosCompras = normalizarCreditosCompras(ordenesAll, ctx, cxpAbiertasPorId);
 
+  const ordenPorFila = new Map(ordenesAll.map((o) => [`oc-${o.id}`, o]));
+  const creditoPorFila = new Map(creditosCompras.map((c) => [c.id, c]));
+  const reportadas = (id: string) => creditoPorFila.has(`cred-oc-${id}`);
+  const datosAnticipo = (plan: AnticipoProgramado | null | undefined, abonado: number) => {
+    const monto = anticipoPendiente(plan, abonado);
+    return {
+      anticipo_pendiente: rotuloAnticipo(plan, abonado),
+      anticipo_metodo: plan && monto > 0 ? METODOS_ANTICIPO[plan.metodo] : null,
+      anticipo_usd: plan?.moneda_orden === 'Bs' ? (tasaBcv > 0 ? monto / tasaBcv : 0) : monto,
+    };
+  };
+  const filasCreditosPendientes = normalizarOrdenes(ordenesAll.filter((o) => reportadas(o.id)), ctx)
+    .flatMap((f) => {
+      const orden = ordenPorFila.get(f.id);
+      const credito = creditoPorFila.get(`cred-${f.id}`);
+      if (!orden || !credito) return [];
+      const abonado = credito.moneda_original === 'BS' ? credito.abonado_bs : credito.abonado_usd;
+      return [{
+        ...f, ambito: 'creditos' as const, monto_usd: credito.saldo_usd, pagado_usd: 0,
+        ...datosAnticipo(orden.anticipo_por_pagar, abonado),
+      }];
+    });
+  const servicioPorFila = new Map(serviciosAll.map((s) => [`sd-${s.id}`, s]));
+  const filasServiciosPorPagar = normalizarServicios(serviciosAll.filter((s) =>
+    s.estado === 'por_pagar' || !!s.credito_cxp_id), ctx).flatMap((f) => {
+    const s = servicioPorFila.get(f.id);
+    if (!s) return [];
+    if (s.credito_cxp_id) {
+      const cuenta = cxpAbiertasPorId.get(s.credito_cxp_id);
+      if (!cuenta) return [];
+      const saldo = Math.max(0, (Number(cuenta.monto) || 0) - (Number(cuenta.abonado) || 0));
+      if (saldo <= .01) return [];
+      const usd = cuenta.moneda === 'Bs' ? (tasaBcv > 0 ? saldo / tasaBcv : 0) : saldo;
+      return [{ ...f, ambito: 'creditos' as const, monto_usd: usd, pagado_usd: 0,
+        ...datosAnticipo(s.anticipo_por_pagar, Number(cuenta.abonado) || 0) }];
+    }
+    return [{ ...f, ...datosAnticipo(s.anticipo_por_pagar, 0) }];
+  });
+
   // Cotizaciones por departamento: ofertas de las órdenes del rango que cuentan
   // (no excluidas). Cada oferta se atribuye al departamento de su orden.
   const deptoPorOrden = new Map<string, string>(
@@ -146,8 +186,9 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
   return {
     filasOrdenes,
     filasComprasPorPagar: [
-      ...normalizarOrdenes(ordenesAll.filter((o) => o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo'), ctx),
-      ...normalizarServicios(serviciosAll.filter((s) => s.estado === 'por_pagar'), ctx),
+      ...filasCreditosPendientes,
+      ...normalizarOrdenes(ordenesAll.filter((o) => !reportadas(o.id) && (o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo')), ctx),
+      ...filasServiciosPorPagar,
     ],
     filasItems,
     cotizaciones,

@@ -1,3 +1,4 @@
+import { AnticipoPagoBloque } from './AnticipoPagoBloque';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
@@ -299,6 +300,7 @@ function eventLabel(ev: string): string {
       metodo_pago: 'Método de pago indicado · enviada a pagar',
       metodo_pago_corregido: 'Método de pago corregido (sigue en Tesorería)',
       oc_aprobada: 'Confirmada pagar',
+      anticipo_por_pagar: 'Anticipo programado para Tesorería',
       anticipo: 'Pago anticipado',
       abono: 'Abono registrado (crédito)',
       credito_saldado: 'Crédito saldado · pendiente por recepción',
@@ -3981,6 +3983,12 @@ function OrdenDetailModal({
           </div>
         </div>
       )}
+      <AnticipoPagoBloque key={o.id + ':' + JSON.stringify(o.anticipo_por_pagar ?? o.anticipo_monto)}
+        id={o.id} cuentaId={o.credito_cxp_id} total={Number(o.total) || 0} abonado={Number(o.abonado_total) || 0}
+        monedaOrden={o.moneda === 'Bs' ? 'Bs' : 'USD'} plan={o.anticipo_por_pagar}
+        pagadoMonto={o.anticipo_monto} pagadoMoneda={o.anticipo_moneda}
+        editable={canManageProcurement && ['oc_creada', 'confirmada_metodo', 'oc_aprobada', 'cuenta_abierta'].includes(o.estado)}
+        onSaved={onAcceptedOffer} />
       {/* 06-11-2026: pagada por Tesorería sin descontar de ninguna caja. */}
       {o.pago_sin_caja_motivo && (
         <div className="detail-row">

@@ -1023,6 +1023,7 @@ export interface EventoHistorial {
 }
 
 export interface Orden {
+  anticipo_por_pagar?: import('@/modules/pedidos/anticipoTesoreria').AnticipoProgramado | null;
   /** Productos excluidos de la OC por no tener precio en la modalidad elegida. */
   items_no_cotizados?: ItemOrden[];
   cotizacion_pendiente_origen_id?: string | null;
