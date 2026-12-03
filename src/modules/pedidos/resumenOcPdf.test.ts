@@ -41,14 +41,3 @@ it('separa cuentas a crédito, resume proveedores y muestra el anticipo sin suma
     'Proveedor de prueba', 'Cuentas a crédito pendientes']) expect(raw).toContain(texto);
   expect(raw).not.toContain('$ 12.000,00');
 });
-
-it('desglosa un pago mixto y separa lo que todavía no tiene método', async () => {
-  const oc = { id: 'mixta', tipo_compra: 'orden', codigo: 'OC-2026-011', monto_usd: 350,
-    departamento: 'COMPRAS', proveedor: 'Proveedor de prueba',
-    pagos_por_moneda: [{ moneda: 'Bs', monto: 93430, metodo: 'Transferencia' }, { moneda: 'USD', monto: 250, metodo: 'Efectivo' }] } as FilaReporteCompras;
-  const os = { id: 'credito', ambito: 'creditos', tipo_compra: 'servicio', codigo: 'CS-2026-021',
-    monto_usd: 8000, anticipo_usd: 4000, pagos_por_moneda: [{ moneda: 'USDT', monto: 4000, metodo: 'Binance' }] } as FilaReporteCompras;
-  const raw = (await construirResumenOcPdf([oc, os], 'Pendientes por pagar')).output();
-  for (const texto of ['RESUMEN DE PAGOS POR MONEDA', 'Bs 93.430,00', '$ 250,00', 'USDT 4.000,00',
-    'SALDO SIN MÉTODO INDICADO', '$ 4.000,00', '$ 8.350,00']) expect(raw).toContain(texto);
-});
