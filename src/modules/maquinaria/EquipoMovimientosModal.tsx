@@ -234,7 +234,7 @@ export function EquipoMovimientosModal({ equipo, onClose }: { equipo: Maquinaria
           lecturaVigenteEquipo(equipo.id).catch(() => null),
           ultimoSurtidoEquipo(equipo.combustible_equipo).catch(() => null),
         ]);
-        const av = avisoDeEquipo(equipo, lectura, bitacora[0]);
+        const av = avisoDeEquipo(equipo, lectura);
         await fichaEquipoPdf(equipo, {
           horometro: lectura?.horometro ?? null, km: lectura?.kilometraje ?? null,
           restantesHrs: av.avisoH?.restante ?? null, restantesKm: av.avisoK?.restante ?? null,
