@@ -296,3 +296,12 @@
 .esquema-respaldo details { padding: .35rem 0; overflow-wrap: anywhere; }
 .esquema-respaldo code { white-space: pre-wrap; }
 @media (max-width: 650px) { .esquema-diagrama { grid-template-columns: 1fr; } .esquema-nodo { grid-row: 1; } }
+
+.esquema-acciones .esquema-descargas { position: relative; padding: 0; }
+.esquema-descargas summary { list-style: none; cursor: pointer; gap: .35rem; }
+.esquema-descargas summary::-webkit-details-marker { display: none; }
+.esquema-descargas-lista { position: absolute; z-index: 4; inset-inline-start: 0; top: calc(100% + .35rem); display: grid; width: max-content; max-width: min(22rem, 75vw); padding: .35rem; border: 1px solid var(--border); border-radius: .75rem; background: var(--surface-2, #22262e); box-shadow: 0 10px 24px #0005; }
+.esquema-descargas-lista button { text-align: start; padding: .55rem .65rem; border: 0; border-radius: .45rem; background: transparent; color: inherit; cursor: pointer; }
+.esquema-descargas-lista button:not(:disabled):hover, .esquema-descargas-lista button:focus-visible { background: var(--surface-3, #343944); }
+.esquema-descargas-lista button:disabled { opacity: .55; cursor: default; }
+@media (max-width: 650px) { .esquema-descargas-lista { position: static; margin-top: .35rem; } }

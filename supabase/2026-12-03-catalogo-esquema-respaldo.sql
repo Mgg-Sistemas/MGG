@@ -34,6 +34,8 @@ begin
         (
           select coalesce(jsonb_agg(jsonb_build_object(
             'nombre', k.conname, 'tipo', k.contype, 'definicion', pg_get_constraintdef(k.oid),
+            'columnas', array(select a.attname from unnest(k.conkey) with ordinality ck(num, pos)
+              join pg_attribute a on a.attrelid=k.conrelid and a.attnum=ck.num order by ck.pos),
             'destino', case when k.contype='f' then ns.nspname||'.'||tc.relname end
           ) order by k.conname), '[]'::jsonb)
           from pg_constraint k

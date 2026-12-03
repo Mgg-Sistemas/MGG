@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { diagramaPng, imagenEsquema } from './esquemaImagen';
 import { supabase } from '@/shared/lib/supabase';
 import { mensajeError } from '@/shared/lib/errores';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
@@ -22,7 +23,7 @@ interface Relacion {
   rls_forzada: boolean;
   vista: string | null;
   columnas: Columna[];
-  restricciones: { nombre: string; tipo: string; definicion: string; destino: string | null }[];
+  restricciones: { nombre: string; tipo: string; definicion: string; destino: string | null; columnas?: string[] }[];
   indices: string[];
   triggers: string[];
   politicas: { nombre: string; modo: string; roles: string[]; operacion: string; using: string | null; check: string | null }[];
@@ -75,8 +76,9 @@ function diccionario(tablas: Relacion[]): string {
   return partes.join('\n');
 }
 
-function descargar(texto: string, extension: string) {
-  const url = URL.createObjectURL(new Blob([texto], { type: 'text/plain;charset=utf-8' }));
+function descargar(archivo: string | Blob, extension: string) {
+  const tipo = extension === 'svg' ? 'image/svg+xml' : 'text/plain';
+  const url = URL.createObjectURL(typeof archivo === 'string' ? new Blob([archivo], { type: tipo + ';charset=utf-8' }) : archivo);
   const enlace = document.createElement('a');
   enlace.href = url;
   enlace.download = EMPRESA_NOMBRE.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/-$/, '') + '-esquema.' + extension;
@@ -86,11 +88,32 @@ function descargar(texto: string, extension: string) {
 
 export function EsquemaRespaldo() {
   const [tablas, setTablas] = useState<Relacion[] | null>(null);
+  const menuDescargas = useRef<HTMLDetailsElement>(null);
+  const [errorDescarga, setErrorDescarga] = useState('');
   const [abierto, setAbierto] = useState(false);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState('');
+
+  function ejecutarDescarga(accion: () => void | Promise<void>) {
+    if (menuDescargas.current) menuDescargas.current.open = false;
+    setErrorDescarga('');
+    void Promise.resolve().then(accion).catch((e) => setErrorDescarga(mensajeError(e, 'No se pudo descargar el archivo.')));
+  }
+
+  function crearImagen(foco?: string) {
+    return imagenEsquema((tablas ?? []).map((t) => ({
+      id: clave(t),
+      columnas: t.columnas.map((c) => ({
+        nombre: c.nombre,
+        tipo: c.tipo,
+        clave: (['p', 'f'] as const).filter((tipo) => t.restricciones.some((r) => r.tipo === tipo && r.columnas?.includes(c.nombre)))
+          .map((tipo) => tipo === 'p' ? 'PK' : 'FK').join('/'),
+      })),
+      referencias: t.restricciones.flatMap((r) => r.destino ? [{ destino: r.destino, nombre: r.definicion }] : []),
+    })), EMPRESA_NOMBRE, foco);
+  }
 
   async function cargar() {
     setAbierto(true);
@@ -128,10 +151,25 @@ export function EsquemaRespaldo() {
         </button>
         {abierto && tablas && <>
           <button type="button" className="btn btn-ghost" onClick={() => void cargar()} disabled={cargando}>Actualizar</button>
-          <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => descargar(mermaid(tablas), 'mmd')}>Descargar diagrama (.mmd)</button>
-          <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => descargar(diccionario(tablas), 'md')}>Descargar diccionario (.md)</button>
+          <details ref={menuDescargas} className="esquema-descargas"
+            onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.open = false; }}
+            onKeyDown={(e) => {
+              if (e.key !== 'Escape') return;
+              e.stopPropagation();
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector('summary')?.focus();
+            }}>
+            <summary className="btn btn-ghost">📥 Descargables <span aria-hidden="true">▾</span></summary>
+            <div className="esquema-descargas-lista">
+              <button type="button" disabled={cargando || !tablas.length} onClick={() => ejecutarDescarga(() => descargar(crearImagen().svg, 'svg'))}>🖼️ Imagen de toda la base (.svg)</button>
+              <button type="button" disabled={cargando || !actual} onClick={() => ejecutarDescarga(async () => descargar(await diagramaPng(crearImagen(seleccion)), 'png'))}>🖼️ Imagen de la tabla y sus relaciones (.png)</button>
+              <button type="button" disabled={cargando} onClick={() => ejecutarDescarga(() => descargar(mermaid(tablas), 'mmd'))}>📐 Diagrama editable (.mmd)</button>
+              <button type="button" disabled={cargando} onClick={() => ejecutarDescarga(() => descargar(diccionario(tablas), 'md'))}>📄 Diccionario de datos (.md)</button>
+            </div>
+          </details>
         </>}
       </div>
+      {abierto && errorDescarga && <p role="alert">{errorDescarga}</p>}
       {abierto && error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
       {abierto && tablas && <>
         <label className="form-row">Buscar tabla, vista o columna
