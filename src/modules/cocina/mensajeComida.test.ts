@@ -4,6 +4,8 @@ import { EMOJI_COMIDA, enlaceWhatsapp, fechaComidaTexto, mensajeComida } from '.
 const comida = () => ({
   tipo_comida: 'almuerzo' as const,
   platos: 32,
+  actor_name: 'RAUL GONZALEZ',
+  actor: 'raul@example.test',
   codigo: 'COC-2026-0430',
   at: '2026-09-29T16:00:00.000Z',
   nota: 'Pollo guisado',
@@ -14,16 +16,14 @@ const comida = () => ({
 });
 
 describe('mensajeComida', () => {
-  it('cuenta servicio, cocina, fecha, personas y lo consumido (sin precios)', () => {
+  it('usa el formato de comidas servidas de MGG con unidades y autor', () => {
     const t = mensajeComida(comida(), { cocina: 'Los Pinos', fotos: 2 });
-    expect(t).toContain('🍛 *ALMUERZO*');
-    expect(t).toContain('🏠 Cocina: Los Pinos');
-    expect(t).toContain('📅 Fecha: 29/09/2026');
-    expect(t).toContain('👥 Personas: *32*');
-    expect(t).toContain('• ARROZ: 3,5 kilogramo');
-    expect(t).toContain('📝 Nota: Pollo guisado');
-    expect(t).toContain('📷 Fotos: 2');
-    expect(t).not.toContain('$');
+    expect(t.split('\n')).toEqual([
+      '🍲 *ALMUERZO SERVIDO*', '', '👥 *Personas:* 32', '📅 *Fecha:* 29/09/2026',
+      '🧾 *Registro:* COC-2026-0430', '', '🥘 *Consumo:*',
+      '🔸 3,5 KILOGRAMO · ARROZ', '🔸 8 KILOGRAMO · POLLO', '',
+      '📝 *Nota:* Pollo guisado', '', '🏢 MINERAL GROUP GUAYANA C.A. · Cargado por RAUL GONZALEZ',
+    ]);
   });
 
   it('la fecha es la de planta (Venezuela)', () => {

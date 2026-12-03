@@ -7,7 +7,7 @@
 
    ⚠ Todos los emojis son de COLOR POR SÍ MISMOS (sin el selector
    U+FE0F): WhatsApp se lo come y del otro lado llega un cuadrito. Por
-   eso el almuerzo va con 🍛 y no con 🍽 (que es texto sin selector).
+   eso el almuerzo va con 🍲 y no con 🍽 (que es texto sin selector).
    `mensajeComida.test.ts` lo verifica.
    ============================================================ */
 import type { CocinaComida, TipoComida } from '@/shared/lib/types';
@@ -18,7 +18,7 @@ export { enlaceWhatsapp };
 /** El emoji de cada servicio, en el mensaje y en los botones del teléfono. */
 export const EMOJI_COMIDA: Record<TipoComida, string> = {
   desayuno: '🍳',
-  almuerzo: '🍛',
+  almuerzo: '🍲',
   cena: '🌙',
 };
 
@@ -48,24 +48,37 @@ export function fechaComidaTexto(iso: string | null | undefined): string {
  * gente que no tiene por qué ver el costo; el valor está en el sistema.
  */
 export function mensajeComida(
-  c: Pick<CocinaComida, 'tipo_comida' | 'platos' | 'items' | 'at' | 'codigo' | 'nota'>,
+  c: Pick<CocinaComida, 'tipo_comida' | 'platos' | 'items' | 'at' | 'codigo' | 'nota' | 'actor_name' | 'actor'>,
   ctx: { cocina?: string | null; fotos?: number; esResguardo?: boolean } = {},
 ): string {
-  const lineas: string[] = [];
-  if (ctx.esResguardo) {
-    lineas.push('📤 *CONSUMO MATANZA*', '');
-    if (ctx.cocina) lineas.push(`🏬 Resguardo: ${ctx.cocina}`);
-    lineas.push(`📅 Fecha: ${fechaComidaTexto(c.at)}`);
-  } else {
-    const emoji = EMOJI_COMIDA[c.tipo_comida] ?? '🍳';
-    lineas.push(`${emoji} *${TITULO_COMIDA[c.tipo_comida] ?? 'COMIDA'}*`, '');
-    if (ctx.cocina) lineas.push(`🏠 Cocina: ${ctx.cocina}`);
-    lineas.push(`📅 Fecha: ${fechaComidaTexto(c.at)}`);
-    lineas.push(`👥 Personas: *${nf.format(Number(c.platos) || 0)}*`);
+  if (!ctx.esResguardo) {
+    const tipo = TITULO_COMIDA[c.tipo_comida] ?? 'COMIDA';
+    const lineas = [
+      `${EMOJI_COMIDA[c.tipo_comida] ?? '🍲'} *${tipo} SERVIDO*`, '',
+      `👥 *Personas:* ${nf.format(Number(c.platos) || 0)}`,
+      `📅 *Fecha:* ${fechaComidaTexto(c.at)}`,
+    ];
+    if (c.codigo) lineas.push(`🧾 *Registro:* ${c.codigo}`);
+    const consumo = (c.items ?? []).filter((it) => Number(it.cantidad) > 0);
+    if (consumo.length) {
+      lineas.push('', '🥘 *Consumo:*');
+      for (const it of consumo) {
+        const unidad = (it.unidad ?? '').trim();
+        lineas.push(`🔸 ${nf.format(Number(it.cantidad))}${unidad ? ` ${unidad}` : ''} · ${it.nombre}`);
+      }
+    }
+    if (c.nota?.trim()) lineas.push('', `📝 *Nota:* ${c.nota.trim()}`);
+    const autor = c.actor_name?.trim() || c.actor?.trim();
+    lineas.push('', `🏢 MINERAL GROUP GUAYANA C.A.${autor ? ` · Cargado por ${autor}` : ''}`);
+    return lineas.join('\n');
   }
+
+  const lineas = ['📤 *CONSUMO MATANZA*', ''];
+  if (ctx.cocina) lineas.push(`🏬 Resguardo: ${ctx.cocina}`);
+  lineas.push(`📅 Fecha: ${fechaComidaTexto(c.at)}`);
   const items = c.items ?? [];
   if (items.length) {
-    lineas.push('', ctx.esResguardo ? `📦 *Productos consumidos por día (${items.length})*` : `📦 *Consumo (${items.length})*`);
+    lineas.push('', `📦 *Productos consumidos por día (${items.length})*`);
     for (const it of items) {
       lineas.push(`• ${it.nombre}: ${nf.format(Number(it.cantidad) || 0)} ${(it.unidad ?? '').toLowerCase()}`.trimEnd());
     }
