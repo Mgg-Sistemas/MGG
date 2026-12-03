@@ -652,6 +652,18 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   const cambiaSolicitud = Object.entries(camposSolicitud).some(([k, v]) => (v ?? '') !== ((o as unknown as Record<string, string | null>)[k] ?? '').toString().trim())
     || (puedeTodo && input.urgente !== undefined && !!input.urgente !== !!o.urgente);
   const cambioTexto = cambiaTexto(o, input) || cambiaSolicitud;
+  const notaEditada = input.notas !== undefined && (input.notas?.trim() || '') !== (o.notas?.trim() || '');
+  const estaPorPagar = o.estado === 'confirmada_metodo' || o.estado === 'oc_aprobada';
+  const sinOtrosCambios = !hayCambiosMateriales(o, input) && !cambiaSolicitud
+    && !cambiaTexto(o, { ...input, notas: undefined }) && ajusteMotivoOc === (o.ajuste_motivo ?? null);
+  if (estaPorPagar && notaEditada && sinOtrosCambios) {
+    const { data, error } = await supabase.from(TABLE).update({
+      notas: input.notas?.trim() || null,
+      historial: appendHistorial(o, 'nota_editada', actorEmail),
+    }).eq('id', o.id).eq('estado', o.estado).select('*').single();
+    if (error) throw error;
+    return data as Orden;
+  }
   // Un total desfasado (p. ej. una OC vieja a la que «Editar OC» le había borrado el IVA)
   // también es algo que vale la pena guardar: abrir y guardar la repara sin reabrirla.
   const totalDesfasado = Math.abs(total - (Number(o.total) || 0)) > 0.005;
@@ -706,7 +718,7 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
       patch.metodo_pago_en = null;
     }
   }
-  const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
+  const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).eq('estado', o.estado).select('*').single();
   if (error) throw error;
   return data as Orden;
 }

@@ -290,7 +290,7 @@ function eventLabel(ev: string): string {
       items_eliminados: 'Productos eliminados',
       oc_creada: 'OC creada (oferta elegida)',
       oc_editada: 'OC editada',
-      nota_editada: 'Nota de la OC editada',
+      nota_editada: 'Nota de la SP actualizada',
       oc_reabierta: 'OC reabierta · volver a cotizar y re-elegir oferta',
       oc_reabierta_edicion: 'OC modificada · vuelve a aprobación del Gerente',
       confirmada_metodo: 'OC confirmada · indicar método de pago',
@@ -5315,7 +5315,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
           fechaBaseIso={orden.oc_aprobada_en ?? orden.oc_creada_en ?? orden.created_at}
         />
       )}
-      <div className="form-row"><label>Nota</label><textarea className="input" rows={2} value={notas} onChange={(e) => setNotas(e.target.value)} /></div>
+      <div className="form-row"><label htmlFor="oc-nota-sp">Nota de la SP</label><textarea id="oc-nota-sp" className="input" rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} /></div>
     </Modal>
   );
 }

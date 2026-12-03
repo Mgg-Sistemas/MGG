@@ -180,11 +180,11 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     tiposSel: tiposSel.length ? tiposSel : undefined,
   }), [departamentosSel, proveedoresSel, estadosSel, tiposSel]);
 
-  const resumenOcs = resumenOc(datos?.filasOcPorPagar ?? []);
+  const resumenPendientes = resumenOc(datos?.filasComprasPorPagar ?? []);
   const [generandoResumenOc, setGenerandoResumenOc] = useState(false);
   async function abrirResumenOc() {
     setGenerandoResumenOc(true);
-    try { await mostrarResumenOcPdf(resumenOcs.ordenes, `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`); }
+    try { await mostrarResumenOcPdf(datos?.filasComprasPorPagar ?? [], `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`); }
     catch (e) { toast(mensajeError(e, 'No se pudo generar el Resumen de OC'), 'error'); }
     finally { setGenerandoResumenOc(false); }
   }
@@ -447,16 +447,18 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 <span>{f.icon}</span><span>{f.label}</span>
               </button>
             ))}
-            <button type="button" className="btn btn-xs btn-ghost" disabled={cargando || generandoResumenOc || !resumenOcs.ordenes.length}
-              title="Todas las OC pendientes por pagar"
+            <button type="button" className="btn btn-xs btn-ghost" disabled={cargando || generandoResumenOc || !(resumenPendientes.ordenes.length || resumenPendientes.servicios.length)}
+              title="Órdenes de compra y servicios pendientes por pagar"
               onClick={() => void abrirResumenOc()}>
-              {generandoResumenOc ? 'Generando PDF…' : '📄 Resumen de OC'}
+              {generandoResumenOc ? 'Generando PDF…' : '📄 Resumen de OC y servicios'}
             </button>
           </div>
           <div className="muted" style={{ fontSize: '.73rem', marginTop: '.4rem', fontStyle: 'italic' }}>{FORMATOS.find((f) => f.id === formato)?.hint}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.55rem', marginTop: '.55rem' }}>
-            <div style={surf2}><div className="muted">Total de OC</div><strong>{resumenOcs.ordenes.length}</strong></div>
-            <div style={surf2}><div className="muted">Total $</div><strong>{fmtUsd(resumenOcs.totalUsd)}</strong></div>
+            <div style={surf2}><div className="muted">Total de OC</div><strong>{resumenPendientes.ordenes.length}</strong></div>
+            <div style={surf2}><div className="muted">Total OC ($)</div><strong>{fmtUsd(resumenPendientes.totalOcUsd)}</strong></div>
+            <div style={surf2}><div className="muted">Total de servicios</div><strong>{resumenPendientes.servicios.length}</strong></div>
+            <div style={surf2}><div className="muted">Total servicios ($)</div><strong>{fmtUsd(resumenPendientes.totalServiciosUsd)}</strong></div>
           </div>
         </div>
 

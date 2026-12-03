@@ -5,10 +5,15 @@ import { previewPdf } from '@/shared/lib/reportePreview';
 import type { FilaReporteCompras } from './comprasMoldeable';
 
 export function resumenOc(filas: readonly FilaReporteCompras[]) {
-  const ordenes = [...new Map(filas.filter((f) => f.tipo_compra === 'orden' && /^OC-/i.test(f.codigo))
-    .map((f) => [f.id, f])).values()];
-  return { ordenes, totalUsd: ordenes.reduce((total, f) => total + Math.round(f.monto_usd * 100), 0) / 100 };
+  const unicas = [...new Map(filas.map((f) => [f.id, f])).values()];
+  const ordenes = unicas.filter((f) => f.tipo_compra === 'orden' && /^OC-/i.test(f.codigo));
+  const servicios = unicas.filter((f) => f.tipo_compra === 'servicio');
+  const total = (registros: FilaReporteCompras[]) => registros.reduce((suma, f) => suma + saldoCentavos(f), 0) / 100;
+  return { ordenes, servicios, totalOcUsd: total(ordenes), totalServiciosUsd: total(servicios) };
 }
+
+const saldoCentavos = (fila: FilaReporteCompras) =>
+  Math.max(0, Math.round((fila.monto_usd || 0) * 100) - Math.round((fila.pagado_usd || 0) * 100));
 
 const usd = (monto: number) => '$ ' + monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -17,7 +22,7 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     import('jspdf'), loadLogoPdfEmpresa().catch(() => null),
   ]);
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
-  const { ordenes, totalUsd } = resumenOc(filas);
+  const { ordenes, servicios, totalOcUsd, totalServiciosUsd } = resumenOc(filas);
   const margen = 14;
   const ancho = 182;
   const limite = 282;
@@ -38,30 +43,37 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     doc.text('RIF: ' + EMPRESA_RIF, x, 22);
     doc.setDrawColor(...naranja).setLineWidth(.65).line(margen, 27, margen + ancho, 27);
     doc.setFont('helvetica', 'bold').setFontSize(18).setTextColor(...tinta);
-    doc.text('Resumen de OC', margen, 38);
+    doc.text('Resumen de OC y servicios', margen, 38);
     doc.setFont('helvetica', 'normal').setFontSize(10).setTextColor(...gris);
     doc.text(pdfSafe(periodo), margen, 45);
     y = inicioTarjetas;
   }
 
   encabezado();
-  for (const [i, [etiqueta, valor]] of [['Total de OC', String(ordenes.length)], ['Total $', usd(totalUsd)]].entries()) {
-    const x = margen + i * 94;
-    doc.setDrawColor(226, 232, 240).setFillColor(250, 247, 245).setLineWidth(.25).roundedRect(x, y, 88, 19, 2, 2, 'FD');
-    doc.setFillColor(...naranja).rect(x + 2, y, 84, .9, 'F');
+  const indicadores = [
+    ['Total de OC', String(ordenes.length)],
+    ['Total OC ($)', usd(totalOcUsd)],
+    ['Total de servicios', String(servicios.length)],
+    ['Total servicios ($)', usd(totalServiciosUsd)],
+  ];
+  const anchoIndicador = (ancho - 12) / indicadores.length;
+  for (const [i, [etiqueta, valor]] of indicadores.entries()) {
+    const x = margen + i * (anchoIndicador + 4);
+    doc.setDrawColor(226, 232, 240).setFillColor(250, 247, 245).setLineWidth(.25).roundedRect(x, y, anchoIndicador, 19, 2, 2, 'FD');
+    doc.setFillColor(...naranja).rect(x + 2, y, anchoIndicador - 4, .9, 'F');
     doc.setTextColor(...tinta);
-    doc.setFontSize(9).text(etiqueta, x + 5, y + 6);
-    doc.setFont('helvetica', 'bold').setFontSize(14).text(valor, x + 5, y + 14);
+    doc.setFontSize(9).text(etiqueta, x + 4, y + 6);
+    doc.setFont('helvetica', 'bold').setFontSize(12).text(valor, x + 4, y + 14, { maxWidth: anchoIndicador - 8 });
     doc.setFont('helvetica', 'normal');
   }
   y += 25;
 
-  for (const orden of ordenes) {
+  function dibujarTarjeta(orden: FilaReporteCompras) {
     doc.setFont('helvetica', 'normal').setFontSize(10);
     const lineas = doc.splitTextToSize(pdfSafe([
       'Quién solicita: ' + (orden.solicitante_nombre || '—'),
       'Unidad solicitante: ' + orden.departamento,
-      'Nota: ' + (orden.nota_oc || '—'),
+      'Nota: ' + (orden.nota_oc || orden.notas || '—'),
     ].join('\n')), ancho - 10) as string[];
     let offset = 0;
     while (offset < lineas.length) {
@@ -77,12 +89,21 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
       doc.setFillColor(...naranja).rect(margen, y + 2, 1, altoBloque - 4, 'F');
       doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...tinta);
       doc.text(pdfSafe(orden.codigo + (offset ? ' (continuación)' : '')), margen + 5, y + 7);
-      doc.text(usd(orden.monto_usd), margen + ancho - 5, y + 7, { align: 'right' });
+      doc.text(usd(saldoCentavos(orden) / 100), margen + ancho - 5, y + 7, { align: 'right' });
       doc.setFont('helvetica', 'normal').setFontSize(10);
       lineas.slice(offset, offset + cantidad).forEach((linea, i) => doc.text(linea, margen + 5, y + 13 + i * 4.5));
       offset += cantidad;
       y += altoBloque + 4;
     }
+  }
+  const grupos: [string, FilaReporteCompras[]][] = [['Órdenes de compra', ordenes], ['Servicios', servicios]];
+  for (const [titulo, filas] of grupos) {
+    if (!filas.length) continue;
+    if (limite - y < 46) { doc.addPage(); encabezado(); }
+    doc.setFont('helvetica', 'bold').setFontSize(12).setTextColor(...tinta);
+    doc.text(pdfSafe(titulo), margen, y + 4);
+    y += 9;
+    for (const fila of filas) dibujarTarjeta(fila);
   }
   const paginas = doc.getNumberOfPages();
   for (let pagina = 1; pagina <= paginas; pagina++) {
@@ -97,5 +118,5 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
 
 export async function mostrarResumenOcPdf(filas: readonly FilaReporteCompras[], periodo: string) {
   const doc = await construirResumenOcPdf(filas, periodo);
-  previewPdf(doc, 'resumen-de-oc.pdf');
+  previewPdf(doc, 'resumen-de-oc-y-servicios.pdf');
 }

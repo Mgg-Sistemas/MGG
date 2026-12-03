@@ -482,6 +482,8 @@ export function normalizarServicios(servicios: ServicioDirecto[], ctx: ContextoC
       monto_bs: bs,
       pagado_usd: pagado.usd,
       pagado_bs: pagado.bs,
+      solicitante_nombre: s.solicitante?.trim() || null,
+      nota_oc: s.nota?.trim() || s.descripcion?.trim() || null,
       es_credito: Boolean(s.con_abonos || s.credito_cxp_id),
       subtipo_credito: (s.con_abonos || s.credito_cxp_id) ? 'OS' : null,
       analista: nombrePersonaCompras((s as any).actor_name || (s as any).actor || (s as any).creado_por),
