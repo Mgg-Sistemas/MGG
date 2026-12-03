@@ -1,3 +1,4 @@
+import { lineasAnticipoWhatsapp } from './formatoAnticipo';
 /* ============================================================
    MGG · Compras · Mensaje de WhatsApp de una orden para pagar
    Antes era un .txt que se bajaba y se pegaba a mano; desde el 20-10-2026
@@ -274,6 +275,7 @@ export function textoOrdenPago(
   } else if ((orden.metodo_pago ?? []).length) {
     L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, opts?.tasaBs));
   }
+  L.push(...lineasAnticipoWhatsapp(orden.anticipo_por_pagar, abonado));
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n'); // saltos simples: WhatsApp los respeta
 }

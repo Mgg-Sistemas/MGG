@@ -3,8 +3,8 @@ import { useEffect, useId, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { montoMoneda } from '@/shared/lib/format';
 import {
-  guardarAnticipoConMetodo, METODOS_ANTICIPO, rotuloAnticipo,
-  type AnticipoProgramado, type MetodoAnticipo, type MonedaAnticipo,
+  guardarAnticipoConMetodo, METODOS_ANTICIPO, TIPOS_DESTINO_BINANCE, rotuloAnticipo, rotuloDestinoBinance,
+  type AnticipoProgramado, type MetodoAnticipo, type MonedaAnticipo, type TipoDestinoBinance,
 } from './anticipoTesoreria';
 
 interface Props {
@@ -27,6 +27,8 @@ export function AnticipoPagoBloque(p: Props) {
   const [moneda, setMoneda] = useState<MonedaAnticipo>(p.plan?.moneda ?? (p.pagadoMoneda === 'Bs' ? 'Bs' : p.monedaOrden));
   const [monto, setMonto] = useState(String(p.plan?.monto ?? p.pagadoMonto ?? ''));
   const [metodo, setMetodo] = useState<MetodoAnticipo | ''>(p.plan?.metodo ?? '');
+  const [tipoDestino, setTipoDestino] = useState<TipoDestinoBinance>(() => p.plan?.destino?.tipo ?? 'usuario');
+  const [destino, setDestino] = useState(() => p.plan?.destino?.valor ?? '');
   const [guardando, setGuardando] = useState(false);
   const [abierto, setAbierto] = useState(!!p.plan || Number(p.pagadoMonto) > 0);
   const [cuenta, setCuenta] = useState<{ monto: number; abonado: number } | null>(null);
@@ -49,7 +51,8 @@ export function AnticipoPagoBloque(p: Props) {
     setGuardando(true);
     try {
       await guardarAnticipoConMetodo({ id: p.id, directo: p.directo, monto: quitar ? 0 : valor, moneda,
-        monedaOrden: p.monedaOrden, metodo: modo === 'pagado' ? 'ya_pagado' : metodo });
+        monedaOrden: p.monedaOrden, metodo: modo === 'pagado' ? 'ya_pagado' : metodo,
+        destino: !quitar && modo === 'tesoreria' && metodo === 'usdt' && destino.trim() ? { tipo: tipoDestino, valor: destino.trim() } : null });
       toast(quitar ? 'Solicitud de anticipo quitada' : modo === 'pagado' ? 'Pago anticipado guardado' : 'Anticipo pendiente enviado a Tesorería', 'success');
       p.onSaved?.();
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo guardar el anticipo.', 'error'); }
@@ -61,6 +64,7 @@ export function AnticipoPagoBloque(p: Props) {
     <section className="card" style={{ marginTop: '.75rem' }}>
       <h3 className="card-title">💵 Pago anticipado</h3>
       {pendientes && <p className="badge warning">{pendientes}</p>}
+      {pendientes && rotuloDestinoBinance(p.plan) && <p className="muted">{rotuloDestinoBinance(p.plan)}</p>}
       {p.plan && !pendientes && <p className="muted">El anticipo programado ya fue cubierto con pagos de Tesorería.</p>}
       {Number(p.pagadoMonto) > 0 && <p className="muted">Anticipo registrado: <strong>{montoMoneda(Number(p.pagadoMonto), p.pagadoMoneda === 'Bs' ? 'Bs' : 'USD')}</strong></p>}
       <p className="muted">Saldo de la cuenta: <strong>{montoMoneda(saldo, p.monedaOrden)}</strong></p>
@@ -86,6 +90,18 @@ export function AnticipoPagoBloque(p: Props) {
               </select>
             </label>}
           </div>
+          {modo === 'tesoreria' && metodo === 'usdt' && <div className="form-grid">
+            <label className="form-row">Tipo de destino Binance
+              <select className="select" value={tipoDestino}
+                onChange={(e) => { setTipoDestino(e.target.value as TipoDestinoBinance); setDestino(''); }}>
+                {Object.entries(TIPOS_DESTINO_BINANCE).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="form-row">Destino
+              <input className="input mono" maxLength={120} value={destino} onChange={(e) => setDestino(e.target.value)}
+                placeholder={TIPOS_DESTINO_BINANCE[tipoDestino]} spellCheck={false} autoComplete="off" />
+            </label>
+          </div>}
           <button type="button" className="btn btn-primary" disabled={guardando || (modo === 'tesoreria' && !metodo)} onClick={() => void guardar()}>{guardando ? 'Guardando…' : 'Guardar anticipo'}</button>
           {p.plan && <button type="button" className="btn btn-ghost" disabled={guardando} onClick={() => void guardar(true)}>Quitar solicitud</button>}
           <p className="muted">{modo === 'tesoreria' ? 'Tesorería registra el abono. El saldo se reduce al efectuar el pago.' : 'El anticipo ya pagado se descuenta del saldo y queda en la trazabilidad.'}</p>

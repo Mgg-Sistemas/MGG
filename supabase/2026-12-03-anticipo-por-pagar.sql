@@ -2,7 +2,22 @@ begin;
 alter table public.ordenes add column if not exists anticipo_por_pagar jsonb;
 alter table public.cuentas_por_pagar add column if not exists anticipo_por_pagar jsonb;
 
-create or replace function public.programar_anticipo_orden(p_id uuid, p_monto numeric, p_moneda text, p_metodo text, p_tasa numeric default null)
+create or replace function public.destino_anticipo_binance_valido(p_metodo text, p_destino jsonb)
+returns boolean language sql immutable set search_path=pg_catalog as $$
+  select coalesce(p_metodo='usdt' and jsonb_typeof(p_destino)='object' and
+    case p_destino->>'tipo'
+      when 'usuario' then trim(p_destino->>'valor') ~ '^[^[:cntrl:]]{1,120}$'
+      when 'binance_id' then trim(p_destino->>'valor') ~ '^[0-9]{4,24}$'
+      when 'trc20' then trim(p_destino->>'valor') ~ '^T[1-9A-HJ-NP-Za-km-z]{33}$'
+      when 'erc20' then trim(p_destino->>'valor') ~ '^0x[0-9a-fA-F]{40}$'
+      when 'bep20' then trim(p_destino->>'valor') ~ '^0x[0-9a-fA-F]{40}$'
+      else false
+    end,false);
+$$;
+revoke all on function public.destino_anticipo_binance_valido(text,jsonb) from public, anon, authenticated;
+
+drop function if exists public.programar_anticipo_orden(uuid,numeric,text,text,numeric);
+create or replace function public.programar_anticipo_orden(p_id uuid, p_monto numeric, p_moneda text, p_metodo text, p_tasa numeric default null, p_destino jsonb default null)
 returns void language plpgsql security definer set search_path = pg_catalog as $fn$
 declare
   o public.ordenes%rowtype;
@@ -63,6 +78,9 @@ begin
   if o.anticipo_por_pagar is not null and v_pagado > coalesce((o.anticipo_por_pagar->>'abonado_base')::numeric, 0) then
     raise exception 'El anticipo ya tiene pagos registrados en Tesorería.';
   end if;
+  if p_destino is not null and not public.destino_anticipo_binance_valido(p_metodo,p_destino) then
+    raise exception 'Revisa el tipo y el valor del destino de Binance.';
+  end if;
   if p_moneda <> v_moneda and coalesce(p_tasa,0) <= 0 then raise exception 'Hace falta una tasa BCV para convertir el anticipo.'; end if;
   v_monto := round(case when p_moneda=v_moneda then p_monto when p_moneda='Bs' then p_monto/p_tasa else p_monto*p_tasa end, 2);
   if v_monto <= 0 or v_monto > round(o.total - v_pagado, 2) then
@@ -92,7 +110,7 @@ begin
   end if;
   v_plan := jsonb_build_object('monto',round(p_monto,2),'moneda',p_moneda,'metodo',p_metodo,
     'monto_aplicado',v_monto,'moneda_orden',v_moneda,'abonado_base',v_pagado,
-    'tasa',case when p_moneda <> v_moneda then p_tasa end);
+    'tasa',case when p_moneda <> v_moneda then p_tasa end,'destino',p_destino);
   if o.credito_cxp_id is not null then
     update public.cuentas_por_pagar set monto=o.total, anticipo_por_pagar=v_plan, estado='abierta', updated_at=now()
       where id=o.credito_cxp_id and moneda=v_moneda;
@@ -109,11 +127,12 @@ begin
   if not found then raise exception 'No tienes permiso para programar el anticipo.' using errcode='42501'; end if;
 end;
 $fn$;
-revoke all on function public.programar_anticipo_orden(uuid,numeric,text,text,numeric) from public, anon;
-grant execute on function public.programar_anticipo_orden(uuid,numeric,text,text,numeric) to authenticated;
+revoke all on function public.programar_anticipo_orden(uuid,numeric,text,text,numeric,jsonb) from public, anon;
+grant execute on function public.programar_anticipo_orden(uuid,numeric,text,text,numeric,jsonb) to authenticated;
 notify pgrst, 'reload schema';
 alter table public.servicios_directos add column if not exists anticipo_por_pagar jsonb;
-create or replace function public.programar_anticipo_servicio_directo(p_id uuid, p_monto numeric, p_moneda text, p_metodo text, p_tasa numeric default null)
+drop function if exists public.programar_anticipo_servicio_directo(uuid,numeric,text,text,numeric);
+create or replace function public.programar_anticipo_servicio_directo(p_id uuid, p_monto numeric, p_moneda text, p_metodo text, p_tasa numeric default null, p_destino jsonb default null)
 returns void language plpgsql security definer set search_path = pg_catalog as $fn$
 declare
   s public.servicios_directos%rowtype;
@@ -157,13 +176,16 @@ begin
   if p_moneda='Bs' and exists (
     select from public.proveedores p where p.id=s.proveedor_id and 'SERVICIOS TECNOLÓGICOS USD'=any(p.categorias)
   ) then raise exception 'Este servicio tecnológico se paga únicamente en USD.'; end if;
+  if p_destino is not null and not public.destino_anticipo_binance_valido(p_metodo,p_destino) then
+    raise exception 'Revisa el tipo y el valor del destino de Binance.';
+  end if;
   if p_moneda<>v_moneda and coalesce(p_tasa,0)<=0 then raise exception 'Hace falta una tasa BCV para convertir el anticipo.'; end if;
   v_monto := round(case when p_moneda=v_moneda then p_monto when p_moneda='Bs' then p_monto/p_tasa else p_monto*p_tasa end,2);
   if v_monto<=0 or v_monto>round(v_total-v_pagado,2) then raise exception 'El anticipo debe ser positivo y no superar el saldo.'; end if;
   if p_metodo<>'ya_pagado' then
     v_plan := jsonb_build_object('monto',round(p_monto,2),'moneda',p_moneda,'metodo',p_metodo,
       'monto_aplicado',v_monto,'moneda_orden',v_moneda,'abonado_base',v_pagado,
-      'tasa',case when p_moneda<>v_moneda then p_tasa end);
+      'tasa',case when p_moneda<>v_moneda then p_tasa end,'destino',p_destino);
   end if;
   v_saldo := v_total - v_pagado - case when p_metodo='ya_pagado' then v_monto else 0 end;
   if v_cuenta is null then
@@ -191,8 +213,8 @@ begin
   if not found then raise exception 'No tienes permiso para actualizar el servicio.' using errcode='42501'; end if;
 end;
 $fn$;
-revoke all on function public.programar_anticipo_servicio_directo(uuid,numeric,text,text,numeric) from public, anon;
-grant execute on function public.programar_anticipo_servicio_directo(uuid,numeric,text,text,numeric) to authenticated;
+revoke all on function public.programar_anticipo_servicio_directo(uuid,numeric,text,text,numeric,jsonb) from public, anon;
+grant execute on function public.programar_anticipo_servicio_directo(uuid,numeric,text,text,numeric,jsonb) to authenticated;
 notify pgrst, 'reload schema';
 create or replace function public.actualizar_servicio_anticipo_cxp()
 returns trigger language plpgsql security definer set search_path=pg_catalog as $function$
