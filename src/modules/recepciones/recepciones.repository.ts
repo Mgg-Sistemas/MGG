@@ -703,6 +703,7 @@ export interface PesajeBigbag {
   peso_h: number | null;   // peso húmedo
   proc_s: string | null;   // procedencia (seco)
   peso_s: number | null;   // peso seco
+  solo_seco?: boolean;
   categoria?: PesoModo;    // (LEGADO) categoría única — se conserva como respaldo de datos viejos
   categoria_h?: PesoModo;  // categoría del lado HÚMEDO — independiente del seco
   categoria_s?: PesoModo;  // categoría del lado SECO — independiente del húmedo
@@ -802,8 +803,9 @@ export interface PesajeInput {
 
 function limpiarBigbags(bigbags: PesajeBigbag[]): PesajeBigbag[] {
   return bigbags.map((b) => ({
-    proc_h: b.proc_h?.toString().trim() || null,
-    peso_h: b.peso_h != null && Number.isFinite(Number(b.peso_h)) ? Number(b.peso_h) : null,
+    ...(b.solo_seco ? { solo_seco: true } : {}),
+    proc_h: b.solo_seco ? null : b.proc_h?.toString().trim() || null,
+    peso_h: !b.solo_seco && b.peso_h != null && Number.isFinite(Number(b.peso_h)) ? Number(b.peso_h) : null,
     proc_s: b.proc_s?.toString().trim() || null,
     peso_s: b.peso_s != null && Number.isFinite(Number(b.peso_s)) ? Number(b.peso_s) : null,
     categoria_h: catLado(b, 'h'),

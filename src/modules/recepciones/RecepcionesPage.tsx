@@ -136,6 +136,7 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
   const [cols, setCols] = useState<LecturaCol[]>(() => buildCols(analisis));
   const [delIds, setDelIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [procedenciaActiva, setProcedenciaActiva] = useState('');
   // Re-sincroniza al cambiar el set de IDs guardados (alta/baja/recarga); preserva ediciones locales si no cambió.
   const idsKey = analisis.map((a) => a.id).join(',');
   const lastIds = useRef(idsKey);
@@ -150,7 +151,9 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
 
   const setCell = (ci: number, clave: string, val: string) => setCols((cs) => cs.map((c, j) => (j === ci ? { ...c, vals: { ...c.vals, [clave]: val } } : c)));
   const setNumeros = (ci: number, val: string) => setCols((cs) => cs.map((c, j) => (j === ci ? { ...c, numeros: val } : c)));
-  const addCol = (procedencia: string) => setCols((cs) => [...cs, { id: null, vals: {}, numeros: '', procedencia }]);
+  const addCol = (procedencia: string) => {
+    setCols((cs) => [...cs, { id: null, vals: {}, numeros: '', procedencia: procedencia === SIN_PROC ? '' : procedencia }]);
+  };
   const removeCol = (ci: number) => setCols((cs) => { const c = cs[ci]; if (c?.id) setDelIds((d) => [...d, c.id!]); return cs.filter((_, j) => j !== ci); });
 
   // PROM por metal SOLO sobre las lecturas de la procedencia indicada (índices globales gis).
@@ -254,23 +257,30 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
     </div>
   );
 
-  // Procedencias del catálogo para el desplegable «+ lectura en…».
-  const procParaAgregar = procOpciones.map((o) => o.nombre);
+  const procedencias = [...new Set([...procOpciones.map((o) => o.nombre.trim().toUpperCase()).filter(Boolean), ...grupos.map((g) => g.proc), SIN_PROC])];
+  const visible = procedencias.includes(procedenciaActiva) ? procedenciaActiva : grupos[0]?.proc ?? procedencias[0];
+  const lecturasVisibles = grupos.filter((g) => g.proc === visible);
 
   return (
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', marginBottom: '.6rem' }}>
         <span className="muted" style={{ fontSize: '.78rem' }}>Valores en <strong>%</strong>, agrupados <strong>por procedencia</strong>. Cada metal es una fila; las lecturas (A, B, C…) son columnas. <strong>PROM</strong> = promedio de las lecturas de esa procedencia (2 decimales).</span>
+        <label style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
+          Procedencia
+          <select className="select" value={visible} onChange={(e) => setProcedenciaActiva(e.target.value)}>
+            {procedencias.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </label>
         {canWrite && (
           <span style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             {onConfig && <button className="btn btn-sm btn-ghost" onClick={onConfig}>⚙ Configurar minerales</button>}
-            <AddLecturaProc procedencias={procParaAgregar} onAdd={addCol} />
+            <button className="btn btn-sm btn-ghost" disabled={saving} onClick={() => addCol(visible)}>+ Añadir lectura</button>
             <button className="btn btn-sm btn-primary" onClick={() => void guardar()} disabled={saving}>{saving ? 'Guardando…' : '💾 Guardar análisis'}</button>
           </span>
         )}
       </div>
-      {!cols.length && <p className="hint muted" style={{ fontSize: '.8rem', margin: '0 0 .6rem' }}>Sin lecturas. {canWrite ? 'Agregá una eligiendo la procedencia en «+ Añadir lectura en…».' : '—'}</p>}
-      {grupos.map(({ proc, gis }) => {
+      {!lecturasVisibles.length && <p className="hint muted" style={{ fontSize: '.8rem', margin: '0 0 .6rem' }}>Sin lecturas para esta procedencia.</p>}
+      {lecturasVisibles.map(({ proc, gis }) => {
         const sinProc = proc === SIN_PROC;
         const col = sinProc ? null : colorDe(proc);
         return (
@@ -279,7 +289,6 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
               <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, flexShrink: 0, background: col ?? 'transparent', border: col ? 'none' : '1px dashed var(--border,#3a3a3a)' }} />
               <strong style={{ letterSpacing: '.03em', color: sinProc ? 'var(--muted,#888)' : undefined }}>{proc}</strong>
               <span className="muted" style={{ fontSize: '.72rem' }}>· {gis.length} lectura{gis.length === 1 ? '' : 's'}</span>
-              {canWrite && !sinProc && <button className="btn btn-sm btn-ghost" style={{ marginLeft: 'auto' }} onClick={() => addCol(proc)}>+ lectura</button>}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 300px), 1fr))', gap: '1rem', alignItems: 'start' }}>
               {bloques.map((b, i) => tabla(b, gis, i))}
@@ -288,21 +297,6 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
         );
       })}
     </div>
-  );
-}
-
-/** Desplegable «+ Añadir lectura en <procedencia>» para el análisis químico. */
-function AddLecturaProc({ procedencias, onAdd }: { procedencias: string[]; onAdd: (proc: string) => void }) {
-  const [val, setVal] = useState('');
-  return (
-    <span style={{ display: 'inline-flex', gap: '.3rem', alignItems: 'center' }}>
-      <select className="select" style={{ padding: '.2rem .4rem', fontSize: '.8rem' }} value={val} onChange={(e) => setVal(e.target.value)}>
-        <option value="">+ Añadir lectura en…</option>
-        {procedencias.map((p) => <option key={p} value={p}>{p}</option>)}
-        <option value="__sin__">(sin procedencia)</option>
-      </select>
-      <button className="btn btn-sm btn-ghost" disabled={!val} onClick={() => { onAdd(val === '__sin__' ? '' : val); setVal(''); }}>Agregar</button>
-    </span>
   );
 }
 
@@ -626,7 +620,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
 
       {/* ───────────── Grilla de Laboratorio (metales en filas, lecturas en columnas) ───────────── */}
       <div className="card" style={{ borderTopLeftRadius: 0, borderTopRightRadius: 0 }}>
-        <LabGrid grupoId={grupoId} minerales={minerales} analisis={analisis} canWrite={canWrite}
+        <LabGrid key={grupoId} grupoId={grupoId} minerales={minerales} analisis={analisis} canWrite={canWrite}
           actor={actor} miNombre={miNombre} onReload={reload} onConfig={() => setConfigOpen(true)} procOpciones={procOpciones} />
       </div>
 
@@ -879,7 +873,7 @@ function HumedadFinalRow({ fila, canWrite, onBorrar }: {
 }
 
 /* ───────────── Pesos (Pesaje): modal con dos tablas (húmedos / secos) ───────────── */
-type RowDraft = { proc_h: string; peso_h: string; proc_s: string; peso_s: string; categoria_h: PesoModo; categoria_s: PesoModo; cant: string };
+type RowDraft = { proc_h: string; peso_h: string; proc_s: string; peso_s: string; categoria_h: PesoModo; categoria_s: PesoModo; cant: string; solo_seco?: boolean };
 /** Categorías por fila: en una misma corrida pueden convivir las 3. */
 const PESO_MODES: Record<PesoModo, { label: string; factor: number }> = {
   bigbag: { label: 'BIG BAG', factor: 1.5 },
@@ -898,6 +892,7 @@ function PesajeModal({ grupoId, pesaje, actor, miNombre, procedenciasSugeridas =
     categoria_h: (b.categoria_h ?? b.categoria ?? 'bigbag') as PesoModo,
     categoria_s: (b.categoria_s ?? b.categoria ?? 'bigbag') as PesoModo,
     cant: b.cant == null ? '1' : String(b.cant),
+    solo_seco: b.solo_seco,
   })));
   const [nota, setNota] = useState(pesaje?.nota ?? '');
   // Fecha del pesaje (día de la recepción): por defecto hoy o el día del pesaje editado;
@@ -911,6 +906,7 @@ function PesajeModal({ grupoId, pesaje, actor, miNombre, procedenciasSugeridas =
     proc_s: r.proc_s.trim() || null, peso_s: parseNum(r.peso_s),
     categoria_h: r.categoria_h, categoria_s: r.categoria_s,
     cant: (parseNum(r.cant) ?? 0) > 0 ? (parseNum(r.cant) as number) : 1,
+    solo_seco: r.solo_seco,
   }));
 
   // Opciones del desplegable de PROCEDENCIA: catálogo + las ya usadas en este pesaje que
@@ -925,7 +921,7 @@ function PesajeModal({ grupoId, pesaje, actor, miNombre, procedenciasSugeridas =
     return [...cat, ...extras];
   })();
 
-  const addBigbag = () => setRows((rs) => [...rs, { proc_h: '', peso_h: '', proc_s: '', peso_s: '', categoria_h: 'bigbag', categoria_s: 'bigbag', cant: '1' }]);
+  const addBigbag = (soloSeco: boolean) => setRows((rs) => [...rs, { proc_h: '', peso_h: '', proc_s: '', peso_s: '', categoria_h: 'bigbag', categoria_s: 'bigbag', cant: '1', solo_seco: soloSeco }]);
   const removeRow = (i: number) => setRows((rs) => rs.filter((_, j) => j !== i));
   const setCell = (i: number, key: 'proc_h' | 'peso_h' | 'proc_s' | 'peso_s', val: string) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, [key]: val } : r)));
   // Categoría independiente por lado (húmedo/seco): no van enlazadas.
@@ -964,7 +960,10 @@ function PesajeModal({ grupoId, pesaje, actor, miNombre, procedenciasSugeridas =
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: '.6rem', marginBottom: '.6rem' }}>
         <span className="muted" style={{ fontSize: '.8rem' }}>Cada fila lleva su <strong>categoría</strong> (BIG BAG ×1,5 · SACO ×0,06 · TOBO ×1 · BOLSA DE HIELO ×0,03) y su <strong>cantidad</strong>. DESCUENTO = −Σ (factor × cantidad) de cada fila con peso (ej. 7 big bags → −1,5×7) · TOTAL NETO = suma de pesos + DESCUENTO.</span>
-        <button className="btn btn-sm btn-primary" onClick={addBigbag}>+ Añadir peso</button>
+        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
+          <button className="btn btn-sm btn-ghost" onClick={() => addBigbag(false)}>+ Añadir húmedo y seco</button>
+          <button className="btn btn-sm btn-primary" onClick={() => addBigbag(true)}>+ Añadir solo peso seco</button>
+        </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '1rem' }}>
         <PesajeTabla titulo="PESOS HÚMEDOS" bg="#9db8e0" rows={rows} lado="h" opciones={procOpciones}
@@ -993,6 +992,7 @@ function PesajeTabla({ titulo, bg, rows, lado, bigBag, totalNeto, subtotales, op
   const procKey = lado === 'h' ? 'proc_h' as const : 'proc_s' as const;
   const pesoKey = lado === 'h' ? 'peso_h' as const : 'peso_s' as const;
   const catKey = lado === 'h' ? 'categoria_h' as const : 'categoria_s' as const;
+  const filasVisibles = rows.map((row, index) => ({ row, index })).filter(({ row }) => lado === 's' || !row.solo_seco);
   const subs = Array.from(subtotales?.entries() ?? []).sort((a, b) => a[0].localeCompare(b[0]));
   const colorDe = (n: string) => opciones?.find((o) => o.nombre === n)?.color ?? null;
   return (
@@ -1002,9 +1002,9 @@ function PesajeTabla({ titulo, bg, rows, lado, bigBag, totalNeto, subtotales, op
         <table className="table" style={{ fontSize: '.82rem', margin: 0 }}>
           <thead><tr><th style={{ width: 44, textAlign: 'center' }}>ITEM</th><th>PROCEDENCIA</th><th style={{ textAlign: 'right' }}>PESO</th><th style={{ textAlign: 'center' }}>CATEGORÍA</th><th style={{ textAlign: 'center' }}>CANT.</th><th></th></tr></thead>
           <tbody>
-            {!rows.length ? (
-              <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Sin pesos. Usá «+ Añadir peso».</td></tr>
-            ) : rows.map((r, i) => (
+            {!filasVisibles.length ? (
+              <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Sin pesos.</td></tr>
+            ) : filasVisibles.map(({ row: r, index: i }) => (
               <tr key={i}>
                 <td className="mono" style={{ textAlign: 'center', color: 'var(--muted, #8a8a8a)', fontWeight: 700 }} title="Item automático (por sistema)">{i + 1}</td>
                 <td style={{ padding: 2 }}>
