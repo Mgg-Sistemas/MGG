@@ -1,3 +1,20 @@
+export const CATEGORIA_SERVICIOS_TECNOLOGICOS = 'SERVICIOS TECNOLÓGICOS';
+export const OPCIONES_SERVICIOS_TECNOLOGICOS = [
+  'BASE DE DATOS SUPABASE',
+  'SERVIDOR DIGITAL OCEANS',
+  'HERRAMIENTAS DE IA',
+].map((nombre) => ({ value: nombre, label: nombre }));
+
+export function esCategoriaTecnologica(categoria: string): boolean {
+  return /^SERVICIOS TECNOL[ÓO]GICOS$/i.test(categoria.trim());
+}
+
+export function esTipoTecnologico(tipo: string): boolean {
+  return OPCIONES_SERVICIOS_TECNOLOGICOS.some(({ value }) => value === tipo.trim().toUpperCase());
+}
+
+export const ERROR_TIPO_TECNOLOGICO = 'Selecciona Supabase, DigitalOcean o Herramientas de IA.';
+
 const nombres = /BASE DE DATOS SUPABASE|SERVIDOR DIGITAL OCEANS|HERRAMIENTAS DE IA|PROVEEDOR DE IA|PROVEEDOR DE SERVICIO - (?:BASE DE DATOS|SERVIDORES)/i;
 const proveedores = new Set([
   '8e30e2b8-2713-38c4-cd2e-1daa199ad0f5',

@@ -180,11 +180,11 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     tiposSel: tiposSel.length ? tiposSel : undefined,
   }), [departamentosSel, proveedoresSel, estadosSel, tiposSel]);
 
-  const resumenOcs = resumenOc(filtrarFilasCompras(filasOrdenes, filtrosBase));
+  const resumenOcs = resumenOc(datos?.filasOcPorPagar ?? []);
   const [generandoResumenOc, setGenerandoResumenOc] = useState(false);
   async function abrirResumenOc() {
     setGenerandoResumenOc(true);
-    try { await mostrarResumenOcPdf(resumenOcs.ordenes, `Período: ${desde} al ${hasta}`); }
+    try { await mostrarResumenOcPdf(resumenOcs.ordenes, `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`); }
     catch (e) { toast(mensajeError(e, 'No se pudo generar el Resumen de OC'), 'error'); }
     finally { setGenerandoResumenOc(false); }
   }
@@ -448,6 +448,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
               </button>
             ))}
             <button type="button" className="btn btn-xs btn-ghost" disabled={cargando || generandoResumenOc || !resumenOcs.ordenes.length}
+              title="Todas las OC pendientes por pagar"
               onClick={() => void abrirResumenOc()}>
               {generandoResumenOc ? 'Generando PDF…' : '📄 Resumen de OC'}
             </button>

@@ -35,6 +35,7 @@ import {
 
 export interface DatosReporteCompras {
   filasOrdenes: FilaReporteCompras[];
+  filasOcPorPagar: FilaReporteCompras[];
   filasItems: FilaReporteCompras[];
   cotizaciones: CotizacionCompras[];
   /** Cuentas a crédito abiertas originadas en Compras (OC y OS). */
@@ -144,6 +145,7 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
 
   return {
     filasOrdenes,
+    filasOcPorPagar: normalizarOrdenes(ordenesAll.filter((o) => o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo'), ctx),
     filasItems,
     cotizaciones,
     creditosCompras,

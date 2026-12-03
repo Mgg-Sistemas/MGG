@@ -1,3 +1,4 @@
+import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -462,6 +463,7 @@ function CrearServicioModal({ categorias, tipos, equipos, proveedores, actor, ac
     const payload: LineaServicioInput[] = [];
     for (const l of lineas) {
       if (!l.categoria.trim()) { setError('Indicá la categoría del servicio en cada renglón.'); return; }
+      if (esCategoriaTecnologica(l.categoria) && !esTipoTecnologico(l.tipo)) { setError(ERROR_TIPO_TECNOLOGICO); return; }
       const aguaCat = esRecargaAgua(l.categoria);
       const recargaCat = esRecarga(l.categoria);
       const bombonas = recargaCat ? (Number(l.bombonas) || 0) : 0;
@@ -574,8 +576,8 @@ function CrearServicioModal({ categorias, tipos, equipos, proveedores, actor, ac
             <div className="form-grid">
               <div className="form-row">
                 <label>Categoría del servicio #{idx + 1} <span style={{ color: 'var(--danger)' }}>*</span></label>
-                <SearchSelect allowCreate value={l.categoria} onChange={(v) => set(l.id, { categoria: v.toUpperCase() })}
-                  options={categorias.map((c) => ({ value: c.nombre.toUpperCase(), label: c.nombre }))}
+                <SearchSelect allowCreate value={l.categoria} onChange={(v) => set(l.id, { categoria: v.toUpperCase(), tipo: esCategoriaTecnologica(v) || esCategoriaTecnologica(l.categoria) ? '' : l.tipo })}
+                  options={Array.from(new Set([CATEGORIA_SERVICIOS_TECNOLOGICOS, ...categorias.map((c) => c.nombre.toUpperCase())])).map((nombre) => ({ value: nombre, label: nombre }))}
                   placeholder="🔎 Buscá o escribí (mantenimiento de vehículos…)" emptyText="Escribí una nueva." />
               </div>
               {/* En recarga (gas/oxígeno/extintores/AGUA) solo se pide cantidad y medida: sin tipo ni equipo. */}
@@ -587,9 +589,9 @@ function CrearServicioModal({ categorias, tipos, equipos, proveedores, actor, ac
               ) : (
                 <div className="form-row">
                   <label>Tipo de servicio</label>
-                  <SearchSelect allowCreate value={l.tipo} onChange={(v) => set(l.id, { tipo: v.toUpperCase() })}
-                    options={tipoOptions}
-                    placeholder="🔎 Elegí el tipo (caucho, aceite, pintura…)" emptyText="Escribí uno nuevo." />
+                  <SearchSelect allowCreate={!esCategoriaTecnologica(l.categoria)} value={l.tipo} onChange={(v) => set(l.id, { tipo: v.toUpperCase() })}
+                    options={esCategoriaTecnologica(l.categoria) ? OPCIONES_SERVICIOS_TECNOLOGICOS : tipoOptions}
+                    placeholder={esCategoriaTecnologica(l.categoria) ? 'Selecciona un servicio tecnológico…' : 'Busca o escribe un servicio…'} />
                 </div>
               )}
             </div>

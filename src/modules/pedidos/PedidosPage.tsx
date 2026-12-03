@@ -1,3 +1,4 @@
+import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
 import { ReintegrosProveedor } from './ReintegrosProveedor';
@@ -5540,6 +5541,7 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
     for (const l of lineas) {
       const cat = l.categoria.trim();
       if (!cat) continue;
+      if (esCategoriaTecnologica(cat) && !esTipoTecnologico(l.tipo)) { setError(ERROR_TIPO_TECNOLOGICO); return; }
       const aguaCat = esRecargaAgua(cat);
       const recargaCat = esRecargaGas(cat) || aguaCat;
       // Recarga (gas / oxígeno / extintores / AGUA): la "cantidad" es el nº de unidades
@@ -5726,7 +5728,7 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
                   <div className="form-row" style={{ margin: 0 }}>
                     <label style={{ fontSize: '.74rem' }}>Categoría</label>
                     <SearchSelect value={l.categoria} onChange={(v) => setLinea(l.id, { categoria: v, equipoId: '', tipo: '' })}
-                      options={categorias.map((c) => ({ value: c.nombre, label: c.nombre }))}
+                      options={Array.from(new Set([CATEGORIA_SERVICIOS_TECNOLOGICOS, ...categorias.map((c) => c.nombre)])).map((nombre) => ({ value: nombre, label: nombre }))}
                       placeholder="🔎 Elegí o buscá categoría…" emptyText="Sin categorías." />
                   </div>
                   {mant ? (
@@ -5747,12 +5749,10 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
                   ) : (
                     <div className="form-row" style={{ margin: 0 }}>
                       <label style={{ fontSize: '.74rem' }}>Servicio</label>
-                      <input className="input" list={`servicio-tipos-${l.id}`} value={l.tipo}
-                        onChange={(e) => setLinea(l.id, { tipo: e.target.value.toUpperCase() })}
-                        placeholder="Elegí o escribí uno nuevo…" disabled={!l.categoria} />
-                      <datalist id={`servicio-tipos-${l.id}`}>
-                        {tipos.map((t) => <option key={t.id} value={t.nombre} />)}
-                      </datalist>
+                      <SearchSelect value={l.tipo} onChange={(v) => setLinea(l.id, { tipo: v.toUpperCase() })}
+                        options={esCategoriaTecnologica(l.categoria) ? OPCIONES_SERVICIOS_TECNOLOGICOS : tipos.map((t) => ({ value: t.nombre, label: t.nombre }))}
+                        allowCreate={!esCategoriaTecnologica(l.categoria)} disabled={!l.categoria}
+                        placeholder={esCategoriaTecnologica(l.categoria) ? 'Selecciona un servicio tecnológico…' : 'Busca o escribe un servicio…'} />
                     </div>
                   )}
                 </div>
