@@ -167,6 +167,7 @@ export interface FilaReporteCompras {
   pagado_bs: number;
   solicitante_nombre?: string | null;
   nota_oc?: string | null;
+  finalidad_servicio?: string | null;
   analista?: string | null;
   notas?: string | null;
   items_lista?: Array<{
@@ -276,6 +277,7 @@ export function normalizarOrdenes(ordenes: Orden[], ctx: ContextoCompras): FilaR
       subtipo_credito: esCred ? (esServ ? 'OS' : 'OC') : null,
       solicitante_nombre: o.ci_solicitante?.trim() || null,
       nota_oc: o.notas?.trim() || null,
+      finalidad_servicio: esServ ? o.finalidad?.trim() || null : null,
       analista: nombrePersonaCompras(o.oc_creada_por || o.oc_emitida_por || o.solicitante_email),
       notas: (o.notas || o.motivo || o.finalidad || '').trim() || null,
       items_lista: (Array.isArray(o.items) ? o.items : []).map((it) => {
@@ -483,7 +485,7 @@ export function normalizarServicios(servicios: ServicioDirecto[], ctx: ContextoC
       pagado_usd: pagado.usd,
       pagado_bs: pagado.bs,
       solicitante_nombre: s.solicitante?.trim() || null,
-      nota_oc: s.nota?.trim() || s.descripcion?.trim() || null,
+      finalidad_servicio: s.descripcion?.trim() || null,
       es_credito: Boolean(s.con_abonos || s.credito_cxp_id),
       subtipo_credito: (s.con_abonos || s.credito_cxp_id) ? 'OS' : null,
       analista: nombrePersonaCompras((s as any).actor_name || (s as any).actor || (s as any).creado_por),

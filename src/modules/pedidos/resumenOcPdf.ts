@@ -73,7 +73,9 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     const lineas = doc.splitTextToSize(pdfSafe([
       'Quién solicita: ' + (orden.solicitante_nombre || '—'),
       'Unidad solicitante: ' + orden.departamento,
-      'Nota: ' + (orden.nota_oc || orden.notas || '—'),
+      orden.tipo_compra === 'servicio'
+        ? 'Finalidad: ' + (orden.finalidad_servicio || '—')
+        : 'Nota: ' + (orden.nota_oc || '—'),
     ].join('\n')), ancho - 10) as string[];
     let offset = 0;
     while (offset < lineas.length) {
