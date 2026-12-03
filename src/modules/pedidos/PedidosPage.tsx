@@ -3026,7 +3026,10 @@ const KanbanCard = memo(function KanbanCard({
         : creditoPagado ? { borderColor: 'var(--success)', boxShadow: '0 0 0 1px var(--success)' } : undefined}
     >
       <div className="code" style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap' }}>
-        {orden.codigo}
+        <span>{orden.codigo}</span>
+        {orden.oc_codigo?.trim() && orden.oc_codigo.trim() !== orden.codigo.trim() && (
+          <span className="badge" title="Código de orden de compra">{orden.oc_codigo.trim()}</span>
+        )}
         {orden.urgente && <span className="badge" style={{ background: 'var(--danger)', color: '#fff', fontSize: '.6rem', padding: '.05rem .35rem' }}>🚨 URGENTE</span>}
         {sinLeer > 0 && (
           <span className="badge" title={`${sinLeer} mensaje${sinLeer !== 1 ? 's' : ''} sin leer`}
