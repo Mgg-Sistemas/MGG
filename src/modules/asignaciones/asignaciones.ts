@@ -23,6 +23,7 @@ export type TipoAsignacion =
   | 'dotacion'
   | 'linea_telefonica'
   | 'equipo_electronico'
+  | 'equipo_linea'
   | 'material_oficina'
   | 'herramienta'
   | 'epp'
