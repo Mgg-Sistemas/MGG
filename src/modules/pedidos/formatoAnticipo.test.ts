@@ -6,9 +6,10 @@ const plan: AnticipoProgramado = {
 };
 
 it('muestra en WhatsApp el anticipo, su medio y si falta el destino', () => {
-  const texto = lineasAnticipoWhatsapp(plan, 0).join('\n');
+  const texto = lineasAnticipoWhatsapp(plan, 0, 8000).join('\n');
   expect(texto).toContain('Anticipo pendiente de Tesorería:* $ 4.000,00 · Binance / USDT');
   expect(texto).toContain('Destino de Binance por indicar');
+  expect(texto).toContain('Saldo restante pendiente:* $ 4.000,00');
 });
 
 it('muestra el destino y solo la parte todavía pendiente', () => {

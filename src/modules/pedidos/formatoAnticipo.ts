@@ -52,9 +52,17 @@ export function rotuloDestinoBinance(plan: AnticipoProgramado | null | undefined
   return TIPOS_DESTINO_BINANCE[plan.destino.tipo] + ' · ' + plan.destino.valor;
 }
 
-export function lineasAnticipoWhatsapp(plan: AnticipoProgramado | null | undefined, abonado: number): string[] {
+export function saldoTrasAnticipo(plan: AnticipoProgramado, abonado: number, saldo: number): number {
+  return Math.max(0, Math.round((saldo - anticipoPendiente(plan, abonado)) * 100) / 100);
+}
+
+export function lineasAnticipoWhatsapp(plan: AnticipoProgramado | null | undefined, abonado: number, saldo?: number): string[] {
   const pendiente = rotuloAnticipo(plan, abonado);
-  if (!pendiente) return [];
+  if (!pendiente || !plan) return [];
   const destino = rotuloDestinoBinance(plan);
-  return ['💳 *' + pendiente.replace(' · ', ':* '), ...(destino ? ['📍 *Destino:* ' + destino] : [])];
+  return [
+    '💳 *' + pendiente.replace(' · ', ':* '),
+    ...(destino ? ['📍 *Destino:* ' + destino] : []),
+    ...(saldo == null ? [] : ['🧾 *Saldo restante pendiente:* ' + montoMoneda(saldoTrasAnticipo(plan, abonado, saldo), plan.moneda_orden)]),
+  ];
 }

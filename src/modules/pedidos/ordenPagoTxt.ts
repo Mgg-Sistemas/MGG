@@ -275,7 +275,7 @@ export function textoOrdenPago(
   } else if ((orden.metodo_pago ?? []).length) {
     L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, opts?.tasaBs));
   }
-  L.push(...lineasAnticipoWhatsapp(orden.anticipo_por_pagar, abonado));
+  L.push(...lineasAnticipoWhatsapp(orden.anticipo_por_pagar, abonado, saldoPendiente(orden)));
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n'); // saltos simples: WhatsApp los respeta
 }

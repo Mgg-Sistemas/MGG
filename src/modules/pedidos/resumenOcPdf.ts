@@ -149,6 +149,7 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
       : ['Nota: ' + (orden.nota_oc || '—')];
     if (orden.ambito === 'creditos') detalle.unshift('Cuenta a crédito · saldo pendiente');
     if (orden.anticipo_pendiente) detalle.push(orden.anticipo_pendiente);
+    if (orden.saldo_tras_anticipo) detalle.push('Saldo restante pendiente: ' + orden.saldo_tras_anticipo);
     const lineas = doc.splitTextToSize(pdfSafe([
       'Quién solicita: ' + (orden.solicitante_nombre || '—'),
       'Unidad solicitante: ' + orden.departamento,

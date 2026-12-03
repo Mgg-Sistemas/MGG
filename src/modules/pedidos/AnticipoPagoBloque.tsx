@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { montoMoneda } from '@/shared/lib/format';
 import {
-  guardarAnticipoConMetodo, METODOS_ANTICIPO, TIPOS_DESTINO_BINANCE, rotuloAnticipo, rotuloDestinoBinance,
+  guardarAnticipoConMetodo, METODOS_ANTICIPO, TIPOS_DESTINO_BINANCE, rotuloAnticipo, rotuloDestinoBinance, saldoTrasAnticipo,
   type AnticipoProgramado, type MetodoAnticipo, type MonedaAnticipo, type TipoDestinoBinance,
 } from './anticipoTesoreria';
 
@@ -67,6 +67,7 @@ export function AnticipoPagoBloque(p: Props) {
       {pendientes && rotuloDestinoBinance(p.plan) && <p className="muted">{rotuloDestinoBinance(p.plan)}</p>}
       {p.plan && !pendientes && <p className="muted">El anticipo programado ya fue cubierto con pagos de Tesorería.</p>}
       {Number(p.pagadoMonto) > 0 && <p className="muted">Anticipo registrado: <strong>{montoMoneda(Number(p.pagadoMonto), p.pagadoMoneda === 'Bs' ? 'Bs' : 'USD')}</strong></p>}
+      {pendientes && p.plan && <p className="muted">Saldo restante pendiente después del anticipo: <strong>{montoMoneda(saldoTrasAnticipo(p.plan, abonado, saldo), p.monedaOrden)}</strong></p>}
       <p className="muted">Saldo de la cuenta: <strong>{montoMoneda(saldo, p.monedaOrden)}</strong></p>
       {puedeEditar && <>
         <label><input type="checkbox" checked={abierto} onChange={(e) => setAbierto(e.target.checked)} /> Registrar o editar el anticipo</label>

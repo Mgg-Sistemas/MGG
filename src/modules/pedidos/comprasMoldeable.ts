@@ -169,6 +169,7 @@ export interface FilaReporteCompras {
   nota_oc?: string | null;
   finalidad_servicio?: string | null;
   anticipo_pendiente?: string | null;
+  saldo_tras_anticipo?: string | null;
   anticipo_metodo?: string | null;
   anticipo_usd?: number;
   analista?: string | null;

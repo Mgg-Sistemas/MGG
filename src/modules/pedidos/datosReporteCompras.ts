@@ -1,4 +1,5 @@
-import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, type AnticipoProgramado } from './anticipoTesoreria';
+import { montoMoneda } from '@/shared/lib/format';
+import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, saldoTrasAnticipo, type AnticipoProgramado } from './anticipoTesoreria';
 /* ============================================================
    Golden Touch · Compras · Capa de datos del Reporte Moldeable
    (10/11/2026)
@@ -133,10 +134,11 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
   const ordenPorFila = new Map(ordenesAll.map((o) => [`oc-${o.id}`, o]));
   const creditoPorFila = new Map(creditosCompras.map((c) => [c.id, c]));
   const reportadas = (id: string) => creditoPorFila.has(`cred-oc-${id}`);
-  const datosAnticipo = (plan: AnticipoProgramado | null | undefined, abonado: number) => {
+  const datosAnticipo = (plan: AnticipoProgramado | null | undefined, abonado: number, saldo?: number) => {
     const monto = anticipoPendiente(plan, abonado);
     return {
       anticipo_pendiente: rotuloAnticipo(plan, abonado),
+      saldo_tras_anticipo: plan && monto > 0 && saldo != null ? montoMoneda(saldoTrasAnticipo(plan, abonado, saldo), plan.moneda_orden) : null,
       anticipo_metodo: plan && monto > 0 ? METODOS_ANTICIPO[plan.metodo] : null,
       anticipo_usd: plan?.moneda_orden === 'Bs' ? (tasaBcv > 0 ? monto / tasaBcv : 0) : monto,
     };
@@ -149,7 +151,7 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
       const abonado = credito.moneda_original === 'BS' ? credito.abonado_bs : credito.abonado_usd;
       return [{
         ...f, ambito: 'creditos' as const, monto_usd: credito.saldo_usd, pagado_usd: 0,
-        ...datosAnticipo(orden.anticipo_por_pagar, abonado),
+        ...datosAnticipo(orden.anticipo_por_pagar, abonado, credito.moneda_original === 'BS' ? credito.saldo_bs : credito.saldo_usd),
       }];
     });
   const servicioPorFila = new Map(serviciosAll.map((s) => [`sd-${s.id}`, s]));
@@ -164,7 +166,7 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
       if (saldo <= .01) return [];
       const usd = cuenta.moneda === 'Bs' ? (tasaBcv > 0 ? saldo / tasaBcv : 0) : saldo;
       return [{ ...f, ambito: 'creditos' as const, monto_usd: usd, pagado_usd: 0,
-        ...datosAnticipo(s.anticipo_por_pagar, Number(cuenta.abonado) || 0) }];
+        ...datosAnticipo(s.anticipo_por_pagar, Number(cuenta.abonado) || 0, saldo) }];
     }
     return [{ ...f, ...datosAnticipo(s.anticipo_por_pagar, 0) }];
   });
