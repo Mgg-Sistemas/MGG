@@ -223,6 +223,15 @@ export function detectarMonedaPago(o: Partial<Orden>): {
     }
   }
 
+  // El método registrado tiene prioridad sobre las referencias históricas.
+  if (Array.isArray(o.metodo_pago) && o.metodo_pago.length > 0) {
+    const hasBs = o.metodo_pago.some((m) => /^bs$|^ves$/i.test(String(m?.moneda ?? '').trim()));
+    const hasUsd = o.metodo_pago.some((m) => /^(usd|usdt|\$|zelle)$/i.test(String(m?.moneda ?? '').trim()));
+    if (hasBs && !hasUsd) return { monedaPago: 'Bs', seCruza: true, detalle: 'Método de pago en Bs' };
+    if (hasUsd && !hasBs) return { monedaPago: 'USD', seCruza: false, detalle: 'Método de pago en USD ($)' };
+    if (hasBs && hasUsd) return { monedaPago: 'Mixto', seCruza: true, detalle: 'Método mixto' };
+  }
+
   // 2. Si hay referencia en Bs en cualquier evento
   for (let i = evs.length - 1; i >= 0; i--) {
     const e = evs[i];
@@ -237,15 +246,6 @@ export function detectarMonedaPago(o: Partial<Orden>): {
   }
   if (o.modalidad_pago === 'usd' || o.pago_en_divisa === true) {
     return { monedaPago: 'USD', seCruza: false, detalle: 'Modalidad de pago en divisas ($)' };
-  }
-
-  // 4. Método de pago registrado
-  if (Array.isArray(o.metodo_pago) && o.metodo_pago.length > 0) {
-    const hasBs = o.metodo_pago.some((m) => /^bs$|^ves$/i.test(String(m?.moneda ?? '').trim()));
-    const hasUsd = o.metodo_pago.some((m) => /^(usd|usdt|\$|zelle)$/i.test(String(m?.moneda ?? '').trim()));
-    if (hasBs && !hasUsd) return { monedaPago: 'Bs', seCruza: true, detalle: 'Método de pago en Bs' };
-    if (hasUsd && !hasBs) return { monedaPago: 'USD', seCruza: false, detalle: 'Método de pago en USD ($)' };
-    if (hasBs && hasUsd) return { monedaPago: 'Mixto', seCruza: true, detalle: 'Método mixto' };
   }
 
   // 5. Moneda base de la orden
@@ -293,9 +293,10 @@ export interface FilaConciliacion {
 
 /** Recalcula el DRIVE de la fila con su referencia y monto actuales. */
 export function conDrive<T extends Omit<FilaConciliacion, 'drive'>>(f: T, historial: unknown): T & { drive: ResultadoDrive | null } {
+  if (f.monedaPago === 'USD' && !f.esCompensacion) return { ...f, drive: null };
   const datos = driveDe(historial);
   if (datos) {
-    return { ...f, drive: cruzarDrive(f, datos, pagadoBsTesoreria(historial)) };
+    return { ...f, drive: cruzarDrive(f.monedaPago === 'Mixto' ? { ...f, montoBs: null } : f, datos, pagadoBsTesoreria(historial)) };
   }
 
   // Si es compensación de deuda / cruce sin movimiento de caja, se considera CUADRA (compensada)

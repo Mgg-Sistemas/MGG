@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import type { FilaReporteCompras } from './comprasMoldeable';
 import { construirResumenOcPdf, resumenOc } from './resumenOcPdf';
 
+vi.mock('@/shared/lib/pdfLogo', () => ({ loadLogoPdfEmpresa: async () => null }));
 vi.mock('@/shared/lib/reportePreview', () => ({ previewPdf: vi.fn() }));
 
 it('cuenta las OC una sola vez y presenta los datos y la nota en el PDF', async () => {
@@ -11,7 +12,7 @@ it('cuenta las OC una sola vez y presenta los datos y la nota en el PDF', async 
   expect(resumenOc(filas)).toEqual({ ordenes: [oc], totalUsd: 125.5 });
   const doc = await construirResumenOcPdf(filas, '2026-12-03');
   const raw = doc.output();
-  for (const texto of ['OC-2026-001','MARIA PRUEBA','COCINA','Nota de compra','Total de OC','Total $']) {
+  for (const texto of ['OC-2026-001', 'MARIA PRUEBA', 'COCINA', 'Nota de compra', 'Total de OC', 'Reporte de Compras', 'J-50221930-7']) {
     expect(raw).toContain(texto);
   }
   const largo = await construirResumenOcPdf([{ ...oc, nota_oc: 'Detalle de la orden. '.repeat(900) }], '2026-12-03');
