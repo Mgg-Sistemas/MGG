@@ -16,7 +16,7 @@ it.each(['tabla', 'ficha'] as const)('integra identificación e historial filtra
     filtros: 'Filtro aplicado',
   });
   const [doc, nombre] = vi.mocked(previewPdf).mock.lastCall!;
-  const pdf = doc.output();
+  const pdf = new TextDecoder().decode(doc.output('arraybuffer') as ArrayBuffer);
   for (const texto of ['EXCAVADORA PRUEBA', 'PIN-009', 'ABC123', 'Filtro aplicado', 'Cambio de aceite', 'Filtro instalado', 'Filtro 10']) expect(pdf).toContain(texto);
   expect(nombre).toContain('Ficha de bitácora');
 });
