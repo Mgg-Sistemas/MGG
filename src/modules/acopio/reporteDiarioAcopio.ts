@@ -40,6 +40,7 @@ export interface DatosCentroAcopioDiario {
   movimientosCaja: readonly CajaMovimiento[];
   recepciones: readonly RecepcionAcopio[];
   movimientosAliados?: readonly AliadoMovimiento[];
+  nombresAliados?: ReadonlyMap<string, string>;
   saldosActuales: SaldosCentroAcopio;
 }
 
@@ -112,7 +113,7 @@ export function actividadPorCentroAcopio(
   return centros.map((c) => {
     const movs = c.movimientosCaja.filter((m) => esDeFechaCaracas(fechaVe, m.created_at, m.updated_at)).length;
     const recs = c.recepciones.filter((r) => esDeFechaCaracas(fechaVe, r.created_at, r.updated_at, r.cerrada_en, r.anulada_en)).length;
-    const alis = (c.movimientosAliados ?? []).filter((a) => esDeFechaCaracas(fechaVe, a.created_at)).length;
+    const alis = (c.movimientosAliados ?? []).filter((a) => a.fecha === fechaVe || esDeFechaCaracas(fechaVe, a.created_at, a.updated_at)).length;
     return {
       centro: c.centro,
       movimientosHoy: movs,
@@ -134,6 +135,22 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
   const elegidos = o.centros.filter((c) => o.centrosSeleccionados.has(c.centro));
 
   const L: string[] = [];
+  function agregarDetalleAliados(filas: AliadoMovimiento[], nombres?: ReadonlyMap<string, string>) {
+    if (!nombres?.size) return;
+    const grupos = new Map<string, AliadoMovimiento[]>();
+    for (const fila of filas) {
+      const grupo = grupos.get(fila.aliado_id) ?? [];
+      grupo.push(fila);
+      grupos.set(fila.aliado_id, grupo);
+    }
+    for (const [id, grupo] of grupos) {
+      L.push('  • *' + (nombres.get(id) ?? 'Aliado') + '* (' + grupo.length + ' mov.)');
+      for (const m of grupo) {
+        L.push('    ' + (m.descripcion?.trim() || 'Movimiento') + ' · Entregado ' + usd(numV(m.usd_entregado))
+          + ' · Cerrados ' + fmt0(numV(m.kg_cerrados)) + ' Kg · Recibidos ' + fmt0(numV(m.kg_recibidos)) + ' Kg');
+      }
+    }
+  }
   L.push('📲 *REPORTE DEL DÍA · CENTROS DE COSTO (ACOPIO)*');
   L.push(`📅 Jornada: *${formatoFechaCorta(o.fechaVe)}*`);
 
@@ -165,6 +182,7 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
     movsHoy: CajaMovimiento[];
     recsHoy: RecepcionAcopio[];
     alisHoy: AliadoMovimiento[];
+    nombresAliados?: ReadonlyMap<string, string>;
     saldos: SaldosCentroAcopio;
     entradas: number;
     facturados: number;
@@ -183,7 +201,7 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
   const calculados: CentroCalculado[] = elegidos.map((c) => {
     const movsHoy = c.movimientosCaja.filter((m) => esDeFechaCaracas(o.fechaVe, m.created_at, m.updated_at));
     const recsHoy = c.recepciones.filter((r) => esDeFechaCaracas(o.fechaVe, r.created_at, r.updated_at, r.cerrada_en, r.anulada_en));
-    const alisHoy = (c.movimientosAliados ?? []).filter((a) => esDeFechaCaracas(o.fechaVe, a.created_at));
+    const alisHoy = (c.movimientosAliados ?? []).filter((a) => a.fecha === o.fechaVe || esDeFechaCaracas(o.fechaVe, a.created_at, a.updated_at));
 
     let entradas = 0;
     let facturados = 0;
@@ -253,6 +271,7 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
       movsHoy,
       recsHoy,
       alisHoy,
+      nombresAliados: c.nombresAliados,
       saldos: c.saldosActuales,
       entradas,
       facturados,
@@ -321,6 +340,7 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
         L.push('');
         L.push(`🤝 *Aliados / Compra de Oro hoy (${c.alisHoy.length})*`);
         L.push(`  🔹 Entregado: *${usd(aliUsd)}*${aliKgC > 0 ? ` · ${fmt0(aliKgC)} Kg cerr.` : ''}${aliKgR > 0 ? ` · ${fmt0(aliKgR)} Kg recib.` : ''}`);
+        agregarDetalleAliados(c.alisHoy, c.nombresAliados);
       }
 
       if (c.porUser.size > 0) {
@@ -405,6 +425,7 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
       }
       if (c.alisHoy.length > 0) {
         L.push(`  🤝 Aliados / Oro: *${c.alisHoy.length}* mov.`);
+        agregarDetalleAliados(c.alisHoy, c.nombresAliados);
       }
       if (c.porUser.size > 0) {
         const uTxt = [...c.porUser.entries()].sort((a, b) => b[1] - a[1]).map(([u, cnt]) => `${u} (${cnt})`).join(', ');

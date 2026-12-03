@@ -87,6 +87,7 @@ function AcopioModulo({ centro }: { centro: string }) {
   const [cerrarCajaOpen, setCerrarCajaOpen] = useState(false);
   const [cierresOpen, setCierresOpen] = useState(false);
   const [vistaAliados, setVistaAliados] = useState(false);
+  const [reporteCaja, setReporteCaja] = useState(false);
   const [vistaCuentas, setVistaCuentas] = useState(false);
   // LA ESMERALDA ALI: dos vistas propias de pérdida (con botón Volver).
   const [vistaPerdidaCuenta, setVistaPerdidaCuenta] = useState(false);
@@ -169,6 +170,7 @@ function AcopioModulo({ centro }: { centro: string }) {
           encendido = aparece la lista de movimientos y el botón para agregar uno nuevo. */}
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '.6rem', marginBottom: '1.25rem' }}>
         <button className="btn btn-ghost" onClick={() => setResumenCaja(true)}>📊 Resumen caja</button>
+        <button className="btn btn-ghost" onClick={() => setReporteCaja(true)}>📲 Reporte diario</button>
         <button className="btn btn-ghost" onClick={() => setCierresOpen(true)}>🗂 Cierres de caja</button>
         {canWrite && <button className="btn btn-ghost" onClick={() => setCerrarCajaOpen(true)}>🔒 Cerrar caja</button>}
         <button className="btn btn-ghost" onClick={() => setCategorias(true)}>🏷 Categorías</button>
@@ -187,6 +189,8 @@ function AcopioModulo({ centro }: { centro: string }) {
           <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => setMovAcopio(true)}>+ Agregar Movimiento</button>
         )}
       </div>
+
+      {reporteCaja && <ReporteDiarioAcopioModal centroFijo={centro} onClose={() => setReporteCaja(false)} />}
 
       {/* Tarjeta protagonista: TASA ACTUAL DEL MATERIAL (varía con los gastos) */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>

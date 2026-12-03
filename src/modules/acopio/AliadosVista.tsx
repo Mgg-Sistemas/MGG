@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ReporteDiarioAcopioModal } from './ReporteDiarioAcopioModal';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
@@ -140,6 +141,8 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
   const [filas, setFilas] = useState<AliadoFila[]>([]);
   const [loading, setLoading] = useState(true);
   const [agregar, setAgregar] = useState(false);
+  const [reporteDiario, setReporteDiario] = useState(false);
+  const aliadoReporte = useMemo(() => ({ id: aliado.id, nombre: aliado.nombre }), [aliado.id, aliado.nombre]);
   const [editando, setEditando] = useState<AliadoFila | null>(null);
   const [cerrar, setCerrar] = useState(false);
   const [cierres, setCierres] = useState(false);
@@ -186,6 +189,7 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
 
       <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap', marginBottom: '1.1rem' }}>
         <button className="btn btn-ghost" onClick={onVolver}>← Volver a Aliados</button>
+        <button className="btn btn-ghost" onClick={() => setReporteDiario(true)}>📲 Reporte diario</button>
         {!aliado.activo && <span className="badge" style={{ fontSize: '.7rem' }}>inactivo</span>}
         <button className="btn btn-ghost" onClick={() => setCierres(true)}>🗂 Cierres de caja</button>
         <button className="btn btn-ghost" onClick={() => setHistorico(true)}>🗄 Histórico</button>
@@ -268,6 +272,7 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
         </div>
       )}
 
+      {reporteDiario && <ReporteDiarioAcopioModal aliadoFijo={aliadoReporte} onClose={() => setReporteDiario(false)} />}
       {(agregar || editando) && (
         <MovimientoAliadoModal movimiento={editando} aliado={aliado} sugCorte={sugCorte} actor={actor} actorName={actorName} centro={centro}
           onClose={() => { setAgregar(false); setEditando(null); }}

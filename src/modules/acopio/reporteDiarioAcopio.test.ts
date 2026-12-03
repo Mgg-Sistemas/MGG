@@ -126,3 +126,23 @@ describe('reporteDiarioAcopio (MGG multi-centro)', () => {
     expect(txt).toContain('200 Kg');
   });
 });
+
+it('muestra los movimientos con el nombre del aliado de la caja seleccionada', () => {
+  const aliado = (id: string, descripcion: string) => ({
+    id, aliado_id: id, descripcion, fecha: '2026-11-30', created_at: '2026-12-01T12:00:00-04:00',
+    tipo: 'abono' as const, orden: 1, usd_entregado: 0, kg_cerrados: 0,
+    precio_usd_kg: 0, kg_recibidos: 15, gastos: 0, reflejo_casiterita: false,
+  });
+  const centros = [
+    { centro: 'LA ESPERANZA', movimientosCaja: [], recepciones: [], saldosActuales: { saldoUsd: 0, saldoKg: 0, tasa: 0 },
+      nombresAliados: new Map([['a', 'JUAN BODEGA']]), movimientosAliados: [aliado('a', 'Abono de cierre')] },
+    { centro: 'LOS PIJIGUAOS', movimientosCaja: [], recepciones: [], saldosActuales: { saldoUsd: 0, saldoKg: 0, tasa: 0 },
+      nombresAliados: new Map([['b', 'OTRO ALIADO']]), movimientosAliados: [aliado('b', 'Otra entrada')] },
+  ];
+  const reporte = armarReporteDiarioAcopioMgg({ fechaVe: '2026-11-30', centros,
+    centrosSeleccionados: new Set(['LA ESPERANZA']) });
+  expect(reporte.aliadosHoy).toBe(1);
+  expect(reporte.texto).toContain('JUAN BODEGA');
+  expect(reporte.texto).toContain('Abono de cierre');
+  expect(reporte.texto).not.toContain('OTRO ALIADO');
+});

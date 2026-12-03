@@ -10,10 +10,10 @@ import { toast } from '@/shared/ui/Toast';
 import { fechaEnCaracas } from '@/shared/lib/recordatorioJornada';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import { WhatsappReporteEjecutivoModal, type OpcionReporteWhatsapp } from '@/shared/ui/WhatsappReporteEjecutivoModal';
-import type { AliadoMovimiento, CajaCierre, CajaMovimiento, RecepcionAcopio } from '@/shared/lib/types';
+import type { CajaCierre, CajaMovimiento, RecepcionAcopio } from '@/shared/lib/types';
 import { listRecepciones } from './acopio.repository';
 import { listCajaMovimientos, listCajas } from './caja.repository';
-import { listAliadoMovimientos, listAliados } from './subledgers.repository';
+import { listAliadoMovimientos, listAliados, openPeriodoAliado, resumirAliado } from './subledgers.repository';
 import type { SectorResumen, TotalesResumen } from './resumenSemanal.repository';
 import {
   CENTROS_ACOPIO_MGG,
@@ -62,6 +62,8 @@ function recepcionPerteneceACentro(r: RecepcionAcopio, centro: string): boolean 
 }
 
 export function ReporteDiarioAcopioModal({
+  centroFijo,
+  aliadoFijo,
   tituloPreliminar,
   fechaPreliminar,
   sectoresPreliminar,
@@ -70,10 +72,12 @@ export function ReporteDiarioAcopioModal({
   onAbrirConfig,
   onClose,
 }: {
-  tituloPreliminar: string;
-  fechaPreliminar: string;
-  sectoresPreliminar: readonly SectorResumen[];
-  totalesPreliminar: TotalesResumen;
+  centroFijo?: string;
+  aliadoFijo?: { id: string; nombre: string };
+  tituloPreliminar?: string;
+  fechaPreliminar?: string;
+  sectoresPreliminar?: readonly SectorResumen[];
+  totalesPreliminar?: TotalesResumen;
   onAccionWhatsapp?: () => void;
   onAbrirConfig?: () => void;
   onClose: () => void;
@@ -88,6 +92,14 @@ export function ReporteDiarioAcopioModal({
   const cargar = useCallback(async () => {
     setCargando(true);
     try {
+      if (aliadoFijo) {
+        const [movimientos, periodo] = await Promise.all([listAliadoMovimientos(aliadoFijo.id), openPeriodoAliado(aliadoFijo.id)]);
+        const saldo = resumirAliado(movimientos.filter((m) => (m.periodo ?? 1) === periodo));
+        setDatosCentros([{ centro: aliadoFijo.id, label: aliadoFijo.nombre, movimientosCaja: [], recepciones: [],
+          movimientosAliados: movimientos, nombresAliados: new Map([[aliadoFijo.id, aliadoFijo.nombre]]),
+          saldosActuales: { saldoUsd: saldo.saldoUsd, saldoKg: saldo.saldoKg, tasa: saldo.precioProm } }]);
+        return;
+      }
       const [todasCajas, recepciones] = await Promise.all([
         listCajas(null).catch(() => [] as CajaCierre[]),
         listRecepciones().catch(() => [] as RecepcionAcopio[]),
@@ -100,18 +112,18 @@ export function ReporteDiarioAcopioModal({
         if (cn) nombresSet.add(cn);
       }
 
-      const listaCentros = Array.from(nombresSet);
+      const listaCentros = centroFijo ? [centroFijo] : Array.from(nombresSet);
       const cargados = await Promise.all(listaCentros.map(async (centro): Promise<DatosCentroAcopioDiario> => {
         const cajasCentro = todasCajas.filter((cj) => (cj.centro_nombre ?? '').trim().toUpperCase() === centro);
         const cajaAbierta = cajasCentro.find((cj) => cj.estado === 'abierta') ?? cajasCentro[0] ?? null;
 
         const [movsCaja, aliados] = await Promise.all([
           listCajaMovimientos(cajaAbierta?.id, centro).catch(() => [] as CajaMovimiento[]),
-          listAliados(centro).catch(() => []),
+          listAliados(centro),
         ]);
 
         const movsAliadosArr = await Promise.all(
-          aliados.slice(0, 12).map((al) => listAliadoMovimientos(al.id).catch(() => [] as AliadoMovimiento[])),
+          aliados.map((al) => listAliadoMovimientos(al.id)),
         );
 
         const def = CENTROS_ACOPIO_MGG.find((x) => x.id === centro);
@@ -121,6 +133,7 @@ export function ReporteDiarioAcopioModal({
           movimientosCaja: movsCaja,
           recepciones: recepciones.filter((r) => recepcionPerteneceACentro(r, centro)),
           movimientosAliados: movsAliadosArr.flat(),
+          nombresAliados: new Map(aliados.map((a) => [a.id, a.nombre])),
           saldosActuales: calcularSaldosCentro(movsCaja),
         };
       }));
@@ -131,7 +144,7 @@ export function ReporteDiarioAcopioModal({
     } finally {
       setCargando(false);
     }
-  }, []);
+  }, [centroFijo, aliadoFijo]);
 
   useEffect(() => {
     void cargar();
@@ -162,12 +175,12 @@ export function ReporteDiarioAcopioModal({
   );
 
   const textoPreliminar = useMemo(
-    () => armarResumenPreliminarWhatsapp({
-      titulo: tituloPreliminar,
-      fecha: fechaPreliminar,
-      sectores: sectoresPreliminar,
+    () => totalesPreliminar ? armarResumenPreliminarWhatsapp({
+      titulo: tituloPreliminar ?? '',
+      fecha: fechaPreliminar ?? '',
+      sectores: sectoresPreliminar ?? [],
       totales: totalesPreliminar,
-    }),
+    }) : '',
     [tituloPreliminar, fechaPreliminar, sectoresPreliminar, totalesPreliminar],
   );
 
@@ -182,6 +195,7 @@ export function ReporteDiarioAcopioModal({
     });
   };
 
+  const fijo = Boolean(centroFijo || aliadoFijo);
   const controles = vista === 'diario' ? (
     <>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
@@ -195,14 +209,14 @@ export function ReporteDiarioAcopioModal({
             onChange={(e) => { if (e.target.value) setFechaVe(e.target.value); }}
           />
         </label>
-        <div style={{ display: 'flex', gap: '.35rem', alignItems: 'center' }}>
+        {!fijo && <div style={{ display: 'flex', gap: '.35rem', alignItems: 'center' }}>
           <span className="muted" style={{ fontSize: '.76rem' }}>Centros:</span>
           <button type="button" className="btn btn-xs btn-ghost" onClick={() => setSeleccionados(new Set(datosCentros.map((c) => c.centro)))}>Todos</button>
           <button type="button" className="btn btn-xs btn-ghost" onClick={() => setSeleccionados(new Set())}>Ninguno</button>
-        </div>
+        </div>}
       </div>
 
-      <div className="wsp-empresas-grid">
+      {!fijo && <div className="wsp-empresas-grid">
         {datosCentros.map((c) => {
           const checked = setActivo.has(c.centro);
           const act = actMap.get(c.centro) ?? 0;
@@ -214,11 +228,11 @@ export function ReporteDiarioAcopioModal({
             </label>
           );
         })}
-      </div>
+      </div>}
     </>
   ) : null;
 
-  const sugerencia = vista === 'diario' && !cargando && !resultadoDiario.hayActividadHoy && setActivo.size > 0 ? (
+  const sugerencia = totalesPreliminar && vista === 'diario' && !cargando && !resultadoDiario.hayActividadHoy && setActivo.size > 0 ? (
     <>
       <span>💡 No hay cargas nuevas registradas en la jornada elegida. Puedes enviar el estado consolidado del Reporte Preliminar:</span>
       <button type="button" className="btn btn-xs btn-ghost" onClick={() => setVista('preliminar')}>
@@ -229,16 +243,16 @@ export function ReporteDiarioAcopioModal({
 
   return (
     <WhatsappReporteEjecutivoModal
-      titulo={vista === 'preliminar' ? 'Cajas de Acopio · Reporte Preliminar' : 'Cajas de Costo · Reporte del día'}
+      titulo={fijo ? (aliadoFijo?.nombre ?? centroFijo) + ' · Reporte diario' : vista === 'preliminar' ? 'Cajas de Acopio · Reporte Preliminar' : 'Cajas de Costo · Reporte del día'}
       subtitulo={
-        vista === 'preliminar'
+        fijo ? 'Movimientos y saldos del período seleccionado.' : vista === 'preliminar'
           ? 'Resumen ejecutivo por sector de Kg disponibles, por cobrar y saldos.'
           : 'Selecciona uno o varios centros para consolidar movimientos, recepciones, aliados y saldos.'
       }
       icono={vista === 'preliminar' ? '📅' : '📲'}
       texto={textoFinal}
       cargando={vista === 'diario' && cargando}
-      opciones={OPCIONES_ACOPIO}
+      opciones={fijo ? [OPCIONES_ACOPIO[0]] : OPCIONES_ACOPIO}
       opcionActiva={vista}
       onCambiarOpcion={(id) => setVista(id as typeof vista)}
       controles={controles}
