@@ -7,6 +7,7 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { ResumenGeneral } from './ResumenGeneral';
+import { empresaWhatsapp, kgWhatsapp, porcentajeWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
 import { AlmacenSelectAgrupado, AlmacenPicker } from '@/modules/inventario/AlmacenPicker';
 import { listAlmacenes, crearAlmacen } from '@/modules/inventario/almacenes.repository';
 import type { Almacen } from '@/shared/lib/types';
@@ -549,6 +550,47 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
     } });
   }
 
+  function mensajeRecepcion() {
+    const recibido = recepciones.reduce((sum, r) => sum + Number(r.peso_kg ?? 0), 0);
+    const humedo = pesajes.reduce((sum, p) => sum + Number(p.total_neto_humedo ?? 0), 0);
+    const seco = pesajes.reduce((sum, p) => sum + Number(p.total_neto_seco ?? 0), 0);
+    const lineas = [
+      '📥 *RECEPCIÓN DE CASITERITA · RESUMEN*', `🏭 *${grupo.nombre}*`, '',
+      `📦 *Recepciones:* ${recepciones.length} · ${kgWhatsapp(recibido)} recibidos`,
+    ];
+    if (pesajes.length) lineas.push(`⚖ *Pesajes:* ${pesajes.length} · ${kgWhatsapp(humedo)} neto húmedo · ${kgWhatsapp(seco)} neto seco`);
+    if (subtotalesProcSeco.length) {
+      lineas.push('', '*Neto seco por procedencia*', ...subtotalesProcSeco.map(({ proc, kg }) => `🔹 ${proc} · ${kgWhatsapp(kg)}`));
+    }
+    const lecturasSn = new Map<string, number[]>();
+    for (const a of analisis) {
+      const proc = a.procedencia?.trim().toUpperCase() || 'Sin procedencia';
+      const sn = lecturaNum(a.valores?.sn);
+      if (sn != null) lecturasSn.set(proc, [...(lecturasSn.get(proc) ?? []), sn]);
+    }
+    if (analisis.length) lineas.push('', `🧪 *Laboratorio:* ${analisis.length} lecturas`);
+    for (const [proc, valores] of lecturasSn) {
+      const promedio = valores.reduce((sum, valor) => sum + valor, 0) / valores.length;
+      lineas.push(`🔹 ${proc} · Sn promedio ${porcentajeWhatsapp(promedio)}`);
+    }
+    const humedadProvisional = humProv.filter((h) => h.pct_humedad != null).map((h) => Number(h.pct_humedad));
+    if (humedadProvisional.length) {
+      const promedio = humedadProvisional.reduce((sum, valor) => sum + valor, 0) / humedadProvisional.length;
+      lineas.push(`💧 *Humedad provisional promedio:* ${porcentajeWhatsapp(promedio)}`);
+    }
+    const humedad = humFinal.filter((h) => h.pct_humedad != null);
+    if (humedad.length) lineas.push('', '*Humedad final*', ...humedad.map((h) =>
+      `🔹 ${h.procedencia || 'Sin procedencia'} · ${porcentajeWhatsapp(Number(h.pct_humedad))}`));
+    const conciliacion = conciliaciones[0];
+    if (conciliacion) {
+      const faltante = conciliacion.kg_faltante == null ? '' : ` · faltante ${kgWhatsapp(Number(conciliacion.kg_faltante))}`;
+      lineas.push(`📋 *Última conciliación:* N.º ${conciliacion.numero}${faltante}`);
+    }
+    const total = totales[0];
+    if (total) lineas.push(`📊 *Último total registrado:* N.º ${total.numero}${total.total_sno2_final == null ? '' : ` · SnO₂ final ${kgWhatsapp(Number(total.total_sno2_final))}`}`);
+    return [...lineas, '', empresaWhatsapp].join('\n');
+  }
+
   return (
     <div>
       <div className="page-head">
@@ -569,6 +611,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
         <button className="btn btn-primary" onClick={() => void import('./recepcionResumenPdf')
           .then(({ descargarResumenRecepcionPdf }) => descargarResumenRecepcionPdf({ grupo, recepciones, pesajes, analisis, minerales, conciliaciones, totales }))
           .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el resumen', 'error'))}>📊 Resúmenes</button>
+        <ResumenRecepcionWhatsapp texto={mensajeRecepcion()} disabled={loading || !(recepciones.length || pesajes.length || analisis.length || humProv.length || humFinal.length || conciliaciones.length || totales.length)} />
         {canWrite && <button className="btn btn-warning" onClick={() => setCerrarOpen(true)} style={{ marginLeft: 'auto' }}>🔒 Cerrar recepción</button>}
       </div>
 

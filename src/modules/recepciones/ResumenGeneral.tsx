@@ -13,6 +13,7 @@ import {
   type ResumenSnapshot, type ResumenSnapshotDatos,
 } from './recepciones.repository';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
+import { empresaWhatsapp, kgWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
 
 const SISTEMA_EXTERNO = 'golden-touch';
 
@@ -30,6 +31,10 @@ function sumar(rows: ResumenCentro[]) {
     netoHumedo: a.netoHumedo + c.netoHumedo,
     netoSeco: a.netoSeco + c.netoSeco,
   }), { nRecepciones: 0, totalKg: 0, netoHumedo: 0, netoSeco: 0 });
+}
+
+function tieneDatos(c: ResumenCentro) {
+  return c.nRecepciones > 0 || c.totalKg !== 0 || c.netoHumedo !== 0 || c.netoSeco !== 0;
 }
 
 /** Tabla de resumen por centro (solo lectura). Si `onRename` viene (y `aliasMap`),
@@ -151,6 +156,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const [snapshots, setSnapshots] = useState<ResumenSnapshot[]>([]);
   const [guardando, setGuardando] = useState(false);
   const [verSnap, setVerSnap] = useState<ResumenSnapshot | null>(null);
+  const [seleccion, setSeleccion] = useState<Record<string, boolean>>({});
 
   const cargarLocal = useCallback(async () => { const d = await resumenGeneralLocal(); setLocal(d.centros); setLocalRecs(d.recepciones); }, []);
   const cargarSnapshots = useCallback(async () => { try { setSnapshots(await listResumenSnapshots()); } catch { /* no bloquea el resumen */ } }, []);
@@ -188,38 +194,59 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo renombrar', 'error'); }
   }
 
-  const tLocal = sumar(local);
-  const tExterno = externo ? sumar(externo.grupos) : null;
-  const totalGeneralKg = tLocal.totalKg + (tExterno?.totalKg ?? 0);
-  const totalGeneralSeco = tLocal.netoSeco + (tExterno?.netoSeco ?? 0);
+  const gruposExternos = externo?.grupos ?? [];
+  const opciones = [
+    ...local.map((c) => ({ centro: c, clave: `mgg:${c.id}`, sistema: 'MGG', nombre: c.nombre })),
+    ...gruposExternos.map((c) => ({ centro: c, clave: `gt:${c.id}`, sistema: 'GT', nombre: alias(c.nombre) })),
+  ];
+  const incluido = (clave: string, centro: ResumenCentro) => seleccion[clave] ?? tieneDatos(centro);
+  const localVisible = local.filter((c) => incluido(`mgg:${c.id}`, c));
+  const externoVisible = gruposExternos.filter((c) => incluido(`gt:${c.id}`, c));
+  const idsLocales = new Set(localVisible.map((c) => c.id));
+  const nombresExternos = new Set(externoVisible.map((c) => c.nombre));
+  const recepcionesLocales = localRecs.filter((r) => r.centroId && idsLocales.has(r.centroId));
+  const recepcionesExternas = (externo?.recepciones ?? []).filter((r) => nombresExternos.has(r.centro));
 
   // Histórico consolidado: recepciones locales (MGG) + externas (con alias aplicado), por fecha desc.
   const historial: Array<RecepcionFila & { origen?: string }> = [
-    ...localRecs.map((r) => ({ ...r })),
-    ...(externo?.recepciones ?? []).map((r) => ({ ...r, centro: alias(r.centro), origen: externo?.label ?? 'Externo' })),
+    ...recepcionesLocales,
+    ...recepcionesExternas.map((r) => ({ ...r, centro: alias(r.centro), origen: externo?.label ?? 'Externo' })),
   ].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
 
   // Datos combinados (MGG + externo con alias) para el reporte imprimible por centro.
-  const externoGruposAlias = (externo?.grupos ?? []).map((g) => ({ ...g, nombre: alias(g.nombre) }));
-  const externoRecsAlias = (externo?.recepciones ?? []).map((r) => ({ ...r, centro: alias(r.centro) }));
-  const centrosTotales = [...local, ...externoGruposAlias];
-  const recepcionesTotales = [...localRecs, ...externoRecsAlias];
+  const externoGruposAlias = externoVisible.map((g) => ({ ...g, nombre: alias(g.nombre) }));
+  const centrosTotales = [...localVisible, ...externoGruposAlias];
+  const totales = sumar(centrosTotales);
+  const sinDatos = !centrosTotales.some(tieneDatos);
   const centrosConRecep = centrosTotales.filter((c) => c.nRecepciones > 0).length;
+  const mensaje = [
+    '📥 *RECEPCIÓN GENERAL · RESUMEN*', '',
+    `📦 *Recepciones:* ${totales.nRecepciones}`,
+    `⚖ *Total recibido:* ${kgWhatsapp(totales.totalKg)}`,
+    `💧 *Neto húmedo:* ${kgWhatsapp(totales.netoHumedo)}`,
+    `☀ *Neto seco:* ${kgWhatsapp(totales.netoSeco)}`,
+    '', '*Centros seleccionados*',
+    ...centrosTotales.map((c, i) => {
+      const sistema = i < localVisible.length ? 'MGG' : 'GT';
+      return `🔹 *${c.nombre}* · ${sistema}\n${c.nRecepciones} recepciones · ${kgWhatsapp(c.totalKg)} recibidos · ${kgWhatsapp(c.netoSeco)} neto seco`;
+    }),
+    '', empresaWhatsapp,
+  ].join('\n');
 
   async function verReporte() {
     try {
       const { descargarReportePesoCentrosPdf } = await import('./reportePesoCentrosPdf');
-      await descargarReportePesoCentrosPdf({ centros: centrosTotales, recepciones: recepcionesTotales });
+      await descargarReportePesoCentrosPdf({ centros: centrosTotales, recepciones: historial });
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el reporte', 'error'); }
   }
 
-  /** Congela el resumen por centro de TODAS las recepciones (MGG + externo) en el histórico. */
+  /** Congela el resumen de los centros seleccionados. */
   async function guardarRecepcion() {
     if (guardando) return;
     setGuardando(true);
     try {
       const datos: ResumenSnapshotDatos = {
-        local, externoLabel: externo?.label ?? null, externoGrupos: externoGruposAlias,
+        local: localVisible, externoLabel: externo?.label ?? null, externoGrupos: externoGruposAlias,
         externoAt: externo?.at ?? null, recepciones: historial,
       };
       const snap = await guardarResumenSnapshot(datos, null, actor, miNombre);
@@ -258,30 +285,51 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <button className="btn btn-sm btn-ghost" onClick={onBack} style={{ marginBottom: '.4rem' }}>← Volver a recepciones</button>
           <h1 style={{ margin: 0 }}>📥 {grupo.nombre}</h1>
           <p className="hint muted" style={{ margin: 0 }}>
-            Resumen de <strong>solo lectura</strong> de <strong>todas las recepciones</strong>: todos los centros de MGG
-            y —vía puente— los del otro sistema. Los datos se cargan en cada centro; acá <strong>no se edita nada</strong>.
+            Resumen de los centros seleccionados. Los datos se actualizan a partir de las recepciones y pesajes de cada centro.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           {canWrite && (
-            <button className="btn btn-primary" onClick={() => void guardarRecepcion()} disabled={guardando}
-              title="Congela el resumen por centro de TODAS las recepciones (MGG + externo) en el histórico de abajo">
+            <button className="btn btn-primary" onClick={() => void guardarRecepcion()} disabled={guardando || loading || extLoading || sinDatos}>
               {guardando ? 'Guardando…' : '💾 Guardar recepción'}
             </button>
           )}
-          <button className="btn btn-ghost" onClick={() => void verReporte()} title="Vista previa antes de imprimir (sin logo)">🖨 Reporte de peso · Vista previa</button>
+          <button className="btn btn-ghost" onClick={() => void verReporte()} disabled={loading || extLoading || sinDatos}>🖨 Reporte de peso · Vista previa</button>
+          <ResumenRecepcionWhatsapp texto={mensaje} disabled={loading || extLoading || sinDatos} />
         </div>
       </div>
 
-      {/* ───────── Total general combinado (MGG + externo) ───────── */}
+      {opciones.length > 0 && (
+        <fieldset className="card" style={{ marginBottom: '1.25rem', minWidth: 0 }}>
+          <legend className="card-title">Centros para mostrar</legend>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', marginBottom: '.65rem' }}>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion({})}>Centros con datos</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion(Object.fromEntries(opciones.map(({ clave }) => [clave, true])))}>Marcar todos</button>
+            <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion(Object.fromEntries(opciones.map(({ clave }) => [clave, false])))}>Desmarcar todos</button>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))', gap: '.55rem' }}>
+            {opciones.map(({ centro, clave, sistema, nombre }) => (
+              <label key={clave} style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
+                <input type="checkbox" checked={incluido(clave, centro)} onChange={(e) => {
+                  const checked = e.currentTarget.checked;
+                  setSeleccion((prev) => ({ ...prev, [clave]: checked }));
+                }} />
+                <span className="badge">{sistema}</span>
+                <span>{nombre}{!tieneDatos(centro) && <small className="muted"> · Sin datos</small>}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         <div className="card" style={{ margin: 0 }}>
           <div className="muted" style={{ fontSize: '.78rem' }}>Total recibido (MGG + externo)</div>
-          <div className="mono" style={{ fontSize: '1.5rem', fontWeight: 800 }}>{n2(totalGeneralKg)} <span style={{ fontSize: '.9rem', fontWeight: 600 }}>Kg</span></div>
+          <div className="mono" style={{ fontSize: '1.5rem', fontWeight: 800 }}>{n2(totales.totalKg)} <span style={{ fontSize: '.9rem', fontWeight: 600 }}>Kg</span></div>
         </div>
         <div className="card" style={{ margin: 0 }}>
           <div className="muted" style={{ fontSize: '.78rem' }}>Neto seco total (MGG + externo)</div>
-          <div className="mono" style={{ fontSize: '1.5rem', fontWeight: 800 }}>{n2(totalGeneralSeco)} <span style={{ fontSize: '.9rem', fontWeight: 600 }}>Kg</span></div>
+          <div className="mono" style={{ fontSize: '1.5rem', fontWeight: 800 }}>{n2(totales.netoSeco)} <span style={{ fontSize: '.9rem', fontWeight: 600 }}>Kg</span></div>
         </div>
         <div className="card" style={{ margin: 0 }}>
           <div className="muted" style={{ fontSize: '.78rem' }}>Centros con recepciones</div>
@@ -291,8 +339,8 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
 
       {/* ───────── MGG (todos los centros) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <div className="card-title">🏭 Recepciones MGG · todos los centros</div>
-        {loading ? <p className="hint muted">Cargando…</p> : <TablaResumen rows={local} etiquetaTotal="Total MGG" />}
+        <div className="card-title">🏭 Recepciones MGG</div>
+        {loading ? <p className="hint muted">Cargando…</p> : <TablaResumen rows={localVisible} etiquetaTotal="Total MGG" />}
       </div>
 
       {/* ───────── Sistema externo (puente · solo lectura) ───────── */}
@@ -324,7 +372,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           </>
         ) : (
           <>
-            <TablaResumen rows={externo?.grupos ?? []} etiquetaTotal={`Total ${externo?.label ?? 'externo'}`}
+            <TablaResumen rows={externoVisible} etiquetaTotal={`Total ${externo?.label ?? 'externo'}`}
               aliasMap={aliasExt} onRename={canWrite ? (original, actualVal) => setRenExt({ original, valor: actualVal }) : undefined} />
             {externo && (
               <div className="muted" style={{ fontSize: '.72rem', marginTop: '.4rem' }}>
@@ -337,7 +385,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
 
       {/* ───────── Histórico consolidado de TODAS las recepciones (MGG + externo) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <div className="card-title">📜 Historial de recepciones · todo <span className="badge" style={{ marginLeft: '.35rem' }}>Solo lectura</span></div>
+        <div className="card-title">📜 Historial de los centros seleccionados <span className="badge" style={{ marginLeft: '.35rem' }}>Solo lectura</span></div>
         {loading ? <p className="hint muted">Cargando…</p> : <HistorialTable filas={historial} />}
       </div>
 
@@ -398,7 +446,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <p className="muted" style={{ marginTop: 0, fontSize: '.82rem' }}>
             Guardado el {verSnap.fecha ? dateTime(verSnap.fecha) : '—'}{verSnap.actor_name ? <> por <NombreUsuario nombre={verSnap.actor_name} /></> : null}. Copia <strong>congelada</strong>; no se edita.
           </p>
-          <div className="card-title" style={{ fontSize: '.9rem' }}>🏭 MGG · todos los centros</div>
+          <div className="card-title" style={{ fontSize: '.9rem' }}>🏭 MGG</div>
           <TablaResumen rows={verSnap.datos.local ?? []} etiquetaTotal="Total MGG" />
           {(verSnap.datos.externoGrupos ?? []).length > 0 && (
             <>

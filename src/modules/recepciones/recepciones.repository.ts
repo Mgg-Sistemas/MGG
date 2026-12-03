@@ -86,6 +86,7 @@ export interface ResumenCentro {
 /** Una recepción individual, con el nombre de su centro, para el listado consolidado. */
 export interface RecepcionFila {
   id: string;
+  centroId?: string;
   item: number;
   fecha: string;
   peso_kg: number;
@@ -123,7 +124,7 @@ export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
     const c = byId.get(r.grupo_id);
     if (!c) continue;   // recepciones de la tarjeta general (no debería haber) se ignoran
     c.nRecepciones += 1; c.totalKg += num(r.peso_kg);
-    recepciones.push({ id: `${r.grupo_id}-${r.item}`, item: num(r.item), fecha: r.fecha, peso_kg: num(r.peso_kg), procedencia: r.procedencia ?? '', centro: nombreDe.get(r.grupo_id) ?? '—', nota: r.nota ?? '' });
+    recepciones.push({ id: `${r.grupo_id}-${r.item}`, centroId: r.grupo_id, item: num(r.item), fecha: r.fecha, peso_kg: num(r.peso_kg), procedencia: r.procedencia ?? '', centro: nombreDe.get(r.grupo_id) ?? '—', nota: r.nota ?? '' });
   }
   for (const p of (pRes.data ?? []) as Array<{ grupo_id: string; total_neto_humedo: number | null; total_neto_seco: number | null }>) {
     const c = byId.get(p.grupo_id); if (c) { c.netoHumedo += num(p.total_neto_humedo); c.netoSeco += num(p.total_neto_seco); }
