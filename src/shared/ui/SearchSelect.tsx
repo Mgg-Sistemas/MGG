@@ -169,6 +169,7 @@ export function SearchSelect({
   disabled = false,
   allowCreate = false,
   createLabel,
+  pageSize,
   sinPreseleccion = false,
 }: {
   options: SearchOption[];
@@ -184,8 +185,10 @@ export function SearchSelect({
   allowCreate?: boolean;
   /** Cómo se lee la opción de crear (ej. «➕ Registrar vehículo externo»). */
   createLabel?: (query: string) => string;
+  pageSize?: number;
 }) {
   const [query, setQuery] = useState('');
+  const [pagina, setPagina] = useState(0);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -196,8 +199,10 @@ export function SearchSelect({
 
   const coincidencias = useMemo(() => filtrarOpciones(options, query), [options, query]);
   const filtered = useMemo(() => coincidencias.map((c) => c.opcion), [coincidencias]);
-  // Solo se pintan las primeras MAX_OPCIONES (rendimiento con catálogos grandes).
-  const visiblesCo = coincidencias.length > MAX_OPCIONES ? coincidencias.slice(0, MAX_OPCIONES) : coincidencias;
+  const limite = pageSize && pageSize > 0 ? Math.max(1, Math.floor(pageSize)) : MAX_OPCIONES;
+  const paginas = Math.max(1, Math.ceil(coincidencias.length / limite));
+  const paginaActual = pageSize ? Math.min(pagina, paginas - 1) : 0;
+  const visiblesCo = coincidencias.slice(paginaActual * limite, (paginaActual + 1) * limite);
   const visibles = visiblesCo.map((c) => c.opcion);
 
   // Opción de «crear» (combobox creable): aparece si lo escrito no calza exacto con una opción.
@@ -255,8 +260,8 @@ export function SearchSelect({
         disabled={disabled}
         value={open ? query : (selected?.label ?? (allowCreate ? value : ''))}
         placeholder={selected ? selected.label : ((allowCreate && value) || placeholder)}
-        onFocus={() => { if (disabled) return; setOpen(true); setQuery(''); setHi(sinPreseleccion ? -1 : 0); }}
-        onChange={(e) => { setQuery(e.target.value); setOpen(true); setHi(0); }}
+        onFocus={() => { if (disabled) return; setOpen(true); setQuery(''); setPagina(0); setHi(sinPreseleccion ? -1 : 0); }}
+        onChange={(e) => { setQuery(e.target.value); setPagina(0); setOpen(true); setHi(0); }}
         onKeyDown={onKeyDown}
       />
       <DropdownPortal anchorRef={inputRef} panelRef={panelRef} open={open && !disabled} onClose={() => setOpen(false)}>
@@ -274,6 +279,13 @@ export function SearchSelect({
             }}
           >
             {createLabel ? createLabel(queryTrim) : `➕ Usar «${queryTrim}»`}
+          </div>
+        )}
+        {pageSize && paginas > 1 && (
+          <div role="group" aria-label="Paginación del catálogo" style={{ position: 'sticky', top: 0, zIndex: 3, background: PANEL_LOOK.background, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.3rem', padding: '.3rem .45rem', fontSize: '.75rem' }}>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={paginaActual === 0} onClick={() => { setPagina(paginaActual - 1); setHi(0); }}>Anterior</button>
+            <span aria-live="polite">{paginaActual + 1} / {paginas}</span>
+            <button type="button" className="btn btn-sm btn-ghost" disabled={paginaActual + 1 >= paginas} onClick={() => { setPagina(paginaActual + 1); setHi(0); }}>Siguiente</button>
           </div>
         )}
         {visiblesCo.map(({ opcion: o, por }, i) => {
@@ -306,7 +318,7 @@ export function SearchSelect({
             </div>
           );
         })}
-        {filtered.length > visibles.length && (
+        {!pageSize && filtered.length > visibles.length && (
           <div className="muted" style={{ padding: '.4rem .7rem', fontSize: '.78rem', borderTop: '1px solid var(--border, #2a3240)' }}>
             …y {filtered.length - visibles.length} más · sigue escribiendo para afinar
           </div>

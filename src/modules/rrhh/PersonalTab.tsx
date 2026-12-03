@@ -1468,16 +1468,13 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
                 </div>
                 <div className="form-row" style={{ flex: '1 1 180px', margin: 0 }}>
                   <label>País de nacimiento</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.pais_nacimiento ?? ''}
-                    onChange={(e) => patchFichaBancaria({ pais_nacimiento: e.target.value })}
-                  >
-                    <option value="">Automático según nacionalidad</option>
-                    {PAISES_BANCO.map((p) => (
-                      <option key={p.codigo} value={p.codigo}>{p.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ pais_nacimiento: v })}
+                    options={[{ value: '', label: 'Automático según nacionalidad' }, ...PAISES_BANCO.map((p) => ({ value: p.codigo, label: p.etiqueta }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
               </div>
               <div className="form-row" style={{ marginBottom: 0, marginTop: '.5rem' }}>
@@ -1549,59 +1546,48 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
 
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Región</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.region ?? ''}
-                    onChange={(e) => patchFichaBancaria({ region: e.target.value })}
-                  >
-                    <option value="">Automático (09 · Guayana)</option>
-                    {REGIONES_BANCO.map((r) => (
-                      <option key={r.codigo} value={r.codigo}>{r.codigo} · {r.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ region: v })}
+                    options={[{ value: '', label: "Automático (09 · Guayana)" }, ...REGIONES_BANCO.map((r) => ({ value: r.codigo, label: `${r.codigo} · ${r.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Estado</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.estado_geo ?? ''}
-                    onChange={(e) => patchFichaBancaria({ estado_geo: e.target.value })}
-                  >
-                    <option value="">Automático (07 · Bolívar)</option>
-                    {ESTADOS_BANCO.map((es) => (
-                      <option key={es.codigo} value={es.codigo}>{es.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ estado_geo: v })}
+                    options={[{ value: '', label: "Automático (07 · Bolívar)" }, ...ESTADOS_BANCO.map((es) => ({ value: es.codigo, label: `${es.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Ciudad</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.ciudad ?? ''}
-                    onChange={(e) => patchFichaBancaria({ ciudad: e.target.value })}
-                  >
-                    <option value="">Automático según dirección</option>
-                    {CIUDADES_BANCO.map((c) => (
-                      <option key={c.codigo} value={c.codigo}>{c.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ ciudad: v })}
+                    options={[{ value: '', label: "Automático según dirección" }, ...CIUDADES_BANCO.map((c) => ({ value: c.codigo, label: `${c.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Municipio</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.municipio ?? ''}
-                    onChange={(e) => patchFichaBancaria({ municipio: e.target.value })}
-                  >
-                    <option value="">Automático según dirección</option>
-                    {MUNICIPIOS_BANCO.map((m) => (
-                      <option key={m.codigo} value={m.codigo}>{m.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ municipio: v })}
+                    options={[{ value: '', label: "Automático según dirección" }, ...MUNICIPIOS_BANCO.map((m) => ({ value: m.codigo, label: `${m.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0, gridColumn: 'span 2' }}>
                   <label>Parroquia (código 6 dígitos)</label>
                   <SearchSelect
+                    pageSize={15}
                     options={parroquiasOpciones}
                     value={form.ficha_bancaria?.parroquia ?? ''}
                     onChange={(v) => patchFichaBancaria({ parroquia: v })}
@@ -1623,29 +1609,23 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Condición del inmueble</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.condicion_inmueble ?? ''}
-                    onChange={(e) => patchFichaBancaria({ condicion_inmueble: e.target.value as FichaBancariaPersonal['condicion_inmueble'] })}
-                  >
-                    <option value="">Automático (1 · Propia)</option>
-                    {CONDICIONES_INMUEBLE_BANCO.map((c) => (
-                      <option key={c.codigo} value={c.codigo}>{c.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ condicion_inmueble: v as FichaBancariaPersonal['condicion_inmueble'] })}
+                    options={[{ value: '', label: "Automático (1 · Propia)" }, ...CONDICIONES_INMUEBLE_BANCO.map((c) => ({ value: c.codigo, label: `${c.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Tipo de vivienda</label>
-                  <select
-                    className="select"
+                  <SearchSelect
+                    pageSize={15}
                     value={form.ficha_bancaria?.tipo_vivienda ?? ''}
-                    onChange={(e) => patchFichaBancaria({ tipo_vivienda: e.target.value as FichaBancariaPersonal['tipo_vivienda'] })}
-                  >
-                    <option value="">Automático (1 · Casa)</option>
-                    {TIPOS_VIVIENDA_BANCO.map((t) => (
-                      <option key={t.codigo} value={t.codigo}>{t.etiqueta}</option>
-                    ))}
-                  </select>
+                    onChange={(v) => patchFichaBancaria({ tipo_vivienda: v as FichaBancariaPersonal['tipo_vivienda'] })}
+                    options={[{ value: '', label: "Automático (1 · Casa)" }, ...TIPOS_VIVIENDA_BANCO.map((t) => ({ value: t.codigo, label: `${t.etiqueta}` }))]}
+                    placeholder="Buscar por código o nombre…"
+                  />
                 </div>
                 <div className="form-row" style={{ margin: 0 }}>
                   <label>Tiempo de residencia (años)</label>
@@ -1685,6 +1665,7 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Profesión bancaria</label>
                     <SearchSelect
+                      pageSize={15}
                       options={profesionesOpciones}
                       value={form.ficha_bancaria?.profesion_codigo ?? ''}
                       onChange={(v) => patchFichaBancaria({ profesion_codigo: v.toUpperCase() })}
@@ -1696,6 +1677,7 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Tipo de cargo bancario</label>
                     <SearchSelect
+                      pageSize={15}
                       options={tiposCargoOpciones}
                       value={form.ficha_bancaria?.tipo_cargo_codigo ?? ''}
                       onChange={(v) => patchFichaBancaria({ tipo_cargo_codigo: v })}
@@ -1706,81 +1688,63 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Fuente de ingreso</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.fuente_ingreso ?? ''}
-                      onChange={(e) => patchFichaBancaria({ fuente_ingreso: e.target.value as FichaBancariaPersonal['fuente_ingreso'] })}
-                    >
-                      <option value="">1 · SUELDO (Por defecto)</option>
-                      {FUENTES_INGRESO_BANCO.map((fi) => (
-                        <option key={fi.codigo} value={fi.codigo}>{fi.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ fuente_ingreso: v as FichaBancariaPersonal['fuente_ingreso'] })}
+                      options={[{ value: '', label: "1 · SUELDO (Por defecto)" }, ...FUENTES_INGRESO_BANCO.map((fi) => ({ value: fi.codigo, label: `${fi.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Tipo de contrato</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.tipo_contrato ?? ''}
-                      onChange={(e) => patchFichaBancaria({ tipo_contrato: e.target.value as FichaBancariaPersonal['tipo_contrato'] })}
-                    >
-                      <option value="">Según lote (2 · Indefinido)</option>
-                      {TIPOS_CONTRATO_BANCO.map((tc) => (
-                        <option key={tc.codigo} value={tc.codigo}>{tc.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ tipo_contrato: v as FichaBancariaPersonal['tipo_contrato'] })}
+                      options={[{ value: '', label: "Según lote (2 · Indefinido)" }, ...TIPOS_CONTRATO_BANCO.map((tc) => ({ value: tc.codigo, label: `${tc.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Tipo de nómina</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.tipo_nomina ?? ''}
-                      onChange={(e) => patchFichaBancaria({ tipo_nomina: e.target.value as FichaBancariaPersonal['tipo_nomina'] })}
-                    >
-                      <option value="">Según lote (B · Quincenal)</option>
-                      {TIPOS_NOMINA_BANCO.map((tn) => (
-                        <option key={tn.codigo} value={tn.codigo}>{tn.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ tipo_nomina: v as FichaBancariaPersonal['tipo_nomina'] })}
+                      options={[{ value: '', label: "Según lote (B · Quincenal)" }, ...TIPOS_NOMINA_BANCO.map((tn) => ({ value: tn.codigo, label: `${tn.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Tipo de cuenta</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.tipo_cuenta ?? ''}
-                      onChange={(e) => patchFichaBancaria({ tipo_cuenta: e.target.value as FichaBancariaPersonal['tipo_cuenta'] })}
-                    >
-                      <option value="">Según lote (CCVI · Cta. Virtual)</option>
-                      {TIPOS_CUENTA_BANCO.map((tc) => (
-                        <option key={tc.codigo} value={tc.codigo}>{tc.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ tipo_cuenta: v as FichaBancariaPersonal['tipo_cuenta'] })}
+                      options={[{ value: '', label: "Según lote (CCVI · Cta. Virtual)" }, ...TIPOS_CUENTA_BANCO.map((tc) => ({ value: tc.codigo, label: `${tc.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Oficina principal</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.oficina_principal ?? ''}
-                      onChange={(e) => patchFichaBancaria({ oficina_principal: e.target.value })}
-                    >
-                      <option value="">Según lote (0405 · Pto. Ordaz)</option>
-                      {OFICINAS_BANCARIAS.map((o) => (
-                        <option key={o.codigo} value={o.codigo}>{o.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ oficina_principal: v })}
+                      options={[{ value: '', label: "Según lote (0405 · Pto. Ordaz)" }, ...OFICINAS_BANCARIAS.map((o) => ({ value: o.codigo, label: `${o.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                   <div className="form-row" style={{ margin: 0 }}>
                     <label>Oficina secundaria</label>
-                    <select
-                      className="select"
+                    <SearchSelect
+                      pageSize={15}
                       value={form.ficha_bancaria?.oficina_secundaria ?? ''}
-                      onChange={(e) => patchFichaBancaria({ oficina_secundaria: e.target.value })}
-                    >
-                      <option value="">Según lote (0405 · Pto. Ordaz)</option>
-                      {OFICINAS_BANCARIAS.map((o) => (
-                        <option key={o.codigo} value={o.codigo}>{o.etiqueta}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => patchFichaBancaria({ oficina_secundaria: v })}
+                      options={[{ value: '', label: "Según lote (0405 · Pto. Ordaz)" }, ...OFICINAS_BANCARIAS.map((o) => ({ value: o.codigo, label: `${o.etiqueta}` }))]}
+                      placeholder="Buscar por código o nombre…"
+                    />
                   </div>
                 </div>
               </div>
