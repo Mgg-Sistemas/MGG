@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { diagramaPng, imagenEsquema } from './esquemaImagen';
 import { supabase } from '@/shared/lib/supabase';
 import { mensajeError } from '@/shared/lib/errores';
@@ -86,6 +86,19 @@ function descargar(archivo: string | Blob, extension: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function crearImagen(tablas: Relacion[], foco?: string) {
+  return imagenEsquema(tablas.map((t) => ({
+    id: clave(t),
+    columnas: t.columnas.map((c) => ({
+      nombre: c.nombre,
+      tipo: c.tipo,
+      clave: (['p', 'f'] as const).filter((tipo) => t.restricciones.some((r) => r.tipo === tipo && r.columnas?.includes(c.nombre)))
+        .map((tipo) => tipo === 'p' ? 'PK' : 'FK').join('/'),
+    })),
+    referencias: t.restricciones.flatMap((r) => r.destino ? [{ destino: r.destino, nombre: r.definicion }] : []),
+  })), EMPRESA_NOMBRE, foco);
+}
+
 export function EsquemaRespaldo() {
   const [tablas, setTablas] = useState<Relacion[] | null>(null);
   const menuDescargas = useRef<HTMLDetailsElement>(null);
@@ -95,6 +108,25 @@ export function EsquemaRespaldo() {
   const [error, setError] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [seleccion, setSeleccion] = useState('');
+  const [alcance, setAlcance] = useState<'todas' | 'seleccionadas'>('todas');
+  const [marcadas, setMarcadas] = useState<Set<string>>(() => new Set());
+  const [verDiagrama, setVerDiagrama] = useState(false);
+  const [zoom, setZoom] = useState(20);
+  const [imagenPreview, setImagenPreview] = useState<{ url: string; ancho: number } | null>(null);
+
+  const tablasExportar = useMemo(() => alcance === 'todas' ? (tablas ?? []) :
+    (tablas ?? []).filter((t) => marcadas.has(clave(t))), [alcance, marcadas, tablas]);
+
+  useEffect(() => {
+    if (!abierto || !verDiagrama || !tablasExportar.length) {
+      setImagenPreview(null);
+      return;
+    }
+    const { svg, ancho } = crearImagen(tablasExportar);
+    const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    setImagenPreview({ url, ancho });
+    return () => URL.revokeObjectURL(url);
+  }, [abierto, verDiagrama, tablasExportar]);
 
   function ejecutarDescarga(accion: () => void | Promise<void>) {
     if (menuDescargas.current) menuDescargas.current.open = false;
@@ -102,18 +134,6 @@ export function EsquemaRespaldo() {
     void Promise.resolve().then(accion).catch((e) => setErrorDescarga(mensajeError(e, 'No se pudo descargar el archivo.')));
   }
 
-  function crearImagen(foco?: string) {
-    return imagenEsquema((tablas ?? []).map((t) => ({
-      id: clave(t),
-      columnas: t.columnas.map((c) => ({
-        nombre: c.nombre,
-        tipo: c.tipo,
-        clave: (['p', 'f'] as const).filter((tipo) => t.restricciones.some((r) => r.tipo === tipo && r.columnas?.includes(c.nombre)))
-          .map((tipo) => tipo === 'p' ? 'PK' : 'FK').join('/'),
-      })),
-      referencias: t.restricciones.flatMap((r) => r.destino ? [{ destino: r.destino, nombre: r.definicion }] : []),
-    })), EMPRESA_NOMBRE, foco);
-  }
 
   async function cargar() {
     setAbierto(true);
@@ -124,6 +144,7 @@ export function EsquemaRespaldo() {
       if (fallo) throw fallo;
       const filas = (data as Relacion[] | null) ?? [];
       setTablas(filas);
+      setMarcadas((prev) => new Set(filas.map(clave).filter((id) => prev.has(id))));
       const primera = filas.find((t) => t.esquema === 'public') ?? filas[0];
       setSeleccion((prev) => filas.some((t) => clave(t) === prev) ? prev : (primera ? clave(primera) : ''));
     } catch (e) {
@@ -137,6 +158,26 @@ export function EsquemaRespaldo() {
   const actual = tablas?.find((t) => clave(t) === seleccion);
   const q = busqueda.trim().toLowerCase();
   const visibles = tablas?.filter((t) => clave(t).toLowerCase().includes(q) || t.columnas.some((c) => c.nombre.toLowerCase().includes(q))) ?? [];
+  function marcarVisibles(incluir: boolean) {
+    setMarcadas((prev) => {
+      const nuevas = new Set(prev);
+      for (const t of visibles) {
+        if (incluir) nuevas.add(clave(t));
+        else nuevas.delete(clave(t));
+      }
+      return nuevas;
+    });
+  }
+
+  function marcar(id: string, incluir: boolean) {
+    setMarcadas((prev) => {
+      const nuevas = new Set(prev);
+      if (incluir) nuevas.add(id);
+      else nuevas.delete(id);
+      return nuevas;
+    });
+  }
+
   const salidas = actual?.restricciones.filter((r) => r.destino) ?? [];
   const entradas = actual ? tablas?.flatMap((t) => t.restricciones.filter((r) => r.destino === seleccion && clave(t) !== seleccion).map((r) => ({ tabla: clave(t), ...r }))) ?? [] : [];
   function navegar(id: string) { setBusqueda(''); setSeleccion(id); }
@@ -161,10 +202,11 @@ export function EsquemaRespaldo() {
             }}>
             <summary className="btn btn-ghost">📥 Descargables <span aria-hidden="true">▾</span></summary>
             <div className="esquema-descargas-lista">
-              <button type="button" disabled={cargando || !tablas.length} onClick={() => ejecutarDescarga(() => descargar(crearImagen().svg, 'svg'))}>🖼️ Imagen de toda la base (.svg)</button>
-              <button type="button" disabled={cargando || !actual} onClick={() => ejecutarDescarga(async () => descargar(await diagramaPng(crearImagen(seleccion)), 'png'))}>🖼️ Imagen de la tabla y sus relaciones (.png)</button>
-              <button type="button" disabled={cargando} onClick={() => ejecutarDescarga(() => descargar(mermaid(tablas), 'mmd'))}>📐 Diagrama editable (.mmd)</button>
-              <button type="button" disabled={cargando} onClick={() => ejecutarDescarga(() => descargar(diccionario(tablas), 'md'))}>📄 Diccionario de datos (.md)</button>
+              <small className="muted">{alcance === 'todas' ? 'Todas las tablas y vistas' : 'Tablas y vistas marcadas'} · {tablasExportar.length}</small>
+              <button type="button" disabled={cargando || !tablasExportar.length} onClick={() => ejecutarDescarga(() => descargar(crearImagen(tablasExportar).svg, 'svg'))}>🖼️ Imagen del diagrama (.svg)</button>
+              <button type="button" disabled={cargando || !actual} onClick={() => ejecutarDescarga(async () => descargar(await diagramaPng(crearImagen(tablas, seleccion)), 'png'))}>🖼️ Imagen de la tabla y sus relaciones (.png)</button>
+              <button type="button" disabled={cargando || !tablasExportar.length} onClick={() => ejecutarDescarga(() => descargar(mermaid(tablasExportar), 'mmd'))}>📐 Diagrama editable (.mmd)</button>
+              <button type="button" disabled={cargando || !tablasExportar.length} onClick={() => ejecutarDescarga(() => descargar(diccionario(tablasExportar), 'md'))}>📄 Diccionario de datos (.md)</button>
             </div>
           </details>
         </>}
@@ -199,6 +241,35 @@ export function EsquemaRespaldo() {
           </table></div>
           {detalles(actual).filter(([, items]) => items.length > 0).map(([titulo, items]) => <details key={titulo}><summary>{titulo} ({items.length})</summary><ul>{items.map((d) => <li key={d}><code>{d}</code></li>)}</ul></details>)}
         </div>}
+        <section className="esquema-global">
+          <h3>Diagrama general de relaciones</h3>
+          <fieldset>
+            <legend>Qué incluir en el diagrama y en las descargas</legend>
+            <label><input type="radio" name="alcance-esquema" checked={alcance === 'todas'} onChange={() => setAlcance('todas')} /> Todas las tablas y vistas ({tablas.length})</label>
+            <label><input type="radio" name="alcance-esquema" checked={alcance === 'seleccionadas'} onChange={() => setAlcance('seleccionadas')} /> Solo las marcadas ({marcadas.size})</label>
+          </fieldset>
+          {alcance === 'seleccionadas' && <>
+            <label className="form-row">Filtrar tablas y vistas para marcar
+              <input className="input" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
+            </label>
+            <div className="esquema-acciones">
+              <button type="button" className="btn btn-ghost" disabled={!visibles.length} onClick={() => marcarVisibles(true)}>Marcar resultados ({visibles.length})</button>
+              <button type="button" className="btn btn-ghost" disabled={!marcadas.size} onClick={() => setMarcadas(new Set())}>Quitar todas las marcas</button>
+            </div>
+            <div className="esquema-checks">
+              {visibles.map((t) => <label key={clave(t)}><input type="checkbox" checked={marcadas.has(clave(t))} onChange={(e) => marcar(clave(t), e.target.checked)} /> {clave(t)}</label>)}
+              {!visibles.length && <p className="muted">Sin coincidencias.</p>}
+            </div>
+          </>}
+          <div className="esquema-acciones">
+            <button type="button" className="btn btn-ghost" disabled={!tablasExportar.length} onClick={() => setVerDiagrama((v) => !v)}>{verDiagrama ? 'Ocultar diagrama' : 'Mostrar diagrama'}</button>
+            <button type="button" className="btn btn-primary" disabled={!tablasExportar.length} onClick={() => ejecutarDescarga(() => descargar(crearImagen(tablasExportar).svg, 'svg'))}>↓ Descargar imagen (.svg)</button>
+            {verDiagrama && imagenPreview && <label className="esquema-zoom">Zoom {zoom}% <input type="range" min={10} max={100} step={5} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} /></label>}
+          </div>
+          {verDiagrama && imagenPreview && <div className="esquema-lienzo" tabIndex={0} aria-label="Diagrama desplazable">
+            <img src={imagenPreview.url} alt="Diagrama con las columnas y relaciones de las tablas incluidas" style={{ width: Math.ceil(imagenPreview.ancho * zoom / 100) }} />
+          </div>}
+        </section>
       </>}
     </section>
   );
