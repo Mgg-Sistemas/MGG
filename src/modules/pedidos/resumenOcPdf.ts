@@ -4,8 +4,11 @@ import { pdfSafe } from '@/shared/lib/pdfSafe';
 import { previewPdf } from '@/shared/lib/reportePreview';
 import type { FilaReporteCompras } from './comprasMoldeable';
 
+const ordenarCodigo = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
+
 export function resumenOc(filas: readonly FilaReporteCompras[]) {
-  const unicas = [...new Map(filas.map((f) => [f.id, f])).values()];
+  const unicas = [...new Map(filas.map((f) => [f.id, f])).values()]
+    .sort((a, b) => ordenarCodigo.compare(a.codigo, b.codigo));
   const ordenes = unicas.filter((f) => f.tipo_compra === 'orden' && /^OC-/i.test(f.codigo));
   const servicios = unicas.filter((f) => f.tipo_compra === 'servicio');
   const total = (registros: FilaReporteCompras[]) => registros.reduce((suma, f) => suma + saldoCentavos(f), 0) / 100;

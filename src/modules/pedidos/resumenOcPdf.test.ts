@@ -41,3 +41,11 @@ it('separa cuentas a crédito, resume proveedores y muestra el anticipo sin suma
     'Proveedor de prueba', 'Cuentas a crédito pendientes']) expect(raw).toContain(texto);
   expect(raw).not.toContain('$ 12.000,00');
 });
+
+it('ordena OC y CS por correlativo numérico ascendente', () => {
+  const filas = ['OC-2026-0292', 'CS-2026-19', 'OC-2026-0285', 'CS-2026-2', 'OC-2026-0288']
+    .map((codigo) => ({ id: codigo, codigo, monto_usd: 1, tipo_compra: codigo.startsWith('OC') ? 'orden' : 'servicio' }) as FilaReporteCompras);
+  const resultado = resumenOc(filas);
+  expect(resultado.ordenes.map((f) => f.codigo)).toEqual(['OC-2026-0285', 'OC-2026-0288', 'OC-2026-0292']);
+  expect(resultado.servicios.map((f) => f.codigo)).toEqual(['CS-2026-2', 'CS-2026-19']);
+});
