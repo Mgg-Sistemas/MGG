@@ -11,12 +11,15 @@ export function resumenOc(filas: readonly FilaReporteCompras[]) {
     .sort((a, b) => ordenarCodigo.compare(a.codigo, b.codigo));
   const ordenes = unicas.filter((f) => f.tipo_compra === 'orden' && /^OC-/i.test(f.codigo));
   const servicios = unicas.filter((f) => f.tipo_compra === 'servicio');
-  const total = (registros: FilaReporteCompras[]) => registros.reduce((suma, f) => suma + saldoCentavos(f), 0) / 100;
+  const total = (registros: FilaReporteCompras[]) => registros.reduce((suma, f) => suma + importeAPagarCentavos(f), 0) / 100;
   return { ordenes, servicios, totalOcUsd: total(ordenes), totalServiciosUsd: total(servicios) };
 }
 
-const saldoCentavos = (fila: FilaReporteCompras) =>
-  Math.max(0, Math.round((fila.monto_usd || 0) * 100) - Math.round((fila.pagado_usd || 0) * 100));
+function importeAPagarCentavos(fila: FilaReporteCompras): number {
+  const saldo = Math.max(0, Math.round((fila.monto_usd || 0) * 100) - Math.round((fila.pagado_usd || 0) * 100));
+  if (!fila.anticipo_pendiente) return saldo;
+  return Math.min(saldo, Math.max(0, Math.round((fila.anticipo_usd ?? 0) * 100)));
+}
 
 const usd = (monto: number) => '$ ' + monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -85,12 +88,12 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
   for (const fila of todas) {
     const proveedor = fila.proveedor?.trim() || 'Sin proveedor registrado';
     const grupo = proveedores.get(proveedor) ?? { saldo: 0, cantidad: 0 };
-    grupo.saldo += saldoCentavos(fila) / 100;
+    grupo.saldo += importeAPagarCentavos(fila) / 100;
     grupo.cantidad++;
     proveedores.set(proveedor, grupo);
     if (fila.anticipo_metodo && fila.anticipo_pendiente) {
       const metodo = metodos.get(fila.anticipo_metodo) ?? { saldo: 0, cantidad: 0 };
-      metodo.saldo += fila.anticipo_usd ?? 0;
+      metodo.saldo += importeAPagarCentavos(fila) / 100;
       metodo.cantidad++;
       metodos.set(fila.anticipo_metodo, metodo);
     }
@@ -150,9 +153,10 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
     const detalle = esServicio
       ? ['Finalidad: ' + (orden.finalidad_servicio || '—'), ...(notaServicio ? ['Nota: ' + notaServicio] : [])]
       : ['Nota: ' + (orden.nota_oc || '—')];
-    if (orden.ambito === 'creditos') detalle.unshift('Cuenta a crédito · saldo pendiente');
+    if (orden.ambito === 'creditos') detalle.unshift(orden.anticipo_pendiente
+      ? 'Cuenta a crédito · anticipo a pagar'
+      : 'Cuenta a crédito · saldo pendiente');
     if (orden.anticipo_pendiente) detalle.push(orden.anticipo_pendiente);
-    if (orden.saldo_tras_anticipo) detalle.push('Saldo restante pendiente: ' + orden.saldo_tras_anticipo);
     const lineas = doc.splitTextToSize(pdfSafe([
       'Quién solicita: ' + (orden.solicitante_nombre || '—'),
       'Unidad solicitante: ' + orden.departamento,
@@ -173,7 +177,7 @@ export async function construirResumenOcPdf(filas: readonly FilaReporteCompras[]
       doc.setFillColor(...naranja).rect(margen, y + 2, 1, altoBloque - 4, 'F');
       doc.setFont('helvetica', 'bold').setFontSize(11).setTextColor(...tinta);
       doc.text(pdfSafe(orden.codigo + (offset ? ' (continuación)' : '')), margen + 5, y + 7);
-      doc.text(usd(saldoCentavos(orden) / 100), margen + ancho - 5, y + 7, { align: 'right' });
+      doc.text(usd(importeAPagarCentavos(orden) / 100), margen + ancho - 5, y + 7, { align: 'right' });
       doc.setFont('helvetica', 'normal').setFontSize(10);
       lineas.slice(offset, offset + cantidad).forEach((linea, i) => doc.text(linea, margen + 5, y + 13 + i * 4.5));
       offset += cantidad;
