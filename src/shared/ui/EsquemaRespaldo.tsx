@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { SearchSelect } from './SearchSelect';
 import { diagramaPng, imagenEsquema } from './esquemaImagen';
 import { supabase } from '@/shared/lib/supabase';
 import { mensajeError } from '@/shared/lib/errores';
@@ -101,6 +102,7 @@ function crearImagen(tablas: Relacion[], foco?: string) {
 
 export function EsquemaRespaldo() {
   const [tablas, setTablas] = useState<Relacion[] | null>(null);
+  const selectorId = useId();
   const menuDescargas = useRef<HTMLDetailsElement>(null);
   const [errorDescarga, setErrorDescarga] = useState('');
   const [abierto, setAbierto] = useState(false);
@@ -113,6 +115,14 @@ export function EsquemaRespaldo() {
   const [verDiagrama, setVerDiagrama] = useState(false);
   const [zoom, setZoom] = useState(20);
   const [imagenPreview, setImagenPreview] = useState<{ url: string; ancho: number } | null>(null);
+
+  const opcionesRelaciones = useMemo(() => (tablas ?? []).map((t) => ({
+    value: clave(t),
+    label: clave(t),
+    hint: clases[t.clase],
+    group: t.esquema,
+    keywords: t.columnas.map((columna) => columna.nombre),
+  })), [tablas]);
 
   const tablasExportar = useMemo(() => alcance === 'todas' ? (tablas ?? []) :
     (tablas ?? []).filter((t) => marcadas.has(clave(t))), [alcance, marcadas, tablas]);
@@ -214,15 +224,11 @@ export function EsquemaRespaldo() {
       {abierto && errorDescarga && <p role="alert">{errorDescarga}</p>}
       {abierto && error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
       {abierto && tablas && <>
-        <label className="form-row">Buscar tabla, vista o columna
-          <input className="input" type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
-        </label>
-        <label className="form-row">Tablas y vistas ({visibles.length} de {tablas.length})
-          <select className="select" value={visibles.some((t) => clave(t) === seleccion) ? seleccion : ''} onChange={(e) => setSeleccion(e.target.value)}>
-            <option value="" disabled>{visibles.length ? 'Selecciona una relación' : 'Sin resultados'}</option>
-            {visibles.map((t) => <option key={clave(t)} value={clave(t)}>{clave(t)} · {clases[t.clase]}</option>)}
-          </select>
-        </label>
+        <div className="form-row">
+          <label htmlFor={selectorId}>Tablas y vistas ({tablas.length})</label>
+          <SearchSelect id={selectorId} options={opcionesRelaciones} value={seleccion}
+            onChange={navegar} placeholder="Buscar tabla, vista o columna…" emptyText="Sin coincidencias." pageSize={30} />
+        </div>
         {actual && <div>
           <div className="esquema-diagrama" aria-label={'Relaciones de ' + seleccion}>
             <div><strong>Referenciada por</strong>
