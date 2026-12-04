@@ -135,14 +135,18 @@ it('muestra los movimientos con el nombre del aliado de la caja seleccionada', (
   });
   const centros = [
     { centro: 'LA ESPERANZA', movimientosCaja: [], recepciones: [], saldosActuales: { saldoUsd: 0, saldoKg: 0, tasa: 0 },
-      nombresAliados: new Map([['a', 'JUAN BODEGA']]), movimientosAliados: [aliado('a', 'Abono de cierre')] },
+      nombresAliados: new Map([['a', 'JUAN BODEGA']]), movimientosAliados: [
+        { ...aliado('a', 'Abono de cierre'), kg_recibidos: 240.6 },
+        { ...aliado('a', 'Cierre casiterita'), id: 'a-cierre', usd_entregado: 7500, kg_cerrados: 500, kg_recibidos: 0 },
+      ] },
     { centro: 'LOS PIJIGUAOS', movimientosCaja: [], recepciones: [], saldosActuales: { saldoUsd: 0, saldoKg: 0, tasa: 0 },
       nombresAliados: new Map([['b', 'OTRO ALIADO']]), movimientosAliados: [aliado('b', 'Otra entrada')] },
   ];
   const reporte = armarReporteDiarioAcopioMgg({ fechaVe: '2026-11-30', centros,
     centrosSeleccionados: new Set(['LA ESPERANZA']) });
-  expect(reporte.aliadosHoy).toBe(1);
+  expect(reporte.aliadosHoy).toBe(2);
   expect(reporte.texto).toContain('JUAN BODEGA');
   expect(reporte.texto).toContain('Abono de cierre');
+  expect(reporte.texto).toContain('\n\n▪ Abono de cierre\n  📦 Recibidos por MGG *240,60 kg*\n\n▪ Cierre casiterita\n  💵 Entregado *$ 7.500,00*\n  ⚖ Cerrados *500,00 kg*');
   expect(reporte.texto).not.toContain('OTRO ALIADO');
 });

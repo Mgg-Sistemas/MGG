@@ -159,7 +159,8 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   // Histórico de "Guardar recepción" (snapshots del resumen por centro).
   const [snapshots, setSnapshots] = useState<ResumenSnapshot[]>([]);
   const [guardando, setGuardando] = useState(false);
-  const [verSnap, setVerSnap] = useState<ResumenSnapshot | null>(null);
+  const [verSnapId, setVerSnap] = useState<string | null>(null);
+  const verSnap = snapshots.find((s) => s.id === verSnapId);
   const [seleccion, setSeleccion] = useState<Record<string, boolean>>({});
   const [mostrarCeros, setMostrarCeros] = useState(false);
 
@@ -278,7 +279,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     try {
       const centros = [...(s.datos.local ?? []), ...(s.datos.externoGrupos ?? [])];
       const { descargarReportePesoCentrosPdf } = await import('./reportePesoCentrosPdf');
-      const referencia = s.datos.numeroRecepcion ? `RECEPCIÓN N.º ${s.datos.numeroRecepcion} · COPIA ${s.numero}` : `GUARDADA N° ${s.numero}`;
+      const referencia = s.datos.numeroRecepcion ? `RECEPCIÓN N.º ${s.datos.numeroRecepcion} · COPIA ${s.numero}` : `COPIA N.º ${s.numero}`;
       await descargarReportePesoCentrosPdf({ centros, recepciones: s.datos.recepciones ?? [], referencia, fecha: s.fecha });
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'); }
   }
@@ -426,7 +427,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
             <table className="table" style={{ fontSize: '.86rem' }}>
               <thead>
                 <tr>
-                  <th style={{ width: 50 }}>N°</th>
+                  <th style={{ width: 90 }}>N.º recepción</th>
                   <th>Guardado</th>
                   <th style={{ textAlign: 'right' }}>Total (Kg)</th>
                   <th style={{ textAlign: 'right' }}>Neto seco</th>
@@ -438,7 +439,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
               <tbody>
                 {snapshots.map((s) => (
                   <tr key={s.id}>
-                    <td className="mono" style={{ fontWeight: 700 }}>{s.datos.numeroRecepcion ?? s.numero}</td>
+                    <td className="mono" style={{ fontWeight: 700 }}>{s.datos.numeroRecepcion ?? '—'}</td>
                     <td className="muted" style={{ fontSize: '.84rem' }}>
                       {s.fecha ? dateTime(s.fecha) : '—'}
                       {s.actor_name ? <div style={{ fontSize: '.74rem' }}><NombreUsuario nombre={s.actor_name} /></div> : null}
@@ -448,7 +449,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
                     <td className="mono" style={{ textAlign: 'right' }}>{s.n_centros ?? '—'}</td>
                     <td className="mono" style={{ textAlign: 'right' }}>{s.n_recepciones ?? '—'}</td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                      <button className="btn btn-sm btn-ghost" onClick={() => setVerSnap(s)} title="Ver el detalle guardado">👁 Ver</button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setVerSnap(s.id)} title="Ver el detalle guardado">👁 Ver</button>
                       <button className="btn btn-sm btn-ghost" onClick={() => void descargarSnap(s)} title="Descargar PDF (vista previa)">🖨</button>
                       {canWrite && <button className="btn btn-sm btn-ghost" onClick={() => void borrarSnap(s)} title="Eliminar recepción guardada">🗑</button>}
                     </td>
@@ -461,7 +462,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
       </div>
 
       {verSnap && (
-        <Modal title={`Recepción guardada · N.º ${verSnap.datos.numeroRecepcion ?? verSnap.numero}`} size="lg" onClose={() => setVerSnap(null)} footer={
+        <Modal title={verSnap.datos.numeroRecepcion ? `Recepción guardada · N.º ${verSnap.datos.numeroRecepcion}` : `Copia guardada · N.º ${verSnap.numero}`} size="lg" onClose={() => setVerSnap(null)} footer={
           <>
             <button className="btn btn-ghost" onClick={() => void descargarSnap(verSnap)}>🖨 Descargar PDF</button>
             <button className="btn btn-primary" onClick={() => setVerSnap(null)}>Cerrar</button>

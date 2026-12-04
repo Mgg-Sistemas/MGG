@@ -35,16 +35,19 @@ function calcularSaldosCentro(movsCaja: readonly CajaMovimiento[]): SaldosCentro
   let saldoUsd = 0;
   let saldoKg = 0;
   let kgCerrados = 0;
+  let kgRecibidos = 0;
   let baseTasa = 0;
   for (const m of movsCaja) {
     saldoUsd += num(m.usd_entregado) - num(m.facturados) - num(m.gastos) - num(m.nominas) - num(m.traslado) - num(m.compra_material);
     saldoKg += num(m.kg_cerrados) + num(m.compra_material_kg) - num(m.kg_recibidos);
     kgCerrados += num(m.kg_cerrados);
+    kgRecibidos += num(m.kg_recibidos);
     baseTasa += num(m.facturados) + num(m.gastos) + num(m.nominas);
   }
   return {
     saldoUsd: Math.round(saldoUsd * 100) / 100,
     saldoKg: Math.round(saldoKg * 100) / 100,
+    kgRecibidos,
     tasa: kgCerrados > 0 ? baseTasa / kgCerrados : 0,
   };
 }
@@ -97,7 +100,7 @@ export function ReporteDiarioAcopioModal({
         const saldo = resumirAliado(movimientos.filter((m) => (m.periodo ?? 1) === periodo));
         setDatosCentros([{ centro: aliadoFijo.id, label: aliadoFijo.nombre, movimientosCaja: [], recepciones: [],
           movimientosAliados: movimientos, nombresAliados: new Map([[aliadoFijo.id, aliadoFijo.nombre]]),
-          saldosActuales: { saldoUsd: saldo.saldoUsd, saldoKg: saldo.saldoKg, tasa: saldo.precioProm } }]);
+          saldosActuales: { saldoUsd: saldo.saldoUsd, saldoKg: saldo.saldoKg, tasa: saldo.precioProm, kgRecibidos: saldo.totalKgRecibidos } }]);
         return;
       }
       const [todasCajas, recepciones] = await Promise.all([
