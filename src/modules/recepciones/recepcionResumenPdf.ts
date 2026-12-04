@@ -6,6 +6,7 @@
    ============================================================ */
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
 import { numeroRecepcionActual } from './numeroRecepcion';
+import { mostrarFechaRecepcion } from './fechaRecepcion';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, anchoUtilPdf, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
 import {
   netoPorProcedenciaGrupo, catLado, esRecepcionCompartida, SOCIO_COMPARTIDO,
@@ -109,7 +110,7 @@ export async function descargarResumenRecepcionPdf(data: ResumenRecepcionData): 
   doc.setTextColor(255, 138, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(15);
   doc.text('RESUMEN DE RECEPCIÓN', W / 2 + 24, y + 18, { align: 'center' });
   doc.setTextColor(20, 20, 20); doc.setFontSize(10);
-  doc.text(`RECEPCIÓN N° ${numero ?? '—'}   ·   ${fmt.date(fecha)}`, W / 2 + 24, y + 36, { align: 'center' });
+  doc.text(`RECEPCIÓN N° ${numero ?? '—'}   ·   ${mostrarFechaRecepcion(fecha)}`, W / 2 + 24, y + 36, { align: 'center' });
   doc.setTextColor(90, 90, 90); doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
   // Centrado en W/2+24: el ancho máximo es el doble de la distancia al margen derecho.
   const lineasProc = doc.splitTextToSize(`Procedencia C/A: ${procedencia}`, 2 * (W - MARGIN - (W / 2 + 24))) as string[];

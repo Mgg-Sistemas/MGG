@@ -5,6 +5,7 @@
    (peso + procedencia). El laboratorio carga aparte sus análisis
    (RECEPCIÓN GLOBAL LABORATORIO) por mineral configurable.
    ============================================================ */
+import type { FechaResumenOrigen } from './fechaRecepcion';
 import { supabase } from '@/shared/lib/supabase';
 import { registrarMovimiento } from '@/modules/inventario/movimientos.repository';
 import { createProducto, findBySku } from '@/modules/inventario/inventario.repository';
@@ -1203,9 +1204,17 @@ export async function crearTotales(input: TotalesInput, actor: string, actorName
   return data as RecepcionTotales;
 }
 
+export async function actualizarFechaResumen(origen: FechaResumenOrigen, fecha: string): Promise<void> {
+  const tablas = { conciliacion: 'recepcion_conciliaciones', totales: 'recepcion_totales', recepcion: 'recepciones' };
+  const campo = 'fecha';
+  const { error } = await supabase.from(tablas[origen.tipo]).update({ [campo]: fecha }).eq('id', origen.id).select('id').single();
+  if (error) throw new Error(error.message);
+}
+
 export async function actualizarTotales(id: string, input: TotalesInput): Promise<void> {
   const s = snapshotTotales(input);
   const p = {
+    ...(input.fecha ? { fecha: input.fecha } : {}),
     numero: Math.floor(Number(input.numero) || 0),
     centros: s.centros,
     gastos: input.gastos ?? null, pesos_kg: input.pesos_kg ?? null,

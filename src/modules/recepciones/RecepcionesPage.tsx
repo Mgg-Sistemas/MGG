@@ -1,3 +1,5 @@
+import { FechaResumenRecepcion } from './FechaResumenRecepcion';
+import { fechaRecepcionInput, fechaRecepcionIso, type FechaResumenOrigen } from './fechaRecepcion';
 import { numeroDocumentoRecepcion, numeroRecepcionActual } from './numeroRecepcion';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -455,7 +457,15 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [conciliacionOpen, setConciliacionOpen] = useState(false);
   const [totales, setTotales] = useState<RecepcionTotales[]>([]);
   const numeroActual = numeroRecepcionActual(conciliaciones, totales);
+  const conciliacionResumen = conciliaciones.find((c) => c.numero === numeroActual);
+  const totalesResumen = totales.find((t) => t.numero === numeroActual);
+  const fechaOrigen: FechaResumenOrigen | null =
+    conciliacionResumen ? { tipo: 'conciliacion', id: conciliacionResumen.id, fecha: conciliacionResumen.fecha }
+      : totalesResumen ? { tipo: 'totales', id: totalesResumen.id, fecha: totalesResumen.fecha }
+        : recepciones[0] ? { tipo: 'recepcion', id: recepciones[0].id, fecha: recepciones[0].fecha } : null;
+
   const [totalesOpen, setTotalesOpen] = useState(false);
+  const [resumenOpen, setResumenOpen] = useState(false);
   const [cerrarOpen, setCerrarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [recEdit, setRecEdit] = useState<Recepcion | null>(null);
@@ -626,12 +636,25 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', marginBottom: '1.25rem' }}>
         <button className="btn btn-primary" onClick={() => setConciliacionOpen(true)}>⚖ Conciliación</button>
         <button className="btn btn-primary" onClick={() => setTotalesOpen(true)}>Σ Totales</button>
-        <button className="btn btn-primary" onClick={() => void import('./recepcionResumenPdf')
-          .then(({ descargarResumenRecepcionPdf }) => descargarResumenRecepcionPdf({ grupo, recepciones, pesajes, analisis, minerales, conciliaciones, totales }))
-          .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el resumen', 'error'))}>📊 Resúmenes</button>
+        <button className="btn btn-primary" onClick={() => setResumenOpen(true)} disabled={loading}>📊 Resúmenes</button>
         <ResumenRecepcionWhatsapp texto={mensajeRecepcion()} disabled={loading || !(recepciones.length || pesajes.length || analisis.length || humProv.length || humFinal.length || conciliaciones.length || totales.length)} />
         {canWrite && <button className="btn btn-warning" onClick={() => setCerrarOpen(true)} style={{ marginLeft: 'auto' }}>🔒 Cerrar recepción</button>}
       </div>
+
+
+      {resumenOpen && (
+        <Modal title="📊 Resumen · Hoja de recepción" size="md" onClose={() => setResumenOpen(false)} footer={
+          <>
+            <button className="btn btn-ghost" onClick={() => setResumenOpen(false)}>Cerrar</button>
+            <button className="btn btn-primary" onClick={() => void import('./recepcionResumenPdf')
+              .then(({ descargarResumenRecepcionPdf }) => descargarResumenRecepcionPdf({ grupo, recepciones, pesajes, analisis, minerales, conciliaciones, totales }))
+              .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el resumen', 'error'))}>↓ PDF (vista previa)</button>
+          </>
+        }>
+          {fechaOrigen ? <FechaResumenRecepcion key={fechaOrigen.id + fechaOrigen.fecha} origen={fechaOrigen} canWrite={canWrite} onSaved={reload} />
+            : <p className="hint muted">Registra una recepción, conciliación o totales para editar la fecha del resumen.</p>}
+        </Modal>
+      )}
 
       {/* ───────────── Tabla de Recepciones ───────────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
@@ -1211,10 +1234,7 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
   actor: string; miNombre: string; canWrite: boolean; netoSecoSum: number; netoHumedoSum: number; subtotalesProc: Array<{ proc: string; kg: number }>; onCancel: () => void; onSaved: () => void;
 }) {
   const [numero, setNumero] = useState(String(conciliacion?.numero ?? defaultNumero));
-  const [fecha, setFecha] = useState(() => {
-    const d = new Date(conciliacion?.fecha ?? Date.now());
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  });
+  const [fecha, setFecha] = useState(() => fechaRecepcionInput(conciliacion?.fecha ?? new Date().toISOString()));
   const [centros, setCentros] = useState<CentroRow[]>(() =>
     conciliacion
       ? conciliacion.centros.map((c) => ({
@@ -1287,7 +1307,7 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
     setSaving(true);
     try {
       // El neto seco YA NO entra desde la conciliación: entra al CERRAR la recepción.
-      const input = { grupo_id: grupoId, numero: numN, fecha: fecha ? new Date(fecha).toISOString() : undefined, centros: centrosParsed, peso_kg_total: parseNum(pesoTotal), kg_peso_bolsas: parseNum(bolsas), muestras_laboratorio: parseNum(muestras), tasa: null, almacen_neto: null, nota };
+      const input = { grupo_id: grupoId, numero: numN, fecha: fechaRecepcionIso(fecha, conciliacion?.fecha), centros: centrosParsed, peso_kg_total: parseNum(pesoTotal), kg_peso_bolsas: parseNum(bolsas), muestras_laboratorio: parseNum(muestras), tasa: null, almacen_neto: null, nota };
       if (conciliacion) await actualizarConciliacion(conciliacion.id, input, actor, miNombre);
       else await crearConciliacion(input, actor, miNombre);
       toast('Conciliación guardada', 'success');
@@ -1572,6 +1592,7 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
   mermaHumProv: number; mermaHumFinal: number; onCancel: () => void; onSaved: () => void;
 }) {
   const [numero, setNumero] = useState(String(totales?.numero ?? defaultNumero));
+  const [fecha, setFecha] = useState(() => fechaRecepcionInput(totales?.fecha ?? new Date().toISOString()));
   const [rows, setRows] = useState<{ nombre: string; sno2: string; precio: string }[]>(() =>
     totales
       ? totales.centros.map((c) => ({ nombre: c.nombre ?? '', sno2: numInput(c.sno2), precio: numInput(c.precio) }))
@@ -1625,7 +1646,7 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
     if (numN <= 0) { setError('Indicá el número de la recepción.'); return; }
     setSaving(true);
     try {
-      const input = { grupo_id: grupoId, numero: numN, centros: centrosParsed, gastos: parseNum(gastos), pesos_kg: pesosKgN,
+      const input = { grupo_id: grupoId, numero: numN, fecha: fechaRecepcionIso(fecha, totales?.fecha), centros: centrosParsed, gastos: parseNum(gastos), pesos_kg: pesosKgN,
         humedad_prov: hProvVal, humedad_final: hFinalVal, fe_esteril: parseNum(fe), nota };
       if (totales) await actualizarTotales(totales.id, input);
       else await crearTotales(input, actor, miNombre);
@@ -1651,6 +1672,10 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
         <div className="form-row" style={{ maxWidth: 240 }}>
           <label>N° de Recepción</label>
           <input className="input mono" type="number" min={1} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!canWrite} placeholder="1" />
+        </div>
+        <div className="form-row" style={{ maxWidth: 260 }}>
+          <label>Fecha y hora de totales</label>
+          <input className="input" type="datetime-local" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!canWrite} />
         </div>
       </div>
 
