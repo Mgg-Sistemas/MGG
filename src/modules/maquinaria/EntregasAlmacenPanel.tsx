@@ -24,7 +24,7 @@ import {
 } from './entregasAlmacen';
 import {
   MAX_FOTOS_MANTENIMIENTO, MSG_FALTA_MIGRACION, entregasDisponibles, fotosSalidaDeEntrega, listEntregasPendientes,
-  rechazarEntrega, registrarEntrega, subirFotosMantenimiento, urlsFotos,
+  aceptarEntregaSinServicio, rechazarEntrega, registrarEntrega, subirFotosMantenimiento, urlsFotos,
 } from './entregasAlmacen.repository';
 
 const errMsg = (e: unknown, d: string) => (e instanceof Error ? e.message : (e as { message?: string })?.message ?? d);
@@ -206,9 +206,19 @@ export function EntregasAlmacenModal({ entregas, canWrite, onClose, onCambio }: 
 export function DetalleEntrega({ entrega: e, canWrite, onClose, onListo }: {
   entrega: EntregaAlmacen; canWrite: boolean; onClose: () => void; onListo: () => void;
 }) {
-  const [modo, setModo] = useState<'ver' | 'registrar' | 'rechazar'>('ver');
+  const [modo, setModo] = useState<'ver' | 'registrar' | 'rechazar' | 'aceptar'>('ver');
   const [motivo, setMotivo] = useState('');
   const [guardando, setGuardando] = useState(false);
+
+  async function aceptar() {
+    setGuardando(true);
+    try {
+      await aceptarEntregaSinServicio(e.id);
+      toast('Entrega aceptada sin registrar servicio', 'success');
+      onListo();
+    } catch (err) { toast(errMsg(err, 'No se pudo aceptar la entrega'), 'error'); }
+    finally { setGuardando(false); }
+  }
 
   async function rechazar() {
     if (motivo.trim().length < 3) { toast('Escribe el motivo del rechazo.', 'error'); return; }
@@ -239,11 +249,20 @@ export function DetalleEntrega({ entrega: e, canWrite, onClose, onListo }: {
       {e.estado !== 'pendiente' ? (
         <p className="muted">Esta entrega ya se atendió ({e.estado}).</p>
       ) : !canWrite ? (
-        <p className="muted">Solo quien tiene permiso de escritura en Maquinaria puede registrarla o rechazarla.</p>
+        <p className="muted">Se requiere permiso de escritura en Maquinaria para atender la entrega.</p>
       ) : modo === 'ver' ? (
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <button type="button" className="btn btn-danger" onClick={() => setModo('rechazar')}>↩ Rechazar y devolver</button>
           <button type="button" className="btn btn-success" onClick={() => setModo('registrar')}>🔧 Registrar mantenimiento</button>
+          <button type="button" className="btn btn-primary" onClick={() => setModo('aceptar')}>✓ Aceptar sin registrar servicio</button>
+        </div>
+      ) : modo === 'aceptar' ? (
+        <div className="card">
+          <p>Confirma la recepción de los materiales de la entrega {e.codigo}.</p>
+          <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-ghost" disabled={guardando} onClick={() => setModo('ver')}>Volver</button>
+            <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void aceptar()}>{guardando ? 'Aceptando…' : 'Confirmar aceptación'}</button>
+          </div>
         </div>
       ) : modo === 'rechazar' ? (
         <div className="card">

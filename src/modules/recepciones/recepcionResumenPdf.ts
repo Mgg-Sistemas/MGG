@@ -5,6 +5,7 @@
    con sus lecturas + Kg Neto de Sn. Todo se toma de los datos ya cargados.
    ============================================================ */
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
+import { numeroRecepcionActual } from './numeroRecepcion';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, anchoUtilPdf, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
 import {
   netoPorProcedenciaGrupo, catLado, esRecepcionCompartida, SOCIO_COMPARTIDO,
@@ -59,7 +60,9 @@ export async function descargarResumenRecepcionPdf(data: ResumenRecepcionData): 
   const netoSecos = round2(pesajes.length ? sum(pesajes, (p) => p.total_neto_seco) : recibidosOps);
 
   // Merma "no llegó": la última conciliación si existe; si no, la diferencia Recibidos - Centro.
-  const conc = conciliaciones[conciliaciones.length - 1] ?? null;
+  const numeroActual = numeroRecepcionActual(conciliaciones, totales);
+  const conc = conciliaciones.find((c) => c.numero === numeroActual) ?? null;
+  const totDesglose = totales.find((t) => t.numero === numeroActual) ?? null;
   const mermaNoLlego = conc?.kg_no_llego != null ? round2(N(conc.kg_no_llego)) : round2(recibidosOps - centroAcopio);
   const pctNoLlego = conc?.pct_no_llego != null ? round2(N(conc.pct_no_llego))
     : recibidosOps ? round2((mermaNoLlego / recibidosOps) * 100) : 0;
@@ -87,8 +90,8 @@ export async function descargarResumenRecepcionPdf(data: ResumenRecepcionData): 
   const tenorNombre = mineralSn?.nombre ?? 'Sn';
 
   // Encabezado.
-  const numero = totales[totales.length - 1]?.numero ?? conc?.numero ?? recepciones[0]?.item ?? null;
-  const fecha = recepciones[0]?.fecha ?? totales[totales.length - 1]?.fecha ?? new Date().toISOString();
+  const numero = numeroActual ?? recepciones[0]?.item ?? null;
+  const fecha = conc?.fecha ?? totDesglose?.fecha ?? recepciones[0]?.fecha ?? new Date().toISOString();
   const procedencias = Array.from(new Set(recepciones.map((r) => (r.procedencia || '').trim()).filter(Boolean)));
   const procedencia = procedencias.join(' · ') || grupo.nombre.replace(/^RECEPCIÓN\s+/i, '');
   const obs0 = recepciones.map((r) => r.nota).filter(Boolean).join(' · ');
@@ -237,7 +240,6 @@ export async function descargarResumenRecepcionPdf(data: ResumenRecepcionData): 
   // ── DESGLOSE DE KG TOTAL — SOLO recepciones COMPARTIDAS ("EL BURRO": NAVIL / AUTANA) ──
   // Presentación 50/50 (MGG ↔ socio): la casiterita entra completa; la tasa (un ratio) no
   // cambia, solo se divide el total en dos mitades. Toma los totales del costo final.
-  const totDesglose = totales[totales.length - 1] ?? null;
   if (esRecepcionCompartida(grupo.nombre) && totDesglose) {
     const kgTot = round2(N(totDesglose.total_sno2_final));
     const valorTot = round2(N(totDesglose.total_moneda_final));

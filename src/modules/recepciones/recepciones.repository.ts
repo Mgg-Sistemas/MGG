@@ -1058,6 +1058,7 @@ export async function actualizarConciliacion(id: string, input: ConciliacionInpu
   const s = snapshotConcil(input);
   const res = await procesarResguardos(id, s.centros, actor, actorName ?? null);
   const p: Record<string, unknown> = {
+    ...(input.fecha ? { fecha: input.fecha } : {}),
     numero: Math.floor(Number(input.numero) || 0),
     centros: res.centros,
     peso_kg_total: input.peso_kg_total ?? null,

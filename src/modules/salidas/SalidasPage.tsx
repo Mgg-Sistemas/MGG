@@ -1515,7 +1515,7 @@ function SolicitudDetalleModal({
             <tr><td className="muted">🔧 Mantenimiento</td><td>
               {maquinaMant ? <>Para <strong>{maquinaMant}</strong></> : 'Para el mantenimiento de una máquina'}
               {entregaMaq
-                ? <> · entrega <strong className="mono">{entregaMaq.codigo}</strong> ({entregaMaq.estado === 'pendiente' ? 'por registrar en Maquinaria' : entregaMaq.estado === 'registrada' ? 'registrada en la bitácora' : entregaMaq.devolucion_estado === 'recibida' ? 'rechazada · ya volvió al inventario' : 'rechazada · devolución por recibir'})</>
+                ? <> · entrega <strong className="mono">{entregaMaq.codigo}</strong> ({entregaMaq.estado === 'pendiente' ? 'por registrar en Maquinaria' : entregaMaq.estado === 'registrada' ? 'registrada en la bitácora' : entregaMaq.estado === 'aceptada' ? 'aceptada sin servicio' : entregaMaq.devolucion_estado === 'recibida' ? 'rechazada · ya volvió al inventario' : 'rechazada · devolución por recibir'})</>
                 : sol.estado === 'ejecutada'
                   ? (entregaMaq === null ? <span style={{ color: 'var(--warning)' }}> · todavía no se avisó a Maquinaria</span> : null)
                   : <span className="muted"> · al ejecutarse le llega a Maquinaria</span>}

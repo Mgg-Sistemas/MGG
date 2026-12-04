@@ -1,3 +1,4 @@
+import { numeroDocumentoRecepcion, numeroRecepcionActual } from './numeroRecepcion';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -453,6 +454,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [conciliaciones, setConciliaciones] = useState<RecepcionConciliacion[]>([]);
   const [conciliacionOpen, setConciliacionOpen] = useState(false);
   const [totales, setTotales] = useState<RecepcionTotales[]>([]);
+  const numeroActual = numeroRecepcionActual(conciliaciones, totales);
   const [totalesOpen, setTotalesOpen] = useState(false);
   const [cerrarOpen, setCerrarOpen] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -555,7 +557,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
     const humedo = pesajes.reduce((sum, p) => sum + Number(p.total_neto_humedo ?? 0), 0);
     const seco = pesajes.reduce((sum, p) => sum + Number(p.total_neto_seco ?? 0), 0);
     const lineas = [
-      '📥 *RECEPCIÓN DE CASITERITA · RESUMEN*', `🏭 *${grupo.nombre}*`, '',
+      `📥 *RECEPCIÓN DE CASITERITA${numeroActual == null ? '' : ` N.º ${numeroActual}`} · RESUMEN*`, `🏭 *${grupo.nombre}*`, '',
       `📦 *Recepciones:* ${recepciones.length} · ${kgWhatsapp(recibido)} recibidos`,
     ];
     if (pesajes.length) lineas.push(`⚖ *Pesajes:* ${pesajes.length} · ${kgWhatsapp(humedo)} neto húmedo · ${kgWhatsapp(seco)} neto seco`);
@@ -569,7 +571,9 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
       lineas.push(`🧺 *Big Bags pesados:* ${bigBags('h')} en húmedo · ${bigBags('s')} en seco`);
       lineas.push(`⚖ *Peso bruto:* ${kgWhatsapp(pesoBruto('h'))} húmedo · ${kgWhatsapp(pesoBruto('s'))} seco`);
     }
-    const tasaFinal = Number(totales[0]?.tasa_final) || Number(conciliaciones[0]?.tasa) || 0;
+    const conciliacion = conciliaciones.find((c) => c.numero === numeroActual);
+    const total = totales.find((t) => t.numero === numeroActual);
+    const tasaFinal = Number(total?.tasa_final) || Number(conciliacion?.tasa) || 0;
     const tasasCierre = [...new Set(recepciones.map((r) => Number(r.tasa)).filter((tasa) => tasa > 0))];
     const usdKg = (tasa: number) => `USD ${n2(tasa)}/kg`;
     if (tasaFinal > 0) lineas.push(`💵 *Tasa final:* ${usdKg(tasaFinal)}`);
@@ -597,12 +601,10 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
     const humedad = humFinal.filter((h) => h.pct_humedad != null);
     if (humedad.length) lineas.push('', '*Humedad final*', ...humedad.map((h) =>
       `🔹 ${h.procedencia || 'Sin procedencia'} · ${porcentajeWhatsapp(Number(h.pct_humedad))}`));
-    const conciliacion = conciliaciones[0];
     if (conciliacion) {
       const faltante = conciliacion.kg_faltante == null ? '' : ` · faltante ${kgWhatsapp(Number(conciliacion.kg_faltante))}`;
       lineas.push(`📋 *Última conciliación:* N.º ${conciliacion.numero}${faltante}`);
     }
-    const total = totales[0];
     if (total) lineas.push(`📊 *Último total registrado:* N.º ${total.numero}${total.total_sno2_final == null ? '' : ` · SnO₂ final ${kgWhatsapp(Number(total.total_sno2_final))}`}`);
     return [...lineas, '', empresaWhatsapp].join('\n');
   }
@@ -729,13 +731,13 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
           onClose={() => setPesajeModal(null)} onSaved={async () => { setPesajeModal(null); await syncHumFinalSilencioso(); await reload(); }} />
       )}
       {conciliacionOpen && (
-        <ConciliacionModal grupoId={grupoId} conciliaciones={conciliaciones} recepciones={recepciones} canWrite={canWrite} actor={actor} miNombre={miNombre}
+        <ConciliacionModal numeroActual={numeroActual} grupoId={grupoId} conciliaciones={conciliaciones} recepciones={recepciones} canWrite={canWrite} actor={actor} miNombre={miNombre}
           netoSecoSum={pesajes.reduce((a, p) => a + Number(p.total_neto_seco ?? 0), 0)}
           netoHumedoSum={pesajes.reduce((a, p) => a + Number(p.total_neto_humedo ?? 0), 0)} subtotalesProc={subtotalesProcSeco}
           onReload={reload} onClose={() => setConciliacionOpen(false)} confirmar={setConfirmar} />
       )}
       {totalesOpen && (
-        <TotalesModal grupoId={grupoId} grupoNombre={grupo.nombre} totales={totales} recepciones={recepciones} canWrite={canWrite} actor={actor} miNombre={miNombre}
+        <TotalesModal numeroActual={numeroActual} grupoId={grupoId} grupoNombre={grupo.nombre} totales={totales} recepciones={recepciones} canWrite={canWrite} actor={actor} miNombre={miNombre}
           netoSecoSum={pesajes.reduce((a, p) => a + Number(p.total_neto_seco ?? 0), 0)}
           netoHumedoSum={pesajes.reduce((a, p) => a + Number(p.total_neto_humedo ?? 0), 0)} subtotalesProc={subtotalesProcSeco}
           mermaHumProv={(promedioCol(humProv.map((f) => pctHumProv(f.peso_humedo, f.peso_seco))) ?? 0) / 100 * pesajes.reduce((a, p) => a + Number(p.total_neto_humedo ?? 0), 0)}
@@ -743,7 +745,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
           onReload={reload} onClose={() => setTotalesOpen(false)} confirmar={setConfirmar} />
       )}
       {cerrarOpen && (
-        <CerrarRecepcionModal grupo={grupo} actor={actor} miNombre={miNombre} confirmar={setConfirmar}
+        <CerrarRecepcionModal numeroActual={numeroActual} grupo={grupo} actor={actor} miNombre={miNombre} confirmar={setConfirmar}
           datos={{ recepciones, minerales, analisis, humProv, humFinal, pesajes, conciliaciones, totales }}
           onCerrado={reload} onClose={() => setCerrarOpen(false)} />
       )}
@@ -1126,14 +1128,15 @@ function PesajeTabla({ titulo, bg, rows, lado, bigBag, totalNeto, subtotales, op
 const ROJO = 'var(--danger, #e5484d)';
 const VERDE = 'var(--success, #30a46c)';
 
-function ConciliacionModal({ grupoId, conciliaciones, recepciones, canWrite, actor, miNombre, netoSecoSum, netoHumedoSum, subtotalesProc, onReload, onClose, confirmar }: {
+function ConciliacionModal({ numeroActual, grupoId, conciliaciones, recepciones, canWrite, actor, miNombre, netoSecoSum, netoHumedoSum, subtotalesProc, onReload, onClose, confirmar }: {
+  numeroActual: number | null;
   grupoId: string; conciliaciones: RecepcionConciliacion[]; recepciones: Recepcion[]; canWrite: boolean; actor: string; miNombre: string;
   netoSecoSum: number; netoHumedoSum: number; subtotalesProc: Array<{ proc: string; kg: number }>;
   onReload: () => Promise<void>; onClose: () => void;
   confirmar: (c: { message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null) => void;
 }) {
   const [editor, setEditor] = useState<RecepcionConciliacion | 'nueva' | null>(null);
-  const nextNum = conciliaciones.reduce((m, c) => Math.max(m, c.numero), 0) + 1;
+  const nextNum = numeroDocumentoRecepcion(numeroActual, conciliaciones);
 
   if (editor) {
     return (
@@ -1208,6 +1211,10 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
   actor: string; miNombre: string; canWrite: boolean; netoSecoSum: number; netoHumedoSum: number; subtotalesProc: Array<{ proc: string; kg: number }>; onCancel: () => void; onSaved: () => void;
 }) {
   const [numero, setNumero] = useState(String(conciliacion?.numero ?? defaultNumero));
+  const [fecha, setFecha] = useState(() => {
+    const d = new Date(conciliacion?.fecha ?? Date.now());
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  });
   const [centros, setCentros] = useState<CentroRow[]>(() =>
     conciliacion
       ? conciliacion.centros.map((c) => ({
@@ -1280,7 +1287,7 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
     setSaving(true);
     try {
       // El neto seco YA NO entra desde la conciliación: entra al CERRAR la recepción.
-      const input = { grupo_id: grupoId, numero: numN, centros: centrosParsed, peso_kg_total: parseNum(pesoTotal), kg_peso_bolsas: parseNum(bolsas), muestras_laboratorio: parseNum(muestras), tasa: null, almacen_neto: null, nota };
+      const input = { grupo_id: grupoId, numero: numN, fecha: fecha ? new Date(fecha).toISOString() : undefined, centros: centrosParsed, peso_kg_total: parseNum(pesoTotal), kg_peso_bolsas: parseNum(bolsas), muestras_laboratorio: parseNum(muestras), tasa: null, almacen_neto: null, nota };
       if (conciliacion) await actualizarConciliacion(conciliacion.id, input, actor, miNombre);
       else await crearConciliacion(input, actor, miNombre);
       toast('Conciliación guardada', 'success');
@@ -1313,6 +1320,10 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
         <div className="form-row" style={{ maxWidth: 240 }}>
           <label>N° de Recepción</label>
           <input className="input mono" type="number" min={1} value={numero} onChange={(e) => setNumero(e.target.value)} disabled={!canWrite} placeholder="1" />
+        </div>
+        <div className="form-row" style={{ maxWidth: 260 }}>
+          <label>Fecha y hora de conciliación</label>
+          <input className="input" type="datetime-local" value={fecha} onChange={(e) => setFecha(e.target.value)} disabled={!canWrite} />
         </div>
       </div>
 
@@ -1483,7 +1494,8 @@ function DesgloseKgTotal({ kg, tasa, valor }: { kg: number; tasa: number | null;
   );
 }
 
-function TotalesModal({ grupoId, grupoNombre, totales, recepciones, canWrite, actor, miNombre, netoSecoSum, netoHumedoSum, subtotalesProc, mermaHumProv, mermaHumFinal, onReload, onClose, confirmar }: {
+function TotalesModal({ numeroActual, grupoId, grupoNombre, totales, recepciones, canWrite, actor, miNombre, netoSecoSum, netoHumedoSum, subtotalesProc, mermaHumProv, mermaHumFinal, onReload, onClose, confirmar }: {
+  numeroActual: number | null;
   grupoId: string; grupoNombre: string; totales: RecepcionTotales[]; recepciones: Recepcion[]; canWrite: boolean; actor: string; miNombre: string;
   netoSecoSum: number; netoHumedoSum: number; subtotalesProc: Array<{ proc: string; kg: number }>;
   mermaHumProv: number; mermaHumFinal: number;
@@ -1491,7 +1503,7 @@ function TotalesModal({ grupoId, grupoNombre, totales, recepciones, canWrite, ac
   confirmar: (c: { message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null) => void;
 }) {
   const [editor, setEditor] = useState<RecepcionTotales | 'nuevo' | null>(null);
-  const nextNum = totales.reduce((m, t) => Math.max(m, t.numero), 0) + 1;
+  const nextNum = numeroDocumentoRecepcion(numeroActual, totales);
 
   if (editor) {
     return (
@@ -1759,7 +1771,8 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
 }
 
 /* ───────────── CERRAR RECEPCIÓN · snapshot + histórico ───────────── */
-function CerrarRecepcionModal({ grupo, actor, miNombre, datos, confirmar, onCerrado, onClose }: {
+function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, confirmar, onCerrado, onClose }: {
+  numeroActual: number | null;
   grupo: RecepcionGrupo; actor: string; miNombre: string;
   datos: Record<string, unknown>;
   confirmar: (c: { message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null) => void;
@@ -1777,9 +1790,9 @@ function CerrarRecepcionModal({ grupo, actor, miNombre, datos, confirmar, onCerr
   const netoSeco = useMemo(() => pesajes.reduce((a, p) => a + Number(p.total_neto_seco ?? 0), 0), [pesajes]);
   const tasaFinal = useMemo(() => {
     const conTasa = totales.filter((t) => t.tasa_final != null);
-    const ult = conTasa.sort((a, b) => (b.numero ?? 0) - (a.numero ?? 0))[0];
+    const ult = numeroActual == null ? conTasa[0] : conTasa.find((t) => t.numero === numeroActual);
     return ult?.tasa_final ?? null;
-  }, [totales]);
+  }, [totales, numeroActual]);
   const valorNeto = netoSeco * Number(tasaFinal ?? 0);
 
   const cargar = useCallback(async () => {
@@ -1802,7 +1815,7 @@ function CerrarRecepcionModal({ grupo, actor, miNombre, datos, confirmar, onCerr
   }, []);
 
   function cerrar() {
-    const n = Math.floor(Number(numero) || 0);
+    const n = numeroActual ?? Math.floor(Number(numero) || 0);
     if (n <= 0) { toast('Indicá el número de la recepción', 'error'); return; }
     // Si hay neto seco con tasa final, exigimos almacén/subalmacén para la entrada al inventario.
     if (netoSeco > 0 && Number(tasaFinal ?? 0) > 0 && !almacenNeto) {
@@ -1842,7 +1855,7 @@ function CerrarRecepcionModal({ grupo, actor, miNombre, datos, confirmar, onCerr
         <div className="form-grid">
           <div className="form-row" style={{ maxWidth: 200 }}>
             <label>N° de Recepción</label>
-            <input className="input mono" type="number" min={1} value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="1" />
+            <input className="input mono" type="number" min={1} value={numeroActual ?? numero} readOnly={numeroActual != null} onChange={(e) => setNumero(e.target.value)} placeholder="1" />
           </div>
         </div>
 

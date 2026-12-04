@@ -31,7 +31,7 @@ export interface ItemEntrega {
  *  (inventario-salidas en el teléfono, salidas-adjuntos en la PC). */
 export interface FotoArchivo { path: string; filename: string; bucket?: string | null }
 
-export type EstadoEntrega = 'pendiente' | 'registrada' | 'rechazada';
+export type EstadoEntrega = 'pendiente' | 'registrada' | 'rechazada' | 'aceptada';
 export type OrigenEntrega = 'telefono' | 'pc';
 
 export interface EntregaAlmacen {

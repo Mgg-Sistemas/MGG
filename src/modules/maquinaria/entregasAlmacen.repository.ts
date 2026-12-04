@@ -170,6 +170,10 @@ export async function registrarEntrega(id: string, d: DatosRegistroEntrega): Pro
   return aEntrega(r);
 }
 
+export async function aceptarEntregaSinServicio(id: string): Promise<EntregaAlmacen> {
+  return rpc<EntregaAlmacen>('entrega_mantenimiento_aceptar_sin_servicio', { p_id: id }, 'No se pudo aceptar la entrega');
+}
+
 export async function rechazarEntrega(id: string, motivo: string): Promise<EntregaAlmacen> {
   const r = await rpc<Record<string, unknown>>('entrega_mantenimiento_rechazar', { p_id: id, p_motivo: motivo }, 'No se pudo rechazar la entrega.');
   return aEntrega(r);
