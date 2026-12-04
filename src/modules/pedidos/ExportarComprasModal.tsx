@@ -278,19 +278,25 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     ? ordenesDisponibles.length
     : ordenesDisponibles.filter((o) => soloOrdenesIds.has(o.key)).length;
 
-  // Resumen (siempre agrega las tres fuentes, niveles y cuentas a crédito OC/OS; respeta selección manual)
+  // Resumen (en DETALLADO + COTIZACIONES: refleja exclusivamente las OC y CS pendientes por pagar seleccionadas)
   const resumen: ResumenReporteCompras = useMemo(() => {
-    let ordFilt = filtrarFilasCompras(filasOrdenes, filtrosBase);
-    let itFilt = filtrarFilasCompras(filasItems, { ...filtrosBase, categoriasSel: categoriasSel.length ? categoriasSel : undefined });
-    const cot = departamentosSel.length ? (datos?.cotizaciones ?? []).filter((c) => departamentosSel.includes(c.departamento)) : (datos?.cotizaciones ?? []);
-    let credFilt = creditosActivos ? filtrarCreditosCompras(creditosCompras, filtrosBase) : [];
-    if (formato === 'detallado' && soloOrdenesIds !== null) {
-      ordFilt = ordFilt.filter((f) => soloOrdenesIds.has(claveOrdenFila(f)));
-      itFilt = itFilt.filter((f) => soloOrdenesIds.has(claveOrdenFila(f)));
-      credFilt = credFilt.filter((c) => soloOrdenesIds.has(c.id.replace(/^cred-/, '')));
+    if (formato === 'detallado') {
+      const ordPend = filtradas.map((f) => ({ ...f, clase_estado: 'pendiente' as const }));
+      const idsActivos = new Set(filtradas.map(claveOrdenFila));
+      const itFilt = filtrarFilasCompras(filasItems, { ...filtrosBase, categoriasSel: categoriasSel.length ? categoriasSel : undefined })
+        .filter((f) => idsActivos.has(claveOrdenFila(f)));
+      const cot = departamentosSel.length ? (datos?.cotizaciones ?? []).filter((c) => departamentosSel.includes(c.departamento)) : (datos?.cotizaciones ?? []);
+      const credFilt = creditosActivos
+        ? filtrarCreditosCompras(creditosCompras, filtrosBase).filter((c) => idsActivos.has(c.id.replace(/^cred-/, '')))
+        : [];
+      return resumenCompras(ordPend, itFilt, cot, tasaBcv, credFilt);
     }
+    const ordFilt = filtrarFilasCompras(filasOrdenes, filtrosBase);
+    const itFilt = filtrarFilasCompras(filasItems, { ...filtrosBase, categoriasSel: categoriasSel.length ? categoriasSel : undefined });
+    const cot = departamentosSel.length ? (datos?.cotizaciones ?? []).filter((c) => departamentosSel.includes(c.departamento)) : (datos?.cotizaciones ?? []);
+    const credFilt = creditosActivos ? filtrarCreditosCompras(creditosCompras, filtrosBase) : [];
     return resumenCompras(ordFilt, itFilt, cot, tasaBcv, credFilt);
-  }, [filasOrdenes, filasItems, creditosCompras, creditosActivos, filtrosBase, categoriasSel, departamentosSel, datos, tasaBcv, formato, soloOrdenesIds]);
+  }, [filasOrdenes, filasItems, creditosCompras, creditosActivos, filtrosBase, categoriasSel, departamentosSel, datos, tasaBcv, formato, filtradas]);
 
   // Resumen mostrado (ranking asc/desc)
   const resumenMostrado: ResumenReporteCompras = useMemo(() => {
