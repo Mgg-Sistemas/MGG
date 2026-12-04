@@ -561,14 +561,26 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(new Set())}>Ninguna</button>
               </div>
             </div>
-            <input
-              type="search"
-              className="form-control form-control-sm"
-              placeholder="🔍 Buscar orden por código, proveedor, departamento o estado..."
-              value={busquedaOrdenes}
-              onChange={(e) => setBusquedaOrdenes(e.target.value)}
-              style={{ marginBottom: '.45rem' }}
-            />
+            <div style={{ position: 'relative', margin: '.65rem 0' }}>
+              <svg
+                aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"
+                fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
+                className="muted"
+                style={{ position: 'absolute', left: '.85rem', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="m16 16 4 4" />
+              </svg>
+              <input
+                type="search"
+                className="input"
+                aria-label="Buscar órdenes y servicios por código, proveedor, departamento o estado"
+                placeholder="Buscar por código, proveedor, departamento o estado"
+                value={busquedaOrdenes}
+                onChange={(e) => setBusquedaOrdenes(e.target.value)}
+                style={{ width: '100%', minHeight: '44px', paddingInlineStart: '2.55rem' }}
+              />
+            </div>
             {cargando ? (
               <div className="muted" style={{ fontSize: '.78rem', padding: '.5rem 0' }}>Cargando órdenes del rango...</div>
             ) : ordenesFiltradasBuscador.length === 0 ? (
