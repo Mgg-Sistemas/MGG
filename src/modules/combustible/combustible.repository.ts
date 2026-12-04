@@ -869,81 +869,17 @@ export async function actualizarVehiculo(id: string, input: {
   descripcion?: string | null;
 }): Promise<void> {
   const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  // El nombre del vehículo es la LLAVE TEXTUAL con la que Maquinaria lee su horómetro,
-  // su kilometraje y su gasoil. Renombrarlo sin propagar dejaba el nombre viejo huérfano
-  // en los movimientos y en la ficha del equipo: así fue como 7 de 14 equipos quedaron
-  // sin ver su combustible. Se propaga a las tres tablas que lo referencian.
-  let nombreViejo: string | null = null;
-  let nombreNuevo: string | null = null;
   if (input.nombre !== undefined) {
-    const n = input.nombre.trim();
-    if (!n) throw new Error('El nombre no puede estar vacío.');
-    patch.nombre = n;
-    const { data: todos, error: aErr } = await supabase
-      .from('combustible_vehiculos').select('id, nombre');
-    if (aErr) throw aErr;
-    const filas = (todos ?? []) as Array<{ id: string; nombre: string | null }>;
-    const previo = filas.find((v) => v.id === id)?.nombre ?? null;
-    // Renombrar a un nombre que ya usa OTRO vehículo fundiría los dos historiales
-    // (y la cadena de horómetro, que se encadena por equipo) sin forma de deshacerlo.
-    const choque = filas.find((v) => v.id !== id && claveEquipo(v.nombre) === claveEquipo(n));
-    if (choque) {
-      throw new Error(
-        'Ya existe otro equipo llamado "' + (choque.nombre ?? '') + '". Si son el mismo, unificalos desde Sistemas: '
-        + 'renombrarlo acá fundiría los dos historiales de combustible y de horómetro.',
-      );
-    }
-    if (previo && claveEquipo(previo) !== claveEquipo(n)) { nombreViejo = previo; nombreNuevo = n; }
+    const nombre = input.nombre.trim();
+    if (!nombre) throw new Error('El nombre no puede estar vacío.');
+    patch.nombre = nombre;
   }
   if (input.descripcion !== undefined) patch.descripcion = input.descripcion?.trim() || null;
 
-  // ORDEN IMPORTANTE: primero se propaga y al final se renombra el vehículo. Si algo
-  // falla a mitad, el vehículo conserva el nombre VIEJO, así que al reintentar se
-  // vuelve a detectar el renombre y la propagación se repite (lo ya movido no vuelve
-  // a aparecer: es idempotente y converge). Al revés —renombrar primero— el reintento
-  // veía «el nombre ya es el nuevo», no propagaba nada y devolvía OK con el rastro
-  // huérfano intacto, que es justo el estado que dejó equipos sin ver su gasoil.
-  if (nombreViejo && nombreNuevo) await propagarNombreEquipo(nombreViejo, nombreNuevo);
-
-  const { error } = await supabase.from('combustible_vehiculos').update(patch).eq('id', id);
+  // El cambio de nombre propaga los vínculos y el historial en la misma transacción.
+  const { error } = await supabase.from('combustible_vehiculos').update(patch).eq('id', id).select('id').single();
+  if (error?.code === '23505') throw new Error('El nombre del equipo ya está en uso.');
   if (error) throw error;
-}
-
-/**
- * Lleva el nombre nuevo del vehículo a todo lo que lo referencia por texto: los
- * movimientos de tanque (de donde salen el horómetro y el consumo), el destino de las
- * solicitudes y la ficha del equipo en Maquinaria. Best-effort por tabla: si una falla,
- * se avisa cuál quedó sin actualizar en vez de dejar el rastro a medias en silencio.
- */
-async function propagarNombreEquipo(viejo: string, nuevo: string): Promise<void> {
-  const clave = claveEquipo(viejo);
-  const fallos: string[] = [];
-
-  /** Renombra por CLAVE normalizada: se leen los ids que apuntan al nombre viejo en
-   *  cualquier variante de mayúsculas o acentos y se actualizan por id. Con
-   *  .eq(viejo) se quedaban afuera justamente las variantes tecleadas a mano, que
-   *  son las que motivaron toda la Fase 2. */
-  async function renombrar(tabla: string, columna: string): Promise<boolean> {
-    const { data, error } = await supabase.from(tabla).select('id, ' + columna);
-    if (error) return false;
-    // El `select` es dinámico, así que PostgREST no puede tipar la fila: se pasa por unknown.
-    const ids = ((data ?? []) as unknown as Array<Record<string, unknown>>)
-      .filter((r) => claveEquipo(r[columna] as string) === clave)
-      .map((r) => r.id as string);
-    if (!ids.length) return true;                       // nada que mover: ya está al día
-    const { error: uErr } = await supabase.from(tabla).update({ [columna]: nuevo }).in('id', ids);
-    return !uErr;
-  }
-
-  if (!(await renombrar('combustible_tanque_movimientos', 'equipo'))) fallos.push('los movimientos de tanque');
-  if (!(await renombrar('combustible_solicitudes', 'destino'))) fallos.push('las solicitudes');
-  if (!(await renombrar('maquinaria_equipos', 'combustible_equipo'))) fallos.push('la ficha del equipo en Maquinaria');
-  if (fallos.length) {
-    throw new Error(
-      `El vehículo se renombró a "${nuevo}", pero no se pudo actualizar ${fallos.join(' ni ')}. `
-      + `Ahí sigue figurando "${viejo}": avisá a Sistemas para que lo corrija, o el equipo va a quedar sin su historial.`,
-    );
-  }
 }
 
 export async function setEstadoVehiculo(id: string, estado: 'activo' | 'inactivo'): Promise<void> {
