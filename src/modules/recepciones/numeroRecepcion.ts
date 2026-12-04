@@ -19,3 +19,7 @@ export function tituloRecepcionGeneral(numeros: Array<number | null | undefined>
   const etiqueta = oficiales.length === 1 ? ` N.º ${oficiales[0]}` : oficiales.length > 1 ? ` N.os ${oficiales.join(', ')}` : '';
   return `RECEPCIÓN GENERAL${etiqueta} · RESUMEN`;
 }
+
+export function numeroRecepcionParaResumen(conciliaciones: Documento[], totales: Documento[]) {
+  return numeroRecepcionActual(conciliaciones, []) ?? numeroRecepcionActual([], totales);
+}

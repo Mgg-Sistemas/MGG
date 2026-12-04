@@ -11,7 +11,7 @@
 //   GT_URL          → https://<ref-de-golden-touch>.supabase.co
 //   GT_SERVICE_KEY  → service_role de Golden Touch (NUNCA viaja al cliente)
 
-import { numeroRecepcionActual } from '../../../src/modules/recepciones/numeroRecepcion.ts';
+import { numeroRecepcionParaResumen } from '../../../src/modules/recepciones/numeroRecepcion.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -68,7 +68,7 @@ const FUENTES: Record<string, {
       const netoSeco = round2(pesadas.reduce((a, p) => a + num(p.neto_seco), 0));
       const grupos: CentroOut[] = (recepciones.length || netoHumedo || netoSeco)
         ? [{ id: 'golden-touch', nombre: 'Golden Touch', nRecepciones: recepciones.length, totalKg, netoHumedo, netoSeco,
-          numeroRecepcion: numeroRecepcionActual(conciliaciones, totales) }]
+          numeroRecepcion: numeroRecepcionParaResumen(conciliaciones, totales) }]
         : [];
       return { grupos, recepciones };
     },

@@ -6,7 +6,7 @@
    (RECEPCIÓN GLOBAL LABORATORIO) por mineral configurable.
    ============================================================ */
 import type { FechaResumenOrigen } from './fechaRecepcion';
-import { numeroRecepcionActual } from './numeroRecepcion';
+import { numeroRecepcionParaResumen } from './numeroRecepcion';
 import { supabase } from '@/shared/lib/supabase';
 import { registrarMovimiento } from '@/modules/inventario/movimientos.repository';
 import { createProducto, findBySku } from '@/modules/inventario/inventario.repository';
@@ -142,7 +142,7 @@ export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
   const centros = [...byId.values()]
     .map((c) => ({
       ...c, totalKg: round2(c.totalKg), netoHumedo: round2(c.netoHumedo), netoSeco: round2(c.netoSeco),
-      numeroRecepcion: numeroRecepcionActual(conciliaciones.filter((d) => d.grupo_id === c.id), totales.filter((d) => d.grupo_id === c.id)),
+      numeroRecepcion: numeroRecepcionParaResumen(conciliaciones.filter((d) => d.grupo_id === c.id), totales.filter((d) => d.grupo_id === c.id)),
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   return { centros, recepciones };
