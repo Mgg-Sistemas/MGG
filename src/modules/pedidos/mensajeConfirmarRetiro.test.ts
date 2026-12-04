@@ -105,3 +105,15 @@ describe('mensajeConfirmarRetiro (27-11-2026)', () => {
     expect(decodeURIComponent(url.split('text=')[1])).toBe(texto);
   });
 });
+
+
+it.each([
+  ['motocarga', 'MOTOCARGA'],
+  ['moto_delivery', 'MOTO DELIVERY'],
+])('muestra el tipo de moto guardado (%s) al volver a abrir el WhatsApp', (retiro_motorizado, etiqueta) => {
+  const historial = [{ evento: 'retiro_confirmado', at: '2026-11-27T14:41:00.000Z', actor: 'analista', retiro_motorizado }];
+  const texto = mensajeConfirmarRetiro({ ...base, entrega_modalidad: 'delivery', historial }, proveedor);
+  expect(texto).toContain(`*CONFIRMAR RETIRO POR SISTEMAS - ${etiqueta}*`);
+  expect(texto).toContain(`🚚 *Entrega:* ${etiqueta}`);
+  expect(texto).toContain(` · ${etiqueta}`);
+});

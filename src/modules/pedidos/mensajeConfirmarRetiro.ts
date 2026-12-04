@@ -1,3 +1,4 @@
+import { etiquetaRetiroMotorizado } from './retiroMotorizado';
 /* ============================================================
    MGG · Compras · WhatsApp al confirmar el retiro de una OC (27-11-2026)
    La OC está en «Pendiente por recibir». Cuando el analista toca
@@ -21,7 +22,7 @@ import { etiquetaSede } from './revisionAlmacen';
 type Confirmacion = Partial<Pick<Orden,
   'codigo' | 'oc_codigo' | 'entrega_modalidad' | 'retiro_confirmado_en' | 'retiro_confirmado_por'
   | 'urgente' | 'notas' | 'total' | 'moneda' | 'total_moneda' | 'almacen_destino'
-  | 'sede_destino' | 'unidad_solicitante'
+  | 'sede_destino' | 'unidad_solicitante' | 'historial'
 >>;
 
 /** Datos que no viven en la fila de la orden y los resuelve la página. */
@@ -65,8 +66,10 @@ export function mensajeConfirmarRetiro(
   if (!o.retiro_confirmado_en) return null;
 
   const cargaPesada = modalidad === 'carga_pesada';
+  const motorizado = cargaPesada ? undefined : etiquetaRetiroMotorizado(o.historial);
+  const etiqueta = cargaPesada ? 'Carga pesada' : motorizado ?? 'Delivery';
   const L: string[] = [
-    `*CONFIRMAR RETIRO POR SISTEMAS - ${cargaPesada ? 'CARGA PESADA' : 'DELIVERY'}*`,
+    `*CONFIRMAR RETIRO POR SISTEMAS - ${etiqueta.toUpperCase()}*`,
     SEPARADOR,
     '',
     `🔹 *ORDEN:* ${o.oc_codigo ?? o.codigo ?? '—'}`,
@@ -76,8 +79,8 @@ export function mensajeConfirmarRetiro(
   const direccion = (extra?.proveedorDireccion ?? '').trim();
   if (direccion) L.push(`📍 *Dirección:* ${direccion}`);
   L.push(o.urgente ? '🚨 *Requerimiento:* URGENTE' : '🟢 *Requerimiento:* Normal');
-  L.push(`🚚 *Entrega:* ${cargaPesada ? 'Carga pesada' : 'Delivery'}`);
-  L.push(cargaPesada ? '🚛 *CARGA PESADA*' : '🛵 *DELIVERY*');
+  L.push(`🚚 *Entrega:* ${etiqueta}`);
+  L.push(cargaPesada ? '🚛 *CARGA PESADA*' : `🛵 *${etiqueta.toUpperCase()}*`);
   const solicita = [(extra?.solicita ?? '').trim(), (o.unidad_solicitante ?? '').trim()].filter(Boolean).join(' · ');
   if (solicita) L.push(`👤 *Solicita:* ${solicita}`);
   const analista = (extra?.analista ?? '').trim();
@@ -95,6 +98,6 @@ export function mensajeConfirmarRetiro(
   L.push('', '📦 *Productos:* NO se muestran aquí · para verlos, *revise el sistema*.', '', SEPARADOR);
   const quien = (confirmadoPor ?? o.retiro_confirmado_por ?? '').trim();
   L.push(`✅ *Retiro confirmado:*${quien ? ` ${quien} ·` : ''} 🕒 ${fechaHora(o.retiro_confirmado_en)}`);
-  L.push(PIE);
+  L.push(motorizado ? PIE.replace(/Delivery$/, motorizado) : PIE);
   return L.join('\n');
 }

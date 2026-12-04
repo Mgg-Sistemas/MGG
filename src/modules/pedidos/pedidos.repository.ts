@@ -1,3 +1,4 @@
+import type { RetiroMotorizado } from './retiroMotorizado';
 import { validarPagoTecnologico } from './serviciosTecnologicos';
 import { importeRecepcionComprada } from './recepcionExcedentes';
 import { cantidadEnUso, costoPorUnidadDeUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
@@ -3577,7 +3578,7 @@ export async function marcarPagadaSinCaja(input: { orden: Orden; motivo: string;
  * hasta que el analista confirma el retiro y quién entrega (Delivery, Carga pesada o Con
  * entrega a domicilio). Recién entonces la ve la flota que toca. Queda en la trazabilidad.
  */
-export async function confirmarRetiroOc(o: Orden, modalidad: EntregaModalidad, actorEmail: string): Promise<Orden> {
+export async function confirmarRetiroOc(o: Orden, modalidad: EntregaModalidad, actorEmail: string, retiroMotorizado?: RetiroMotorizado | null): Promise<Orden> {
   if (o.estado !== 'pagada') throw new Error('Solo se confirma el retiro de una orden pagada.');
   if (o.recibida_en) throw new Error('Esta orden ya se recibió en el almacén.');
   if (o.retiro_confirmado_en) throw new Error('El retiro de esta orden ya estaba confirmado.');
@@ -3586,7 +3587,7 @@ export async function confirmarRetiroOc(o: Orden, modalidad: EntregaModalidad, a
     entrega_modalidad: modalidad,
     retiro_confirmado_en: ahora,
     retiro_confirmado_por: actorEmail,
-    historial: appendHistorial(o, 'retiro_confirmado', actorEmail, { motivo: etiquetaEntrega(modalidad), entrega_modalidad: modalidad }),
+    historial: appendHistorial(o, 'retiro_confirmado', actorEmail, { motivo: etiquetaEntrega(modalidad), entrega_modalidad: modalidad, retiro_motorizado: modalidad === 'delivery' ? retiroMotorizado : null }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).is('retiro_confirmado_en', null).select('*').maybeSingle();
   if (error) throw error;

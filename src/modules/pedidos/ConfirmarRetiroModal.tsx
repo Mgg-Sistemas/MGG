@@ -1,3 +1,4 @@
+import { SelectorRetiroMotorizado, type RetiroMotorizado } from './retiroMotorizado';
 /* ============================================================
    MGG · Compras · Confirmar el retiro de una OC pagada (06-11-2026)
    La OC pagada espera en «Pendientes por recibir». El analista confirma que se va a
@@ -19,15 +20,18 @@ export function ConfirmarRetiroModal({ orden, proveedorNombre, actorEmail, onClo
 }) {
   // Lo que se indicó al pagar viene marcado; el analista lo confirma o lo cambia.
   const [modalidad, setModalidad] = useState<EntregaModalidad | null>(orden.entrega_modalidad ?? null);
+  const [retiroMotorizado, setRetiroMotorizado] = useState<RetiroMotorizado | null>(null);
+  const requiereMoto = modalidad === 'delivery' && !retiroMotorizado;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codigo = orden.oc_codigo ?? orden.codigo;
 
   async function confirmar() {
     if (!modalidad) { setError('Indica quién entrega: Delivery, Carga pesada o Con entrega a domicilio.'); return; }
+    if (requiereMoto || saving) return;
     setSaving(true); setError(null);
     try {
-      onHecho(await confirmarRetiroOc(orden, modalidad, actorEmail));
+      onHecho(await confirmarRetiroOc(orden, modalidad, actorEmail, retiroMotorizado));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudo confirmar el retiro');
       setSaving(false);
@@ -37,7 +41,7 @@ export function ConfirmarRetiroModal({ orden, proveedorNombre, actorEmail, onClo
   return (
     <Modal title={`Confirmar retiro · ${codigo}`} size="md" onClose={onClose} footer={<>
       <button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-      <button className="btn btn-primary" onClick={() => void confirmar()} disabled={saving || !modalidad}>
+      <button className="btn btn-primary" onClick={() => void confirmar()} disabled={saving || !modalidad || requiereMoto}>
         {saving ? 'Guardando…' : '✓ Confirmar retiro'}
       </button>
     </>}>
@@ -64,6 +68,9 @@ export function ConfirmarRetiroModal({ orden, proveedorNombre, actorEmail, onClo
           ))}
         </div>
       </div>
+      {modalidad === 'delivery' && (
+        <SelectorRetiroMotorizado valor={retiroMotorizado} onChange={setRetiroMotorizado} disabled={saving} />
+      )}
       {error && <p style={{ color: 'var(--danger)', fontSize: '.85rem' }}>{error}</p>}
     </Modal>
   );
