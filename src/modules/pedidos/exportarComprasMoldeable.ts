@@ -918,8 +918,8 @@ export async function construirComprasPdf(
     y += 24;
   }
 
-  // 5. LISTADO DE COMPRAS PENDIENTES CON ANALISTA, CÓDIGO Y MONTOS
-  if (incluyeDetalle(meta) && meta.ambito !== 'creditos') {
+  // 5. LISTADO DE COMPRAS PENDIENTES CON ANALISTA, CÓDIGO Y MONTOS (solo en Consolidado/Híbrido; en DETALLADO + COTIZACIONES se muestran las fichas)
+  if (incluyeDetalle(meta) && meta.formato !== 'detallado' && meta.ambito !== 'creditos') {
     if (y + 60 > PAGE_H - MARGIN) {
       doc.addPage();
       y = MARGIN;
