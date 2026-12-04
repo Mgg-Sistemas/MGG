@@ -14,6 +14,7 @@ import {
 } from './recepciones.repository';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 import { empresaWhatsapp, kgWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
+import { filtrarRecepcionesPorPeso, MostrarRecepcionesCero } from './MostrarRecepcionesCero';
 
 const SISTEMA_EXTERNO = 'golden-touch';
 
@@ -157,6 +158,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const [guardando, setGuardando] = useState(false);
   const [verSnap, setVerSnap] = useState<ResumenSnapshot | null>(null);
   const [seleccion, setSeleccion] = useState<Record<string, boolean>>({});
+  const [mostrarCeros, setMostrarCeros] = useState(false);
 
   const cargarLocal = useCallback(async () => { const d = await resumenGeneralLocal(); setLocal(d.centros); setLocalRecs(d.recepciones); }, []);
   const cargarSnapshots = useCallback(async () => { try { setSnapshots(await listResumenSnapshots()); } catch { /* no bloquea el resumen */ } }, []);
@@ -387,8 +389,11 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
 
       {/* ───────── Histórico consolidado de TODAS las recepciones (MGG + externo) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
-        <div className="card-title">📜 Historial de los centros seleccionados <span className="badge" style={{ marginLeft: '.35rem' }}>Solo lectura</span></div>
-        {loading ? <p className="hint muted">Cargando…</p> : <HistorialTable filas={historial} />}
+        <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.5rem' }}>
+          <span>📜 Historial de los centros seleccionados <span className="badge" style={{ marginLeft: '.35rem' }}>Solo lectura</span></span>
+          <MostrarRecepcionesCero marcado={mostrarCeros} onChange={setMostrarCeros} />
+        </div>
+        {loading ? <p className="hint muted">Cargando…</p> : <HistorialTable filas={filtrarRecepcionesPorPeso(historial, mostrarCeros)} />}
       </div>
 
       {/* ───────── Recepciones GUARDADAS (snapshots del resumen por centro) ───────── */}
