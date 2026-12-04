@@ -199,13 +199,27 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
-  // Listado base (antes de la selección manual en DETALLADO + COTIZACIONES)
+  // Listado base (en DETALLADO + COTIZACIONES: solo OC y CS pendientes por pagar en el rango de fechas)
   const filasSoloCreditos = useMemo(() => normalizarFilasSoloCreditos(creditosCompras), [creditosCompras]);
-  const filasDetalle = ambito === 'creditos' ? filasSoloCreditos : ambito === 'ordenes' ? filasOrdenes : filasItems;
+  const filasPendientesPorPagarRango = useMemo(() => {
+    const unicas = [...new Map((datos?.filasComprasPorPagar ?? []).map((f) => [f.id, f])).values()];
+    return unicas.filter((f) =>
+      (f.tipo_compra === 'orden' || f.tipo_compra === 'servicio') &&
+      (!desde || !f.fecha || f.fecha >= desde) &&
+      (!hasta || !f.fecha || f.fecha <= hasta),
+    );
+  }, [datos?.filasComprasPorPagar, desde, hasta]);
+  const filasDetalle = formato === 'detallado'
+    ? filasPendientesPorPagarRango
+    : ambito === 'creditos'
+      ? filasSoloCreditos
+      : ambito === 'ordenes'
+        ? filasOrdenes
+        : filasItems;
   const filtradasBase = useMemo(() => filtrarFilasCompras(filasDetalle, {
     ...filtrosBase,
-    categoriasSel: ambito === 'items' && categoriasSel.length ? categoriasSel : undefined,
-  }), [filasDetalle, filtrosBase, categoriasSel, ambito]);
+    categoriasSel: ambito === 'items' && formato !== 'detallado' && categoriasSel.length ? categoriasSel : undefined,
+  }), [filasDetalle, filtrosBase, categoriasSel, ambito, formato]);
 
   // Catálogo de órdenes/servicios únicos disponibles en el rango para el selector dinámico
   const ordenesDisponibles = useMemo(() => {
@@ -537,7 +551,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
           <div style={{ ...surf2, borderColor: 'var(--primary, #f97316)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.4rem', marginBottom: '.45rem' }}>
               <span style={{ ...tituloSec, display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-                ☑️ Órdenes y servicios a mostrar en DETALLADO + COTIZACIONES
+                ☑️ OC y CS pendientes por pagar en DETALLADO + COTIZACIONES
                 <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(249, 115, 22, 0.2)', color: '#fb923c' }}>
                   {cantidadOrdenesSel} de {ordenesDisponibles.length}
                 </span>

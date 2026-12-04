@@ -204,10 +204,6 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
       ['Clasificación', texto(o.clasificacion)],
       ['Finalidad', texto(o.finalidad || o.motivo)],
       ['Notas', texto(o.notas)],
-      ['Aprobación de solicitud', fechaActor(o.aprobada_en, quien(o.aprobada_por))],
-      ['Analista y creación OC', fechaActor(o.oc_creada_en, quien(o.oc_creada_por))],
-      ['Confirmación de orden', fechaActor(o.oc_aprobada_en, quien(o.oc_aprobada_por))],
-      ['Emisión de la orden', fechaActor(o.oc_emitida_en, quien(o.oc_emitida_por))],
       ['Almacén destino', texto(o.almacen_destino)],
       ['Modalidad de entrega', texto(datos.modalidad_entrega ?? datos.sede_entrega)],
     ];
@@ -641,10 +637,10 @@ export function agregarFichasComprasPdf(
         y += jH + 10;
       }
 
-      // 4. Trazabilidad de Solicitud y Aprobación
+      // 4. Datos de la solicitud
       const solFilas = oc.solicitudFilas.filter(([, v]) => v.trim());
       if (solFilas.length) {
-        tituloBloque('Solicitud y trazabilidad');
+        tituloBloque('Datos de la solicitud');
         tabla(doc, {
           startY: y,
           margin: { top: margen + 50, left: margen, right: margen, bottom: 28 },
@@ -805,25 +801,6 @@ export function agregarFichasComprasPdf(
         }
       }
 
-      // 10. Historial cronológico
-      const histFilas = oc.historialFilas.filter(([, v]) => v.trim());
-      if (histFilas.length) {
-        tituloBloque('Historial de movimientos');
-        tabla(doc, {
-          startY: y,
-          margin: { top: margen + 50, left: margen, right: margen, bottom: 28 },
-          head: [['Fecha y hora', 'Evento / Responsable']],
-          body: histFilas.map(([k, v]) => [pdfSafe(k), pdfSafe(v)]),
-          theme: 'grid',
-          rowPageBreak: 'avoid',
-          styles: { fontSize: 7.8, cellPadding: { top: 2.5, bottom: 2.5, left: 6, right: 6 }, textColor: colores.TINTA, lineColor: colores.BORDE, lineWidth: 0.3 },
-          headStyles: { fillColor: PIZARRA, textColor: 255, fontStyle: 'bold' },
-          alternateRowStyles: { fillColor: FONDO_ALT },
-          columnStyles: { 0: { cellWidth: 115, fontStyle: 'bold' } },
-          didDrawPage: () => encabezado(false),
-        });
-        y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 10;
-      }
       continue;
     }
 

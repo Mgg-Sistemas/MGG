@@ -65,7 +65,7 @@ export interface MetadatosExportacionCompras {
   incluirCreditos?: boolean;
 }
 
-const incluyeResumen = (m: MetadatosExportacionCompras) => m.formato === 'resumen' || m.formato === 'hibrido' || m.formato === 'detallado';
+const incluyeResumen = (m: MetadatosExportacionCompras) => m.formato === 'resumen' || m.formato === 'hibrido';
 const incluyeDetalle = (m: MetadatosExportacionCompras) => m.formato === 'detallado' || m.formato === 'hibrido';
 
 /** Valor crudo de una columna (clave→campo de la fila). */
