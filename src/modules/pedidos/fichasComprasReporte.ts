@@ -447,6 +447,7 @@ export function agregarFichasComprasPdf(
   empresa: string | { nombre: string; rif?: string },
   colores: { NARANJA: Color; VERDE: Color; TINTA: Color; BORDE: Color },
   marca?: { ancho: number; dibujar: (x: number, y: number) => void },
+  initialY?: number,
 ) {
   const empresaNombre = typeof empresa === 'string' ? empresa : empresa.nombre;
   const empresaRif = typeof empresa === 'string' ? '' : (empresa.rif ?? '');
@@ -459,26 +460,55 @@ export function agregarFichasComprasPdf(
   const FONDO_ELEGIDA: Color = [240, 253, 244];
   const ROJO_URG: Color = [220, 53, 69];
 
-  for (const ficha of fichas) {
-    doc.addPage();
+  for (const [fichaIdx, ficha] of fichas.entries()) {
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
     const uw = pageW - margen * 2;
+    const continuarEnPrimera = fichaIdx === 0 && initialY != null && initialY + 170 < pageH - 30;
+    if (!continuarEnPrimera) {
+      doc.addPage();
+    }
     const paginasConEncabezado = new Set<number>();
 
     // Membrete estilo Orden de Compra (OC) + Corporativo
-    const encabezado = (esPrimera = false) => {
+    const encabezado = (esPrimera = false, yInicio = margen) => {
       const pagina = doc.getCurrentPageInfo().pageNumber;
       if (paginasConEncabezado.has(pagina)) return;
       paginasConEncabezado.add(pagina);
 
+      const enContinuacionMismaPag = esPrimera && continuarEnPrimera;
+      if (enContinuacionMismaPag) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(13.5);
+        doc.setTextColor(...colores.TINTA);
+        doc.text(pdfSafe(ficha.tipo.toUpperCase()), margen, yInicio + 12);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.8);
+        doc.setTextColor(...GRIS_TEXTO);
+        const refTxt = ficha.ocDetalle?.refSolicitud && ficha.ocDetalle.refSolicitud !== 'Directo'
+          ? `N° ${ficha.codigo}  ·  Ref. solicitud: ${ficha.ocDetalle.refSolicitud}`
+          : `N° ${ficha.codigo}`;
+        doc.text(pdfSafe(refTxt), margen, yInicio + 24);
+
+        if (ficha.ocDetalle?.emitida || ficha.fecha) {
+          doc.setFontSize(8.3);
+          doc.text(pdfSafe(`Emitida: ${ficha.ocDetalle?.emitida || ficha.fecha}`), pageW - margen, yInicio + 24, { align: 'right' });
+        }
+
+        doc.setDrawColor(...colores.NARANJA);
+        doc.setLineWidth(1.4);
+        doc.line(margen, yInicio + 30, pageW - margen, yInicio + 30);
+        return;
+      }
+
       const x = margen + (marca ? marca.ancho + 12 : 0);
-      marca?.dibujar(margen, margen - 2);
+      marca?.dibujar(margen, yInicio - 2);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(16);
       doc.setTextColor(...colores.TINTA);
-      doc.text(pdfSafe(ficha.tipo.toUpperCase()), x, margen + 13);
+      doc.text(pdfSafe(ficha.tipo.toUpperCase()), x, yInicio + 13);
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
@@ -486,33 +516,34 @@ export function agregarFichasComprasPdf(
       const refTxt = ficha.ocDetalle?.refSolicitud && ficha.ocDetalle.refSolicitud !== 'Directo'
         ? `N° ${ficha.codigo}  ·  Ref. solicitud: ${ficha.ocDetalle.refSolicitud}`
         : `N° ${ficha.codigo}`;
-      doc.text(pdfSafe(refTxt), x, margen + 27);
+      doc.text(pdfSafe(refTxt), x, yInicio + 27);
 
       if (ficha.ocDetalle?.emitida || ficha.fecha) {
         doc.setFontSize(8.5);
-        doc.text(pdfSafe(`Emitida: ${ficha.ocDetalle?.emitida || ficha.fecha}`), pageW - margen, margen + 27, { align: 'right' });
+        doc.text(pdfSafe(`Emitida: ${ficha.ocDetalle?.emitida || ficha.fecha}`), pageW - margen, yInicio + 27, { align: 'right' });
       }
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
       doc.setTextColor(...colores.NARANJA);
-      doc.text(pdfSafe(`${empresaNombre}${empresaRif ? ` · RIF ${empresaRif}` : ''}`), pageW - margen, margen + 10, { align: 'right' });
+      doc.text(pdfSafe(`${empresaNombre}${empresaRif ? ` · RIF ${empresaRif}` : ''}`), pageW - margen, yInicio + 10, { align: 'right' });
 
       // Línea naranja corporativa estilo OC
       doc.setDrawColor(...colores.NARANJA);
       doc.setLineWidth(1.4);
-      doc.line(margen, margen + 36, pageW - margen, margen + 36);
+      doc.line(margen, yInicio + 36, pageW - margen, yInicio + 36);
 
       if (!esPrimera) {
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(7.2);
         doc.setTextColor(...GRIS_CLARO);
-        doc.text(pdfSafe(`Continuación · ${ficha.tipo} ${ficha.codigo}`), pageW - margen, margen + 44, { align: 'right' });
+        doc.text(pdfSafe(`Continuación · ${ficha.tipo} ${ficha.codigo}`), pageW - margen, yInicio + 44, { align: 'right' });
       }
     };
 
-    encabezado(true);
-    let y = margen + 46;
+    const yBase = continuarEnPrimera ? (initialY as number) + 8 : margen;
+    encabezado(true, yBase);
+    let y = continuarEnPrimera ? yBase + 40 : margen + 46;
 
     const asegurarEspacio = (necesario: number) => {
       if (y + necesario > pageH - 30) {

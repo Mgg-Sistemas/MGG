@@ -1188,7 +1188,7 @@ export async function construirComprasPdf(
   if (meta.formato === 'detallado') {
     agregarFichasComprasPdf(doc, autoTable, fichas, MARGIN, { nombre: idEmp.nombre, rif: idEmp.rif }, colores, logo ? {
       ancho: anchoLogoPdf(34), dibujar: (x, y) => dibujarLogoPdf(doc, logo, x, y, 34),
-    } : undefined);
+    } : undefined, y);
   }
 
   const numPaginas = doc.getNumberOfPages();
