@@ -138,7 +138,7 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
         ['Almacén destino', texto(o.almacen_destino)], ['Modalidad de entrega', texto(datos.modalidad_entrega ?? datos.sede_entrega)],
       ] },
       { titulo: 'Ítems de la orden', filas: filasItems(o.items ?? [], o.total_moneda) },
-      { titulo: 'Detalle del servicio', filas: ((datos.detalle_servicio ?? []) as DetalleServicioItem[]).map((i) => [i.parte, [i.descripcion, monto(i.precio, o.total_moneda)].filter(Boolean).join(' · ')]) },
+      { titulo: 'Detalle del servicio', filas: ((datos.detalle_servicio ?? []) as DetalleServicioItem[]).map((i) => [texto(registro(i).parte ?? registro(i).nombre), [i.descripcion, monto(i.precio, o.total_moneda)].filter(Boolean).join(' · ')]) },
       { titulo: 'Pago, crédito y recepción', filas: [
         ['Total', monto(o.total, o.total_moneda)], ['Total en divisa', monto(o.total_divisa)],
         ['IVA', monto(o.iva_monto, o.total_moneda)], ['IGTF', monto(o.igtf_monto, o.total_moneda)],
