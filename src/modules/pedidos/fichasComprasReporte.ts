@@ -460,13 +460,19 @@ export function agregarFichasComprasPdf(
   const FONDO_ELEGIDA: Color = [240, 253, 244];
   const ROJO_URG: Color = [220, 53, 69];
 
-  for (const [fichaIdx, ficha] of fichas.entries()) {
+  let yCursor = initialY;
+  for (const [, ficha] of fichas.entries()) {
     const pageW = doc.internal.pageSize.getWidth();
     const pageH = doc.internal.pageSize.getHeight();
     const uw = pageW - margen * 2;
-    const continuarEnPrimera = fichaIdx === 0 && initialY != null && initialY + 170 < pageH - 30;
-    if (!continuarEnPrimera) {
+    const continuarEnMismaPag = yCursor != null && yCursor + 150 < pageH - 30;
+    if (!continuarEnMismaPag) {
       doc.addPage();
+    } else {
+      // Separador sutil entre la sección anterior / ficha previa y la nueva ficha en la misma página
+      doc.setDrawColor(...colores.BORDE);
+      doc.setLineWidth(0.7);
+      doc.line(margen, (yCursor as number) + 4, pageW - margen, (yCursor as number) + 4);
     }
     const paginasConEncabezado = new Set<number>();
 
@@ -476,7 +482,7 @@ export function agregarFichasComprasPdf(
       if (paginasConEncabezado.has(pagina)) return;
       paginasConEncabezado.add(pagina);
 
-      const enContinuacionMismaPag = esPrimera && continuarEnPrimera;
+      const enContinuacionMismaPag = esPrimera && continuarEnMismaPag;
       if (enContinuacionMismaPag) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(13.5);
@@ -541,9 +547,9 @@ export function agregarFichasComprasPdf(
       }
     };
 
-    const yBase = continuarEnPrimera ? (initialY as number) + 8 : margen;
+    const yBase = continuarEnMismaPag ? (yCursor as number) + 12 : margen;
     encabezado(true, yBase);
-    let y = continuarEnPrimera ? yBase + 40 : margen + 46;
+    let y = continuarEnMismaPag ? yBase + 40 : margen + 46;
 
     const asegurarEspacio = (necesario: number) => {
       if (y + necesario > pageH - 30) {
@@ -832,6 +838,7 @@ export function agregarFichasComprasPdf(
         }
       }
 
+      yCursor = y;
       continue;
     }
 
@@ -858,5 +865,6 @@ export function agregarFichasComprasPdf(
       });
       y = (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 9;
     }
+    yCursor = y;
   }
 }
