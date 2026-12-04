@@ -11,7 +11,6 @@ import { resolvedorNombresUsuarios } from '@/shared/lib/useNombreUsuario';
 const EMAIL_JEFA_ADMIN = 'jhzgcontabilidad@gmail.com';
 /** Correo del Gerente General (JESUS LOZADA), dueño de firma.png. */
 const EMAIL_GERENTE = 'mineralgroupguayanaca@gmail.com';
-import { INICIO_LISTA_AUTORIZADOS } from '@/modules/salidas/autorizanteSalida';
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, anchoUtilPdf, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
 import { descuentoEfectivo } from './ofertas.repository';
@@ -517,8 +516,7 @@ export async function descargarOrdenCompraPdf(ordenId: string): Promise<void> {
   const firmaCargada = aprobadaPorGG && correoAprobo
     ? await import('@/modules/usuarios/autorizados.repository').then((m) => m.firmaDeCorreo(correoAprobo)).catch(() => null)
     : null;
-  const aproboOtroAutorizado = !!correoAprobo && !aproboJefaAdmin && correoAprobo !== EMAIL_GERENTE
-    && !!orden.oc_aprobada_en && new Date(orden.oc_aprobada_en).getTime() >= new Date(INICIO_LISTA_AUTORIZADOS).getTime();
+  const aproboOtroAutorizado = !!correoAprobo && !aproboJefaAdmin && correoAprobo !== EMAIL_GERENTE;
   const firmaMostrar = firmaCargada?.dataUrl
     ?? (aproboJefaAdmin ? firmaLeydisDataUrl : aproboOtroAutorizado ? null : firmaDataUrl);
   const firmaFmt = firmaCargada?.formato ?? (aproboJefaAdmin ? 'JPEG' : 'PNG');
