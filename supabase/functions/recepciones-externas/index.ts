@@ -11,6 +11,8 @@
 //   GT_URL          → https://<ref-de-golden-touch>.supabase.co
 //   GT_SERVICE_KEY  → service_role de Golden Touch (NUNCA viaja al cliente)
 
+import { numeroRecepcionActual } from '../../../src/modules/recepciones/numeroRecepcion.ts';
+
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -34,7 +36,8 @@ async function getRows<T>(base: string, key: string, path: string): Promise<T[]>
   return Array.isArray(data) ? (data as T[]) : [];
 }
 
-interface CentroOut { id: string; nombre: string; nRecepciones: number; totalKg: number; netoHumedo: number; netoSeco: number }
+interface CentroOut { id: string; nombre: string; nRecepciones: number; totalKg: number; netoHumedo: number; netoSeco: number; numeroRecepcion?: number | null }
+interface DocumentoRecepcion { numero: number; created_at: string; updated_at?: string | null }
 interface FilaOut { id: string; item: number; fecha: string; peso_kg: number; procedencia: string; centro: string; nota: string }
 
 // Registro de sistemas externos: etiqueta, secretos (URL + service key) y un ADAPTADOR
@@ -50,9 +53,11 @@ const FUENTES: Record<string, {
     url: () => Deno.env.get('GT_URL'),
     key: () => Deno.env.get('GT_SERVICE_KEY'),
     cargar: async (base, key) => {
-      const [lab, pesadas] = await Promise.all([
+      const [lab, pesadas, conciliaciones, totales] = await Promise.all([
         getRows<{ item: number; fecha_hora: string; peso_kg: number; procedencia: string; observacion: string | null }>(base, key, 'recepciones_lab?select=item,fecha_hora,peso_kg,procedencia,observacion&order=fecha_hora.desc&limit=100000'),
         getRows<{ neto_humedo: number | null; neto_seco: number | null }>(base, key, 'recepciones_pesadas?select=neto_humedo,neto_seco&limit=100000'),
+        getRows<DocumentoRecepcion>(base, key, 'recepciones_conciliaciones?select=numero,created_at,updated_at'),
+        getRows<DocumentoRecepcion>(base, key, 'recepciones_totales?select=numero,created_at,updated_at'),
       ]);
       const recepciones: FilaOut[] = lab.map((r, i) => ({
         id: `lab-${r.item ?? i}`, item: num(r.item), fecha: r.fecha_hora, peso_kg: round2(num(r.peso_kg)),
@@ -62,7 +67,8 @@ const FUENTES: Record<string, {
       const netoHumedo = round2(pesadas.reduce((a, p) => a + num(p.neto_humedo), 0));
       const netoSeco = round2(pesadas.reduce((a, p) => a + num(p.neto_seco), 0));
       const grupos: CentroOut[] = (recepciones.length || netoHumedo || netoSeco)
-        ? [{ id: 'golden-touch', nombre: 'Golden Touch', nRecepciones: recepciones.length, totalKg, netoHumedo, netoSeco }]
+        ? [{ id: 'golden-touch', nombre: 'Golden Touch', nRecepciones: recepciones.length, totalKg, netoHumedo, netoSeco,
+          numeroRecepcion: numeroRecepcionActual(conciliaciones, totales) }]
         : [];
       return { grupos, recepciones };
     },

@@ -15,6 +15,7 @@ import {
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 import { empresaWhatsapp, kgWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
 import { filtrarRecepcionesPorPeso, MostrarRecepcionesCero } from './MostrarRecepcionesCero';
+import { tituloRecepcionGeneral } from './numeroRecepcion';
 
 const SISTEMA_EXTERNO = 'golden-touch';
 
@@ -181,7 +182,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   useEffect(() => { void cargarExterno(); }, [cargarExterno]);
   useEffect(() => { void cargarAlias(); }, [cargarAlias]);
   useEffect(() => { void cargarSnapshots(); }, [cargarSnapshots]);
-  useRealtime(['recepciones', 'recepcion_pesajes', 'recepcion_grupos'], cargarLocal);
+  useRealtime(['recepciones', 'recepcion_pesajes', 'recepcion_grupos', 'recepcion_conciliaciones', 'recepcion_totales'], cargarLocal);
   useRealtime(['recepciones_centro_alias'], cargarAlias);
   useRealtime(['recepcion_resumen_snapshots'], cargarSnapshots);
 
@@ -222,7 +223,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const sinDatos = !centrosTotales.some(tieneDatos);
   const centrosConRecep = centrosTotales.filter((c) => c.nRecepciones > 0).length;
   const mensaje = [
-    '📥 *RECEPCIÓN GENERAL · RESUMEN*', '',
+    `📥 *${tituloRecepcionGeneral(centrosTotales.map((c) => c.numeroRecepcion))}*`, '',
     `📦 *Recepciones:* ${totales.nRecepciones}`,
     `⚖ *Total recibido:* ${kgWhatsapp(totales.totalKg)}`,
     `💧 *Neto húmedo:* ${kgWhatsapp(totales.netoHumedo)}`,
@@ -230,7 +231,8 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     '', '*Centros seleccionados*',
     ...centrosTotales.map((c, i) => {
       const sistema = i < localVisible.length ? 'MGG' : 'GT';
-      return `🔹 *${c.nombre}* · ${sistema}\n${c.nRecepciones} recepciones · ${kgWhatsapp(c.totalKg)} recibidos · ${kgWhatsapp(c.netoSeco)} neto seco`;
+      const referencia = c.numeroRecepcion ? ` · Recepción N.º ${c.numeroRecepcion}` : '';
+      return `🔹 *${c.nombre}* · ${sistema}${referencia}\n${c.nRecepciones} recepciones · ${kgWhatsapp(c.totalKg)} recibidos · ${kgWhatsapp(c.netoSeco)} neto seco`;
     }),
     '', empresaWhatsapp,
   ].join('\n');

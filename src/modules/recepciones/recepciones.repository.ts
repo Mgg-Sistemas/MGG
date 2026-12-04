@@ -6,6 +6,7 @@
    (RECEPCIÓN GLOBAL LABORATORIO) por mineral configurable.
    ============================================================ */
 import type { FechaResumenOrigen } from './fechaRecepcion';
+import { numeroRecepcionActual } from './numeroRecepcion';
 import { supabase } from '@/shared/lib/supabase';
 import { registrarMovimiento } from '@/modules/inventario/movimientos.repository';
 import { createProducto, findBySku } from '@/modules/inventario/inventario.repository';
@@ -78,6 +79,7 @@ export async function eliminarGrupo(id: string): Promise<void> {
 export interface ResumenCentro {
   id: string;
   nombre: string;
+  numeroRecepcion?: number | null;
   nRecepciones: number;
   totalKg: number;      // Σ peso_kg de las recepciones del centro
   netoHumedo: number;   // Σ total_neto_humedo de los pesajes
@@ -105,14 +107,19 @@ export interface ResumenGeneralData {
  *  el total recibido (Kg) y los netos de pesaje, y devuelve además TODAS las recepciones
  *  individuales (para el listado consolidado). Solo lectura. */
 export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
-  const [gRes, rRes, pRes] = await Promise.all([
+  const columnasNumero = 'grupo_id, numero, created_at, updated_at';
+  const [gRes, rRes, pRes, cRes, tRes] = await Promise.all([
     supabase.from('recepcion_grupos').select('id, nombre, es_general'),
     supabase.from('recepciones').select('grupo_id, item, fecha, peso_kg, procedencia, nota').order('fecha', { ascending: false }),
     supabase.from('recepcion_pesajes').select('grupo_id, total_neto_humedo, total_neto_seco'),
+    supabase.from('recepcion_conciliaciones').select(columnasNumero),
+    supabase.from('recepcion_totales').select(columnasNumero),
   ]);
   if (gRes.error) throw gRes.error;
   if (rRes.error) throw rRes.error;
   if (pRes.error) throw pRes.error;
+  if (cRes.error) throw cRes.error;
+  if (tRes.error) throw tRes.error;
   const nombreDe = new Map<string, string>();
   const byId = new Map<string, ResumenCentro>();
   for (const g of (gRes.data ?? []) as Array<{ id: string; nombre: string; es_general: boolean }>) {
@@ -130,8 +137,13 @@ export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
   for (const p of (pRes.data ?? []) as Array<{ grupo_id: string; total_neto_humedo: number | null; total_neto_seco: number | null }>) {
     const c = byId.get(p.grupo_id); if (c) { c.netoHumedo += num(p.total_neto_humedo); c.netoSeco += num(p.total_neto_seco); }
   }
+  const conciliaciones = cRes.data ?? [];
+  const totales = tRes.data ?? [];
   const centros = [...byId.values()]
-    .map((c) => ({ ...c, totalKg: round2(c.totalKg), netoHumedo: round2(c.netoHumedo), netoSeco: round2(c.netoSeco) }))
+    .map((c) => ({
+      ...c, totalKg: round2(c.totalKg), netoHumedo: round2(c.netoHumedo), netoSeco: round2(c.netoSeco),
+      numeroRecepcion: numeroRecepcionActual(conciliaciones.filter((d) => d.grupo_id === c.id), totales.filter((d) => d.grupo_id === c.id)),
+    }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
   return { centros, recepciones };
 }
@@ -157,6 +169,7 @@ export async function fetchRecepcionesExternas(sistema = 'golden-touch'): Promis
     label: d.label ?? sistema,
     grupos: (d.grupos ?? []).map((g) => ({
       id: String(g.id), nombre: String(g.nombre),
+      numeroRecepcion: num(g.numeroRecepcion) || null,
       nRecepciones: num(g.nRecepciones), totalKg: round2(num(g.totalKg)),
       netoHumedo: round2(num(g.netoHumedo)), netoSeco: round2(num(g.netoSeco)),
     })),
