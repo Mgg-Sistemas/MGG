@@ -8,6 +8,7 @@ import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import {
   resumenGeneralLocal, fetchRecepcionesExternas, getAliasExternos, setAliasExterno,
+  leerNumeroRecepcionActivo,
   guardarResumenSnapshot, listResumenSnapshots, eliminarResumenSnapshot,
   type RecepcionGrupo, type ResumenCentro, type RecepcionFila, type ResumenExterno,
   type ResumenSnapshot, type ResumenSnapshotDatos,
@@ -146,6 +147,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
 
   const [local, setLocal] = useState<ResumenCentro[]>([]);
   const [localRecs, setLocalRecs] = useState<RecepcionFila[]>([]);
+  const [numeroLocal, setNumeroLocal] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [externo, setExterno] = useState<ResumenExterno | null>(null);
   const [extLoading, setExtLoading] = useState(true);
@@ -161,7 +163,10 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const [seleccion, setSeleccion] = useState<Record<string, boolean>>({});
   const [mostrarCeros, setMostrarCeros] = useState(false);
 
-  const cargarLocal = useCallback(async () => { const d = await resumenGeneralLocal(); setLocal(d.centros); setLocalRecs(d.recepciones); }, []);
+  const cargarLocal = useCallback(async () => {
+    const d = await resumenGeneralLocal();
+    setLocal(d.centros); setLocalRecs(d.recepciones); setNumeroLocal(d.numeroRecepcion);
+  }, []);
   const cargarSnapshots = useCallback(async () => { try { setSnapshots(await listResumenSnapshots()); } catch { /* no bloquea el resumen */ } }, []);
   const cargarExterno = useCallback(async () => {
     setExtLoading(true); setExtError(null);
@@ -222,8 +227,9 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const totales = sumar(centrosTotales);
   const sinDatos = !centrosTotales.some(tieneDatos);
   const centrosConRecep = centrosTotales.filter((c) => c.nRecepciones > 0).length;
+  const numeroActivo = numeroLocal ?? externoGruposAlias.find((c) => c.numeroRecepcion)?.numeroRecepcion ?? null;
   const mensaje = [
-    `📥 *${tituloRecepcionGeneral(centrosTotales.map((c) => c.numeroRecepcion))}*`, '',
+    `📥 *${tituloRecepcionGeneral([numeroActivo])}*`, '',
     `📦 *Recepciones:* ${totales.nRecepciones}`,
     `⚖ *Total recibido:* ${kgWhatsapp(totales.totalKg)}`,
     `💧 *Neto húmedo:* ${kgWhatsapp(totales.netoHumedo)}`,
@@ -231,7 +237,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     '', '*Centros seleccionados*',
     ...centrosTotales.map((c, i) => {
       const sistema = i < localVisible.length ? 'MGG' : 'GT';
-      const referencia = c.numeroRecepcion ? ` · Recepción N.º ${c.numeroRecepcion}` : '';
+      const referencia = numeroActivo ? ` · Recepción N.º ${numeroActivo}` : '';
       return `🔹 *${c.nombre}* · ${sistema}${referencia}\n${c.nRecepciones} recepciones · ${kgWhatsapp(c.totalKg)} recibidos · ${kgWhatsapp(c.netoSeco)} neto seco`;
     }),
     '', empresaWhatsapp,
@@ -240,22 +246,29 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   async function verReporte() {
     try {
       const { descargarReportePesoCentrosPdf } = await import('./reportePesoCentrosPdf');
-      await descargarReportePesoCentrosPdf({ centros: centrosTotales, recepciones: historial });
+      await descargarReportePesoCentrosPdf({ centros: centrosTotales, recepciones: historial, referencia: numeroActivo == null ? undefined : `RECEPCIÓN N.º ${numeroActivo}` });
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el reporte', 'error'); }
   }
 
   /** Congela el resumen de los centros seleccionados. */
   async function guardarRecepcion() {
-    if (guardando) return;
+    if (guardando || numeroActivo == null || !window.confirm(`¿Guardar el resumen de la recepción N.º ${numeroActivo}?`)) return;
     setGuardando(true);
     try {
+      const vigente = await leerNumeroRecepcionActivo();
+      if (vigente != null && vigente !== numeroActivo) {
+        await cargarLocal();
+        toast(`El número vigente cambió a ${vigente}. Confirma el guardado con el número actualizado.`, 'warning');
+        return;
+      }
       const datos: ResumenSnapshotDatos = {
+        numeroRecepcion: numeroActivo,
         local: localVisible, externoLabel: externo?.label ?? null, externoGrupos: externoGruposAlias,
         externoAt: externo?.at ?? null, recepciones: historial,
       };
       const snap = await guardarResumenSnapshot(datos, null, actor, miNombre);
       await cargarSnapshots();
-      toast(`Recepción guardada · N° ${snap.numero}`, 'success');
+      toast(`Recepción N.º ${numeroActivo} guardada · Copia ${snap.numero}`, 'success');
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo guardar la recepción', 'error'); }
     finally { setGuardando(false); }
   }
@@ -265,7 +278,8 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     try {
       const centros = [...(s.datos.local ?? []), ...(s.datos.externoGrupos ?? [])];
       const { descargarReportePesoCentrosPdf } = await import('./reportePesoCentrosPdf');
-      await descargarReportePesoCentrosPdf({ centros, recepciones: s.datos.recepciones ?? [], referencia: `GUARDADA N° ${s.numero}`, fecha: s.fecha });
+      const referencia = s.datos.numeroRecepcion ? `RECEPCIÓN N.º ${s.datos.numeroRecepcion} · COPIA ${s.numero}` : `GUARDADA N° ${s.numero}`;
+      await descargarReportePesoCentrosPdf({ centros, recepciones: s.datos.recepciones ?? [], referencia, fecha: s.fecha });
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'); }
   }
 
@@ -294,7 +308,8 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
         </div>
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           {canWrite && (
-            <button className="btn btn-primary" onClick={() => void guardarRecepcion()} disabled={guardando || loading || extLoading || sinDatos}>
+            <button className="btn btn-primary" onClick={() => void guardarRecepcion()} disabled={guardando || loading || extLoading || sinDatos || numeroActivo == null}
+              title={numeroActivo == null ? 'Guarda primero el número en Conciliación o Totales' : undefined}>
               {guardando ? 'Guardando…' : '💾 Guardar recepción'}
             </button>
           )}
@@ -423,7 +438,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
               <tbody>
                 {snapshots.map((s) => (
                   <tr key={s.id}>
-                    <td className="mono" style={{ fontWeight: 700 }}>{s.numero}</td>
+                    <td className="mono" style={{ fontWeight: 700 }}>{s.datos.numeroRecepcion ?? s.numero}</td>
                     <td className="muted" style={{ fontSize: '.84rem' }}>
                       {s.fecha ? dateTime(s.fecha) : '—'}
                       {s.actor_name ? <div style={{ fontSize: '.74rem' }}><NombreUsuario nombre={s.actor_name} /></div> : null}
@@ -446,7 +461,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
       </div>
 
       {verSnap && (
-        <Modal title={`Recepción guardada · N° ${verSnap.numero}`} size="lg" onClose={() => setVerSnap(null)} footer={
+        <Modal title={`Recepción guardada · N.º ${verSnap.datos.numeroRecepcion ?? verSnap.numero}`} size="lg" onClose={() => setVerSnap(null)} footer={
           <>
             <button className="btn btn-ghost" onClick={() => void descargarSnap(verSnap)}>🖨 Descargar PDF</button>
             <button className="btn btn-primary" onClick={() => setVerSnap(null)}>Cerrar</button>

@@ -10,8 +10,7 @@ export function numeroRecepcionActual(conciliaciones: Documento[], totales: Docu
 }
 
 export function numeroDocumentoRecepcion(actual: number | null, propios: Documento[], alternativo = 1) {
-  if (actual && !propios.some((d) => d.numero === actual)) return actual;
-  return Math.max(alternativo, ...propios.map((d) => d.numero + 1));
+  return actual ?? Math.max(alternativo, ...propios.map((d) => d.numero + 1));
 }
 
 export function tituloRecepcionGeneral(numeros: Array<number | null | undefined>) {

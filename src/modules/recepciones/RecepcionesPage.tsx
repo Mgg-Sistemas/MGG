@@ -30,7 +30,7 @@ import {
   totalMonedaCentro, sumSnO2, totalMonedaTotal, tasaRecepcionada,
   esRecepcionCompartida, SOCIO_COMPARTIDO,
   listGrupos, crearGrupo, eliminarGrupo, actualizarGrupo,
-  listCierres, nextNumeroCierre, crearCierre, eliminarCierre,
+  listCierres, nextNumeroCierre, crearCierre, eliminarCierre, leerNumeroRecepcionActivo,
   type Recepcion, type RecepcionMineral, type RecepcionProcedencia, type RecepcionAnalisis, type ValorMineral,
   type HumedadProv, type HumedadFinal, type RecepcionPesaje, type PesajeBigbag, type PesoModo,
   type RecepcionConciliacion, type CentroConcil, type RecepcionTotales, type CentroTotal,
@@ -456,7 +456,8 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [conciliaciones, setConciliaciones] = useState<RecepcionConciliacion[]>([]);
   const [conciliacionOpen, setConciliacionOpen] = useState(false);
   const [totales, setTotales] = useState<RecepcionTotales[]>([]);
-  const numeroActual = numeroRecepcionActual(conciliaciones, totales);
+  const [numeroGeneral, setNumeroGeneral] = useState<number | null>(null);
+  const numeroActual = numeroGeneral ?? numeroRecepcionActual(conciliaciones, totales);
   const conciliacionResumen = conciliaciones.find((c) => c.numero === numeroActual);
   const totalesResumen = totales.find((t) => t.numero === numeroActual);
   const fechaOrigen: FechaResumenOrigen | null =
@@ -474,8 +475,9 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [confirmar, setConfirmar] = useState<{ message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null>(null);
 
   const reload = useCallback(async () => {
-    const [rs, ms, pc, as, hp, hf, ps, cc, tt] = await Promise.all([listRecepciones(grupoId), listMinerales(true), listProcedencias(true), listAnalisis(grupoId), listHumedadProv(grupoId), listHumedadFinal(grupoId), listPesajes(grupoId), listConciliaciones(grupoId), listTotales(grupoId)]);
+    const [rs, ms, pc, as, hp, hf, ps, cc, tt, numero] = await Promise.all([listRecepciones(grupoId), listMinerales(true), listProcedencias(true), listAnalisis(grupoId), listHumedadProv(grupoId), listHumedadFinal(grupoId), listPesajes(grupoId), listConciliaciones(grupoId), listTotales(grupoId), leerNumeroRecepcionActivo()]);
     setRecepciones(rs); setMinerales(ms); setProcedenciasCat(pc); setAnalisis(as); setHumProv(hp); setHumFinal(hf); setPesajes(ps); setConciliaciones(cc); setTotales(tt);
+    setNumeroGeneral(numero);
   }, [grupoId]);
   useEffect(() => {
     let cancel = false;
@@ -647,7 +649,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
           <>
             <button className="btn btn-ghost" onClick={() => setResumenOpen(false)}>Cerrar</button>
             <button className="btn btn-primary" onClick={() => void import('./recepcionResumenPdf')
-              .then(({ descargarResumenRecepcionPdf }) => descargarResumenRecepcionPdf({ grupo, recepciones, pesajes, analisis, minerales, conciliaciones, totales }))
+              .then(({ descargarResumenRecepcionPdf }) => descargarResumenRecepcionPdf({ grupo, numeroOficial: numeroActual, recepciones, pesajes, analisis, minerales, conciliaciones, totales }))
               .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el resumen', 'error'))}>↓ PDF (vista previa)</button>
           </>
         }>
@@ -1304,6 +1306,7 @@ function ConciliacionEditorModal({ grupoId, conciliacion, recepciones, defaultNu
     if (centrosParsed.some((c) => c.categoria === 'resguardo' && c.entra_inventario && !c.almacen)) {
       setError('Elegí el almacén destino de los resguardos que entran al inventario.'); return;
     }
+    if ((!conciliacion || numN !== conciliacion.numero) && !window.confirm(`¿Guardar la conciliación como recepción N.º ${numN}?`)) return;
     setSaving(true);
     try {
       // El neto seco YA NO entra desde la conciliación: entra al CERRAR la recepción.
@@ -1644,6 +1647,7 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
     setError(null);
     const numN = Math.floor(Number(numero) || 0);
     if (numN <= 0) { setError('Indicá el número de la recepción.'); return; }
+    if ((!totales || numN !== totales.numero) && !window.confirm(`¿Guardar los totales como recepción N.º ${numN}?`)) return;
     setSaving(true);
     try {
       const input = { grupo_id: grupoId, numero: numN, fecha: fechaRecepcionIso(fecha, totales?.fecha), centros: centrosParsed, gastos: parseNum(gastos), pesos_kg: pesosKgN,
@@ -1854,6 +1858,13 @@ function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, con
         confirmar(null);
         setSaving(true);
         try {
+          const vigente = await leerNumeroRecepcionActivo();
+          if (vigente != null && vigente !== n) {
+            await onCerrado();
+            toast(`El número vigente cambió a ${vigente}. Confirma el cierre con el número actualizado.`, 'warning');
+            setSaving(false);
+            return;
+          }
           await crearCierre({ grupoId: grupo.id, grupoNombre: grupo.nombre, numero: n, datos, tasaFinal, almacenNeto: almacenNeto || null }, actor, miNombre);
           toast(`Recepción N° ${n} cerrada${netoSeco > 0 && Number(tasaFinal ?? 0) > 0 && almacenNeto ? ` · ${n2(netoSeco)} Kg al inventario` : ''}`, 'success');
           await onCerrado();   // refresca la tarjeta (ahora vacía)

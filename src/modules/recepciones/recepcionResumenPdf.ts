@@ -36,6 +36,7 @@ const lecturaNum = (v: unknown): number | null => {
 
 export interface ResumenRecepcionData {
   grupo: RecepcionGrupo;
+  numeroOficial?: number | null;
   recepciones: Recepcion[];
   pesajes: RecepcionPesaje[];
   analisis: RecepcionAnalisis[];
@@ -61,7 +62,7 @@ export async function descargarResumenRecepcionPdf(data: ResumenRecepcionData): 
   const netoSecos = round2(pesajes.length ? sum(pesajes, (p) => p.total_neto_seco) : recibidosOps);
 
   // Merma "no llegó": la última conciliación si existe; si no, la diferencia Recibidos - Centro.
-  const numeroActual = numeroRecepcionActual(conciliaciones, totales);
+  const numeroActual = data.numeroOficial ?? numeroRecepcionActual(conciliaciones, totales);
   const conc = conciliaciones.find((c) => c.numero === numeroActual) ?? null;
   const totDesglose = totales.find((t) => t.numero === numeroActual) ?? null;
   const mermaNoLlego = conc?.kg_no_llego != null ? round2(N(conc.kg_no_llego)) : round2(recibidosOps - centroAcopio);

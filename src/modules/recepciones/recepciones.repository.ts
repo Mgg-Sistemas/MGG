@@ -101,25 +101,34 @@ export interface RecepcionFila {
 export interface ResumenGeneralData {
   centros: ResumenCentro[];
   recepciones: RecepcionFila[];
+  numeroRecepcion: number | null;
+}
+
+const COLUMNAS_NUMERO_RECEPCION = 'numero, created_at, updated_at';
+
+export async function leerNumeroRecepcionActivo(): Promise<number | null> {
+  const [conciliaciones, totales] = await Promise.all([
+    supabase.from('recepcion_conciliaciones').select(COLUMNAS_NUMERO_RECEPCION),
+    supabase.from('recepcion_totales').select(COLUMNAS_NUMERO_RECEPCION),
+  ]);
+  if (conciliaciones.error) throw conciliaciones.error;
+  if (totales.error) throw totales.error;
+  return numeroRecepcionParaResumen(conciliaciones.data ?? [], totales.data ?? []);
 }
 
 /** Resumen local de la tarjeta RECEPCIÓN GENERAL: agrega por centro (tarjeta NO general)
  *  el total recibido (Kg) y los netos de pesaje, y devuelve además TODAS las recepciones
  *  individuales (para el listado consolidado). Solo lectura. */
 export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
-  const columnasNumero = 'grupo_id, numero, created_at, updated_at';
-  const [gRes, rRes, pRes, cRes, tRes] = await Promise.all([
+  const [gRes, rRes, pRes, numeroRecepcion] = await Promise.all([
     supabase.from('recepcion_grupos').select('id, nombre, es_general'),
     supabase.from('recepciones').select('grupo_id, item, fecha, peso_kg, procedencia, nota').order('fecha', { ascending: false }),
     supabase.from('recepcion_pesajes').select('grupo_id, total_neto_humedo, total_neto_seco'),
-    supabase.from('recepcion_conciliaciones').select(columnasNumero),
-    supabase.from('recepcion_totales').select(columnasNumero),
+    leerNumeroRecepcionActivo(),
   ]);
   if (gRes.error) throw gRes.error;
   if (rRes.error) throw rRes.error;
   if (pRes.error) throw pRes.error;
-  if (cRes.error) throw cRes.error;
-  if (tRes.error) throw tRes.error;
   const nombreDe = new Map<string, string>();
   const byId = new Map<string, ResumenCentro>();
   for (const g of (gRes.data ?? []) as Array<{ id: string; nombre: string; es_general: boolean }>) {
@@ -137,15 +146,13 @@ export async function resumenGeneralLocal(): Promise<ResumenGeneralData> {
   for (const p of (pRes.data ?? []) as Array<{ grupo_id: string; total_neto_humedo: number | null; total_neto_seco: number | null }>) {
     const c = byId.get(p.grupo_id); if (c) { c.netoHumedo += num(p.total_neto_humedo); c.netoSeco += num(p.total_neto_seco); }
   }
-  const conciliaciones = cRes.data ?? [];
-  const totales = tRes.data ?? [];
   const centros = [...byId.values()]
     .map((c) => ({
       ...c, totalKg: round2(c.totalKg), netoHumedo: round2(c.netoHumedo), netoSeco: round2(c.netoSeco),
-      numeroRecepcion: numeroRecepcionParaResumen(conciliaciones.filter((d) => d.grupo_id === c.id), totales.filter((d) => d.grupo_id === c.id)),
+      numeroRecepcion,
     }))
     .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  return { centros, recepciones };
+  return { centros, recepciones, numeroRecepcion };
 }
 
 export interface ResumenExterno {
@@ -224,6 +231,7 @@ export async function setAliasExterno(
    sistema externo puente) para consultarlo/descargarlo luego, aun si el sistema externo
    (Golden Touch) ya cerró/limpió su recepción. Solo se GUARDA (no se edita). */
 export interface ResumenSnapshotDatos {
+  numeroRecepcion?: number | null;
   local: ResumenCentro[];             // centros MGG (con nRecepciones/totales)
   externoLabel: string | null;        // etiqueta del sistema externo (ej. Golden Touch)
   externoGrupos: ResumenCentro[];     // centros del externo (alias YA aplicado)
