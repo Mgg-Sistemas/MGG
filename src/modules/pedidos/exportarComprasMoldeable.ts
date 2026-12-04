@@ -65,7 +65,7 @@ export interface MetadatosExportacionCompras {
   incluirCreditos?: boolean;
 }
 
-const incluyeResumen = (m: MetadatosExportacionCompras) => m.formato === 'resumen' || m.formato === 'hibrido';
+const incluyeResumen = (m: MetadatosExportacionCompras) => m.formato === 'resumen' || m.formato === 'hibrido' || m.formato === 'detallado';
 const incluyeDetalle = (m: MetadatosExportacionCompras) => m.formato === 'detallado' || m.formato === 'hibrido';
 
 /** Valor crudo de una columna (clave→campo de la fila). */
@@ -1186,8 +1186,8 @@ export async function construirComprasPdf(
 
   // 7. PIES DE PÁGINA FORMALES MULTIPÁGINA (Dinámico por orientación de página)
   if (meta.formato === 'detallado') {
-    agregarFichasComprasPdf(doc, autoTable, fichas, MARGIN, idEmp.nombre, colores, logo ? {
-      ancho: anchoLogoPdf(32), dibujar: (x, y) => dibujarLogoPdf(doc, logo, x, y, 32),
+    agregarFichasComprasPdf(doc, autoTable, fichas, MARGIN, { nombre: idEmp.nombre, rif: idEmp.rif }, colores, logo ? {
+      ancho: anchoLogoPdf(34), dibujar: (x, y) => dibujarLogoPdf(doc, logo, x, y, 34),
     } : undefined);
   }
 

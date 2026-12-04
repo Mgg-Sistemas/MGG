@@ -93,4 +93,64 @@ describe('exportarComprasMoldeable (smoke)', () => {
     expect(docHibrido.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 
+  it('renderiza ficha completa estilo OC + Tesorería con ítems, anticipo, cuenta abierta y cotizaciones', async () => {
+    const fichaCompleta = {
+      codigo: 'OC-2026-0330',
+      tipo: 'Orden de compra',
+      estado: 'Cuenta abierta',
+      fecha: '04-12-2026 14:38',
+      proveedor: 'MEGAFERRE IRONMOS CA · J-508313496',
+      total: '$ 150,00',
+      cotizacionesCount: 2,
+      ocDetalle: {
+        refSolicitud: 'SP-2026-0749',
+        fechaSolicitud: '04-12-2026 11:06',
+        emitida: '04-12-2026 14:38',
+        urgente: true,
+        esCuentaAbierta: true,
+        llevaAnticipo: true,
+        justificacionSeleccion: 'Mejor tiempo de entrega y menor precio total en divisas.',
+        proveedorLineas: ['MEGAFERRE IRONMOS CA', 'RIF: J-508313496'],
+        solicitudFilas: [['Solicitud (SP / SS)', 'SP-2026-0749 · 04-12-2026 11:06']] as [string, string][],
+        itemsOC: [{ num: '1', sku: 'CON-057', nombre: 'BATEA C/BAJANTE', cantidad: '1 UND', unitario: '$ 58,00', subtotal: '$ 58,00', finalidad: 'Baños Mina' }],
+        itemsCS: [{ num: '1', parte: 'BOMBA AGUA', descripcion: 'Mantenimiento preventivo', monto: '$ 92,00' }],
+        pagoFilas: [['Cuenta abierta', 'Sí · Cuenta abierta / Crédito'], ['Anticipo', 'Sí'], ['Método de pago', 'transferencia · $ 150,00']] as [string, string][],
+        abonosFilas: [['04-12-2026 15:00', '$ 50,00 · Kelvin Peña']] as [string, string][],
+        cotizaciones: [
+          {
+            indice: 1, elegida: true, proveedor: 'MEGAFERRE IRONMOS CA', estado: 'Elegida',
+            registrada: '04-12-2026 12:10 · Kelvin Peña', decision: '04-12-2026 14:30 · Kelvin Peña',
+            precioBcv: '$ 150,00', precioDivisa: '$ 145,00', monedaOriginal: 'USD',
+            tasaBcvUsd: '45.50', tasaBcvEur: '', entregaPrometida: '2026-12-05',
+            condicionPago: 'Crédito 15 días', anticipo: '$ 50,00', iva: '$ 9,28', igtf: '', descuento: '',
+            notas: 'Entrega en mina', motivoDescarte: '', adjuntos: 'cotizacion1.pdf',
+            items: [{ num: '1', sku: 'CON-057', nombre: 'BATEA C/BAJANTE', cantidad: '1 UND', unitario: '$ 58,00', subtotal: '$ 58,00', finalidad: '' }],
+          },
+          {
+            indice: 2, elegida: false, proveedor: 'FERRETERIA SUR CA', estado: 'Descartada',
+            registrada: '04-12-2026 12:25 · Kelvin Peña', decision: '04-12-2026 14:30 · Kelvin Peña',
+            precioBcv: '$ 190,00', precioDivisa: '$ 190,00', monedaOriginal: 'USD',
+            tasaBcvUsd: '45.50', tasaBcvEur: '', entregaPrometida: '2026-12-10',
+            condicionPago: 'Contado', anticipo: '', iva: '', igtf: '', descuento: '',
+            notas: '', motivoDescarte: 'Mayor precio y entrega tardía', adjuntos: '',
+            items: [],
+          },
+        ],
+        historialFilas: [['04-12-2026 14:38', 'oc creada · Kelvin Peña']] as [string, string][],
+      },
+      secciones: [],
+    };
+    const doc = await construirComprasPdf(filas, resumen, columnas, { ...meta, formato: 'detallado' }, [fichaCompleta]);
+    const out = doc.output();
+    expect(out).toContain('OC-2026-0330');
+    expect(out).toContain('SP-2026-0749');
+    expect(out).toContain('ORDEN: URGENTE');
+    expect(out).toContain('CUENTA ABIERTA');
+    expect(out).toContain('CON ANTICIPO');
+    expect(out).toContain('Mejor tiempo de entrega');
+    expect(out).toContain('ELEGIDA POR EL ANALISTA');
+    expect(out).toContain('Mayor precio y entrega tard');
+    expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(2);
+  });
+
 });

@@ -117,6 +117,7 @@ function leerPrefs() {
 const fmtUsd = (v: number) => `$ ${v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtBs = (v: number) => `Bs ${v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const fmtNum = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const claveOrdenFila = (f: FilaReporteCompras) => f.id.replace(/^cred-/, '').replace(/-\d+$/, '');
 
 interface Props { onClose: () => void; onCierreDiario?: () => void; onReporteRenglon?: () => void }
 
@@ -148,6 +149,13 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const [cargando, setCargando] = useState(true);
   const [ocupado, setOcupado] = useState<'pdf' | 'xlsx' | 'csv' | null>(null);
   const [datos, setDatos] = useState<DatosReporteCompras | null>(null);
+  const [soloOrdenesIds, setSoloOrdenesIds] = useState<Set<string> | null>(null);
+  const [busquedaOrdenes, setBusquedaOrdenes] = useState('');
+
+  // Al cambiar el rango de fechas, se restablece la selección manual de órdenes
+  useEffect(() => {
+    setSoloOrdenesIds(null);
+  }, [desde, hasta]);
 
   // Carga de datos (une las tres fuentes) por rango
   useEffect(() => {
@@ -191,14 +199,84 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
-  // Resumen (siempre agrega las tres fuentes, niveles y cuentas a crédito OC/OS)
+  // Listado base (antes de la selección manual en DETALLADO + COTIZACIONES)
+  const filasSoloCreditos = useMemo(() => normalizarFilasSoloCreditos(creditosCompras), [creditosCompras]);
+  const filasDetalle = ambito === 'creditos' ? filasSoloCreditos : ambito === 'ordenes' ? filasOrdenes : filasItems;
+  const filtradasBase = useMemo(() => filtrarFilasCompras(filasDetalle, {
+    ...filtrosBase,
+    categoriasSel: ambito === 'items' && categoriasSel.length ? categoriasSel : undefined,
+  }), [filasDetalle, filtrosBase, categoriasSel, ambito]);
+
+  // Catálogo de órdenes/servicios únicos disponibles en el rango para el selector dinámico
+  const ordenesDisponibles = useMemo(() => {
+    const mapa = new Map<string, {
+      key: string; codigo: string; fecha: string; proveedor: string;
+      departamento: string; estado: string; tipo: TipoCompra; montoUsd: number;
+    }>();
+    for (const f of filtradasBase) {
+      const key = claveOrdenFila(f);
+      const prev = mapa.get(key);
+      if (prev) {
+        if (ambito === 'items') prev.montoUsd += f.monto_usd;
+      } else {
+        mapa.set(key, {
+          key,
+          codigo: f.codigo,
+          fecha: f.fecha,
+          proveedor: f.proveedor,
+          departamento: f.departamento,
+          estado: f.estado_rotulo,
+          tipo: f.tipo_compra,
+          montoUsd: f.monto_usd,
+        });
+      }
+    }
+    return [...mapa.values()].sort((a, b) => (b.fecha || '').localeCompare(a.fecha || '') || b.codigo.localeCompare(a.codigo));
+  }, [filtradasBase, ambito]);
+
+  const ordenesFiltradasBuscador = useMemo(() => {
+    const q = busquedaOrdenes.trim().toLowerCase();
+    if (!q) return ordenesDisponibles;
+    return ordenesDisponibles.filter((o) =>
+      o.codigo.toLowerCase().includes(q) ||
+      o.proveedor.toLowerCase().includes(q) ||
+      o.departamento.toLowerCase().includes(q) ||
+      o.estado.toLowerCase().includes(q) ||
+      o.fecha.includes(q),
+    );
+  }, [ordenesDisponibles, busquedaOrdenes]);
+
+  const filtradas = useMemo(() => {
+    if (formato !== 'detallado' || soloOrdenesIds === null) return filtradasBase;
+    return filtradasBase.filter((f) => soloOrdenesIds.has(claveOrdenFila(f)));
+  }, [filtradasBase, formato, soloOrdenesIds]);
+
+  const toggleOrdenSeleccionada = (key: string) => {
+    setSoloOrdenesIds((prev) => {
+      const base = prev === null ? new Set(ordenesDisponibles.map((o) => o.key)) : new Set(prev);
+      if (base.has(key)) base.delete(key);
+      else base.add(key);
+      return base.size === ordenesDisponibles.length ? null : base;
+    });
+  };
+
+  const cantidadOrdenesSel = soloOrdenesIds === null
+    ? ordenesDisponibles.length
+    : ordenesDisponibles.filter((o) => soloOrdenesIds.has(o.key)).length;
+
+  // Resumen (siempre agrega las tres fuentes, niveles y cuentas a crédito OC/OS; respeta selección manual)
   const resumen: ResumenReporteCompras = useMemo(() => {
-    const ordFilt = filtrarFilasCompras(filasOrdenes, filtrosBase);
-    const itFilt = filtrarFilasCompras(filasItems, { ...filtrosBase, categoriasSel: categoriasSel.length ? categoriasSel : undefined });
+    let ordFilt = filtrarFilasCompras(filasOrdenes, filtrosBase);
+    let itFilt = filtrarFilasCompras(filasItems, { ...filtrosBase, categoriasSel: categoriasSel.length ? categoriasSel : undefined });
     const cot = departamentosSel.length ? (datos?.cotizaciones ?? []).filter((c) => departamentosSel.includes(c.departamento)) : (datos?.cotizaciones ?? []);
-    const credFilt = creditosActivos ? filtrarCreditosCompras(creditosCompras, filtrosBase) : [];
+    let credFilt = creditosActivos ? filtrarCreditosCompras(creditosCompras, filtrosBase) : [];
+    if (formato === 'detallado' && soloOrdenesIds !== null) {
+      ordFilt = ordFilt.filter((f) => soloOrdenesIds.has(claveOrdenFila(f)));
+      itFilt = itFilt.filter((f) => soloOrdenesIds.has(claveOrdenFila(f)));
+      credFilt = credFilt.filter((c) => soloOrdenesIds.has(c.id.replace(/^cred-/, '')));
+    }
     return resumenCompras(ordFilt, itFilt, cot, tasaBcv, credFilt);
-  }, [filasOrdenes, filasItems, creditosCompras, creditosActivos, filtrosBase, categoriasSel, departamentosSel, datos, tasaBcv]);
+  }, [filasOrdenes, filasItems, creditosCompras, creditosActivos, filtrosBase, categoriasSel, departamentosSel, datos, tasaBcv, formato, soloOrdenesIds]);
 
   // Resumen mostrado (ranking asc/desc)
   const resumenMostrado: ResumenReporteCompras = useMemo(() => {
@@ -209,14 +287,6 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
       rankingDeptoCotizaciones: [...resumen.rankingDeptoCotizaciones].reverse(),
     };
   }, [resumen, ordenRanking]);
-
-  // Listado según el ámbito: en `creditos` el reporte es EXCLUSIVAMENTE de las OC y OS con cuenta a crédito
-  const filasSoloCreditos = useMemo(() => normalizarFilasSoloCreditos(creditosCompras), [creditosCompras]);
-  const filasDetalle = ambito === 'creditos' ? filasSoloCreditos : ambito === 'ordenes' ? filasOrdenes : filasItems;
-  const filtradas = useMemo(() => filtrarFilasCompras(filasDetalle, {
-    ...filtrosBase,
-    categoriasSel: ambito === 'items' && categoriasSel.length ? categoriasSel : undefined,
-  }), [filasDetalle, filtrosBase, categoriasSel, ambito]);
 
   const { filas } = useMemo(() => procesarFilasCompras(filtradas, agrupacion, { ordenarPor, ambito }), [filtradas, agrupacion, ordenarPor, ambito]);
 
@@ -461,6 +531,81 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
             <div style={surf2}><div className="muted">Total servicios ($)</div><strong>{fmtUsd(resumenPendientes.totalServiciosUsd)}</strong></div>
           </div>
         </div>
+
+        {/* Selector dinámico de órdenes cuando se elige DETALLADO + COTIZACIONES */}
+        {formato === 'detallado' && (
+          <div style={{ ...surf2, borderColor: 'var(--primary, #f97316)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.4rem', marginBottom: '.45rem' }}>
+              <span style={{ ...tituloSec, display: 'flex', alignItems: 'center', gap: '.4rem' }}>
+                ☑️ Órdenes y servicios a mostrar en DETALLADO + COTIZACIONES
+                <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(249, 115, 22, 0.2)', color: '#fb923c' }}>
+                  {cantidadOrdenesSel} de {ordenesDisponibles.length}
+                </span>
+              </span>
+              <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(null)}>Todas</button>
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(new Set())}>Ninguna</button>
+              </div>
+            </div>
+            <input
+              type="search"
+              className="form-control form-control-sm"
+              placeholder="🔍 Buscar orden por código, proveedor, departamento o estado..."
+              value={busquedaOrdenes}
+              onChange={(e) => setBusquedaOrdenes(e.target.value)}
+              style={{ marginBottom: '.45rem' }}
+            />
+            {cargando ? (
+              <div className="muted" style={{ fontSize: '.78rem', padding: '.5rem 0' }}>Cargando órdenes del rango...</div>
+            ) : ordenesFiltradasBuscador.length === 0 ? (
+              <div className="muted" style={{ fontSize: '.78rem', padding: '.5rem 0' }}>No hay órdenes que coincidan con el rango o búsqueda.</div>
+            ) : (
+              <div style={{ maxHeight: '210px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '.25rem', paddingRight: '.2rem' }}>
+                {ordenesFiltradasBuscador.map((ord) => {
+                  const marcado = soloOrdenesIds === null || soloOrdenesIds.has(ord.key);
+                  return (
+                    <label
+                      key={ord.key}
+                      style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem',
+                        padding: '.35rem .55rem', borderRadius: '6px', cursor: 'pointer', fontSize: '.77rem',
+                        border: '1px solid',
+                        borderColor: marcado ? 'rgba(249, 115, 22, 0.45)' : 'var(--border, #334155)',
+                        background: marcado ? 'rgba(249, 115, 22, 0.08)' : 'var(--surface-1, #0f172a)',
+                      }}
+                    >
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '.45rem', minWidth: 0, flex: 1 }}>
+                        <input
+                          type="checkbox"
+                          checked={marcado}
+                          onChange={() => toggleOrdenSeleccionada(ord.key)}
+                          style={{ margin: 0, accentColor: 'var(--primary, #f97316)' }}
+                        />
+                        <strong style={{ whiteSpace: 'nowrap', color: '#fb923c' }}>{ord.codigo}</strong>
+                        <span className="muted" style={{ whiteSpace: 'nowrap' }}>{ord.fecha || '—'}</span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text, #f1f5f9)' }}>
+                          {ord.proveedor}
+                        </span>
+                        <span className="muted" style={{ fontSize: '.72rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          · {ord.departamento}
+                        </span>
+                      </span>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '.45rem', whiteSpace: 'nowrap' }}>
+                        <span className="badge" style={{ fontSize: '.68rem', background: 'rgba(255,255,255,0.06)', color: '#cbd5e1' }}>{ord.estado}</span>
+                        <strong style={{ color: '#22c55e' }}>{fmtUsd(ord.montoUsd)}</strong>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            {soloOrdenesIds !== null && cantidadOrdenesSel === 0 && (
+              <div style={{ fontSize: '.74rem', color: '#f59e0b', marginTop: '.35rem' }}>
+                ⚠️ Selecciona al menos una orden o presiona «Todas» para generar el PDF.
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Dimensión */}
         {incluyeDetalle && (
