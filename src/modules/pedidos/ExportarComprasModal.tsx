@@ -151,11 +151,12 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const [datos, setDatos] = useState<DatosReporteCompras | null>(null);
   const [soloOrdenesIds, setSoloOrdenesIds] = useState<Set<string> | null>(null);
   const [busquedaOrdenes, setBusquedaOrdenes] = useState('');
+  const [filtrarPendientesPorFecha, setFiltrarPendientesPorFecha] = useState(false);
 
-  // Al cambiar el rango de fechas, se restablece la selección manual de órdenes
+  // Al cambiar el rango de fechas o el modo de filtro de fecha, se restablece la selección manual de órdenes
   useEffect(() => {
     setSoloOrdenesIds(null);
-  }, [desde, hasta]);
+  }, [desde, hasta, filtrarPendientesPorFecha]);
 
   // Carga de datos (une las tres fuentes) por rango
   useEffect(() => {
@@ -199,18 +200,21 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
-  // Listado base (en DETALLADO + COTIZACIONES: solo OC y CS pendientes por pagar en el rango de fechas)
+  // Listado base (en DETALLADO + COTIZACIONES: todas las OC y CS pendientes por pagar, o solo las del rango si se activa)
   const filasSoloCreditos = useMemo(() => normalizarFilasSoloCreditos(creditosCompras), [creditosCompras]);
-  const filasPendientesPorPagarRango = useMemo(() => {
+  const filasPendientesPorPagarTodas = useMemo(() => {
     const unicas = [...new Map((datos?.filasComprasPorPagar ?? []).map((f) => [f.id, f])).values()];
-    return unicas.filter((f) =>
-      (f.tipo_compra === 'orden' || f.tipo_compra === 'servicio') &&
+    return unicas.filter((f) => f.tipo_compra === 'orden' || f.tipo_compra === 'servicio');
+  }, [datos?.filasComprasPorPagar]);
+  const filasPendientesPorPagarRango = useMemo(() =>
+    filasPendientesPorPagarTodas.filter((f) =>
       (!desde || !f.fecha || f.fecha >= desde) &&
       (!hasta || !f.fecha || f.fecha <= hasta),
-    );
-  }, [datos?.filasComprasPorPagar, desde, hasta]);
+    ),
+  [filasPendientesPorPagarTodas, desde, hasta]);
+  const filasPendientesDetallado = filtrarPendientesPorFecha ? filasPendientesPorPagarRango : filasPendientesPorPagarTodas;
   const filasDetalle = formato === 'detallado'
-    ? filasPendientesPorPagarRango
+    ? filasPendientesDetallado
     : ambito === 'creditos'
       ? filasSoloCreditos
       : ambito === 'ordenes'
@@ -563,7 +567,21 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 </span>
               </span>
               <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
-                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(null)}>Todas</button>
+                <button
+                  type="button"
+                  className={`btn btn-xs ${!filtrarPendientesPorFecha ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setFiltrarPendientesPorFecha(false)}
+                >
+                  Todas ({filasPendientesPorPagarTodas.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-xs ${filtrarPendientesPorFecha ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => setFiltrarPendientesPorFecha(true)}
+                >
+                  📅 Solo del rango ({filasPendientesPorPagarRango.length})
+                </button>
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(null)}>Marcar todas</button>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(new Set())}>Ninguna</button>
               </div>
             </div>
