@@ -13,7 +13,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!/^src\/modules\/recepciones\/[A-Za-z0-9]+\.tsx?$/.test(path)) {
+    if (!/^src\/modules\/(?:recepciones|pedidos)\/[A-Za-z0-9]+\.tsx?$/.test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
@@ -26,7 +26,7 @@ const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
 try {
   if (action === '--check' && !sourceDirectory) {
     check();
-    console.log(`Recepciones coincide con ${lock.source}@${lock.commit}`);
+    console.log(`Los activos coinciden con ${lock.source}@${lock.commit}`);
   } else if (action === '--sync' && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
     check();
     // Lee todos los activos antes de escribir para detectar revisiones incompletas.
@@ -41,7 +41,7 @@ try {
     lock.commit = commit;
     writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
     check();
-    console.log(`Activos de Recepciones actualizados a ${commit}`);
+    console.log(`Activos compartidos actualizados a ${commit}`);
   } else {
     throw new Error('Usa --check o --sync <ruta al repositorio GT> <commit completo>');
   }

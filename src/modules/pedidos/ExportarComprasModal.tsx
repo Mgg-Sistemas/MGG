@@ -79,7 +79,7 @@ const MODOS: { id: ModoAgrupacionCompras; icon: string; label: string; ambito?: 
 
 const FORMATOS: { id: Formato; icon: string; label: string; hint: string }[] = [
   { id: 'resumen', icon: '📊', label: 'Resumen', hint: 'Solo la página de resumen y analítica.' },
-  { id: 'detallado', icon: '📋', label: 'Detallado', hint: 'El listado completo con totales.' },
+  { id: 'detallado', icon: '📋', label: 'DETALLADO + COTIZACIONES', hint: 'Listado completo y, en el PDF, una ficha por compra o servicio con sus cotizaciones.' },
   { id: 'hibrido', icon: '🧩', label: 'Consolidado', hint: 'Resumen ejecutivo + compras pendientes.' },
 ];
 

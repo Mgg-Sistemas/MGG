@@ -43,6 +43,27 @@ describe('exportarComprasMoldeable (smoke)', () => {
     expect(doc.getNumberOfPages()).toBeGreaterThanOrEqual(1);
   });
 
+  it('anexa las fichas paginadas solo al PDF detallado', async () => {
+    const ficha = {
+      codigo: 'CS-2026-0099', tipo: 'Control de servicio',
+      secciones: [
+        { titulo: 'Pago', filas: [['Anticipo programado', 'Binance / USDT']] as [string, string][] },
+        { titulo: 'Cotizacion elegida', elegida: true, filas: Array.from({ length: 60 }, (_, i): [string, string] => [`Item ${i + 1}`, 'Servicio cotizado']) },
+      ],
+    };
+    const detalle = await construirComprasPdf(filas, resumen, columnas, { ...meta, formato: 'detallado' }, [ficha]);
+    const otro = await construirComprasPdf(filas, resumen, columnas, meta, [ficha]);
+    expect(detalle.output()).toContain('CS-2026-0099');
+    expect(detalle.output()).toContain('Item 60');
+    expect(detalle.output()).toContain('Binance / USDT');
+    expect(detalle.getNumberOfPages()).toBeGreaterThan(otro.getNumberOfPages());
+    expect(otro.output()).not.toContain('CS-2026-0099');
+    if (process.env.COMPRAS_PDF_MUESTRA) {
+      const { writeFileSync } = await import('node:fs');
+      writeFileSync(process.env.COMPRAS_PDF_MUESTRA, Buffer.from(detalle.output('arraybuffer')));
+    }
+  });
+
   it('construirComprasCsv blinda las celdas con fórmula', () => {
     const peligrosa = [fila({ proveedor: '=SUM(A1:A2)', departamento: '+CMD', codigo: '-1', nombre_item: '@x' })];
     const csv = construirComprasCsv(peligrosa, columnas, meta);
