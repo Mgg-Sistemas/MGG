@@ -1,0 +1,51 @@
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const lockFile = new URL('product-line.lock.json', root);
+const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
+
+function gitBlob(text) {
+  const bytes = Buffer.from(text.replace(/\r\n/g, '\n'), 'utf8');
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+}
+
+function check() {
+  for (const [path, hash] of Object.entries(lock.assets)) {
+    if (!/^src\/modules\/recepciones\/[A-Za-z0-9]+\.tsx?$/.test(path)) {
+      throw new Error(`Ruta de activo inválida: ${path}`);
+    }
+    if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
+      throw new Error(`El activo ${path} difiere de la versión indicada en product-line.lock.json`);
+    }
+  }
+}
+
+const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
+try {
+  if (action === '--check' && !sourceDirectory) {
+    check();
+    console.log(`Recepciones coincide con ${lock.source}@${lock.commit}`);
+  } else if (action === '--sync' && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
+    check();
+    // Lee todos los activos antes de escribir para detectar revisiones incompletas.
+    const contents = Object.keys(lock.assets).map((path) => [
+      path, execFileSync('git', ['-C', sourceDirectory, 'show', `${commit}:${path}`], { encoding: 'utf8' }),
+    ]);
+    for (const [path, text] of contents) {
+      const hash = gitBlob(text);
+      if (hash !== lock.assets[path]) writeFileSync(new URL(path, root), text);
+      lock.assets[path] = hash;
+    }
+    lock.commit = commit;
+    writeFileSync(lockFile, `${JSON.stringify(lock, null, 2)}\n`);
+    check();
+    console.log(`Activos de Recepciones actualizados a ${commit}`);
+  } else {
+    throw new Error('Usa --check o --sync <ruta al repositorio GT> <commit completo>');
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+}
