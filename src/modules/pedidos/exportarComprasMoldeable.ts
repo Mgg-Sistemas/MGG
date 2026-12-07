@@ -1718,6 +1718,7 @@ export async function descargarComprasPdf(
         prepararOfertas: (orden, ofertas) => unificarPorProveedor(ofertas, ordenDeOfertas(orden)),
         abonosServiciosPorId: false,
         ofertaElegida: (orden, ofertas) => ofertas.find((oferta) => esOfertaAceptadaDeEstaOc(oferta, orden)) ?? null,
+        tasaBcv: meta.tasaBcv,
       },
     )
     : [];

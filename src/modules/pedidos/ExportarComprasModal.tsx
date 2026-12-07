@@ -1,4 +1,10 @@
-import { mostrarResumenOcPdf, resumenOc } from './resumenOcPdf';
+import {
+  descargarResumenOcCsv,
+  descargarResumenOcExcel,
+  mostrarResumenOcPdf,
+  resumenOc,
+  textoWhatsappResumenOc,
+} from './resumenOcPdf';
 /* ============================================================
    Golden Touch · Compras · Diálogo del Reporte Moldeable
    (10/11/2026)
@@ -57,7 +63,7 @@ const CLAVE_AMBITO = 'compras.reporte.ambito.v1';
 const CLAVE_AGRUPACION = 'compras.reporte.agrupacion.v1';
 const CLAVE_FORMATO = 'compras.reporte.formato.v1';
 
-type Formato = 'resumen' | 'detallado' | 'hibrido';
+type Formato = 'resumen' | 'detallado' | 'hibrido' | 'resumen_oc';
 
 const AMBITOS: { id: AmbitoCompras; icon: string; label: string }[] = [
   { id: 'ordenes', icon: '🧾', label: 'Órdenes de Compra' },
@@ -78,9 +84,10 @@ const MODOS: { id: ModoAgrupacionCompras; icon: string; label: string; ambito?: 
 ];
 
 const FORMATOS: { id: Formato; icon: string; label: string; hint: string }[] = [
-  { id: 'resumen', icon: '📊', label: 'Resumen', hint: 'Solo la página de resumen y analítica.' },
-  { id: 'detallado', icon: '📋', label: 'DETALLADO + COTIZACIONES', hint: 'Listado completo y, en el PDF, una ficha por compra o servicio con sus cotizaciones.' },
-  { id: 'hibrido', icon: '🧩', label: 'Consolidado', hint: 'Resumen ejecutivo + compras pendientes.' },
+  { id: 'resumen', icon: '📊', label: 'Resumen', hint: 'Solo la página de resumen y analítica (descargable en PDF, Excel, CSV y WhatsApp).' },
+  { id: 'detallado', icon: '📋', label: 'DETALLADO + COTIZACIONES', hint: 'Listado completo y ficha por compra o servicio estilo WhatsApp con sus cotizaciones e ítems por proveedor (PDF, Excel, CSV y WhatsApp).' },
+  { id: 'hibrido', icon: '🧩', label: 'Consolidado', hint: 'Resumen ejecutivo + compras pendientes (PDF, Excel, CSV y WhatsApp).' },
+  { id: 'resumen_oc', icon: '📄', label: 'Resumen de OC y servicios', hint: 'Órdenes de compra, servicios y cuentas a crédito pendientes por pagar (descargable en PDF, Excel, CSV y WhatsApp).' },
 ];
 
 const TIPOS: { id: TipoCompra; label: string }[] = [
@@ -190,13 +197,8 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   }), [departamentosSel, proveedoresSel, estadosSel, tiposSel]);
 
   const resumenPendientes = resumenOc(datos?.filasComprasPorPagar ?? []);
-  const [generandoResumenOc, setGenerandoResumenOc] = useState(false);
-  async function abrirResumenOc() {
-    setGenerandoResumenOc(true);
-    try { await mostrarResumenOcPdf(datos?.filasComprasPorPagar ?? [], `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`); }
-    catch (e) { toast(mensajeError(e, 'No se pudo generar el Resumen de OC'), 'error'); }
-    finally { setGenerandoResumenOc(false); }
-  }
+  const periodoResumenOc = `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`;
+  const hayDatosResumenOc = resumenPendientes.ordenes.length > 0 || resumenPendientes.servicios.length > 0;
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
@@ -364,17 +366,41 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   }, [departamentosSel, proveedoresSel, categoriasSel, estadosSel, tiposSel]);
 
   const dinero = (usd: number, bs: number) => (mostrarUsd && mostrarBs ? `${fmtUsd(usd)} · ${fmtBs(bs)}` : mostrarUsd ? fmtUsd(usd) : fmtBs(bs));
-  const sinDatosExportar = ambito === 'creditos' ? false : (resumen.totalCompras === 0 && resumen.creditosCount === 0);
+  const sinDatosExportar = formato === 'resumen_oc'
+    ? !hayDatosResumenOc
+    : (ambito === 'creditos' ? false : (resumen.totalCompras === 0 && resumen.creditosCount === 0));
+  const sinDatosCsv = formato === 'resumen_oc' ? !hayDatosResumenOc : (filas.length === 0 && filtradas.length === 0);
 
   const metaDe = (): MetadatosExportacionCompras => ({
-    desde, hasta, ambito, agrupacion, formato,
+    desde, hasta, ambito, agrupacion,
+    formato: formato === 'resumen_oc' ? 'resumen' : formato,
     subtituloFiltros, mostrarUsd, mostrarBs, tasaBcv, orientacion, incluirCreditos: creditosActivos,
   });
 
   const descargar = async (fmt: 'pdf' | 'xlsx' | 'csv') => {
+    if (formato === 'resumen_oc') {
+      const filasOc = datos?.filasComprasPorPagar ?? [];
+      if (!hayDatosResumenOc) {
+        toast('No hay órdenes de compra ni servicios pendientes por pagar.', 'warning');
+        return;
+      }
+      setOcupado(fmt);
+      try { localStorage.setItem(CLAVE_FORMATO, formato); } catch { /* no crítico */ }
+      try {
+        if (fmt === 'pdf') await mostrarResumenOcPdf(filasOc, periodoResumenOc);
+        else if (fmt === 'xlsx') await descargarResumenOcExcel(filasOc, periodoResumenOc, tasaBcv);
+        else descargarResumenOcCsv(filasOc, tasaBcv);
+      } catch (e) {
+        toast(mensajeError(e, 'No se pudo generar el Resumen de OC y servicios'), 'error');
+      } finally {
+        setOcupado(null);
+      }
+      return;
+    }
+
     if (!mostrarUsd && !mostrarBs) { toast('Deja encendida al menos una moneda ($ o Bs).', 'warning'); return; }
     if (formato !== 'resumen' && ambito !== 'creditos' && marcadosVisibles.length === 0) { toast('Marca al menos una columna para el listado.', 'warning'); return; }
-    if (fmt === 'csv' ? filas.length === 0 : (fmt === 'xlsx' && ambito === 'creditos' ? resumen.creditosCount === 0 : sinDatosExportar)) {
+    if (fmt === 'csv' ? sinDatosCsv : (fmt === 'xlsx' && ambito === 'creditos' ? resumen.creditosCount === 0 : sinDatosExportar)) {
       toast('No hay compras ni cuentas a crédito con los filtros seleccionados.', 'warning');
       return;
     }
@@ -384,7 +410,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     try {
       if (fmt === 'pdf') await descargarComprasPdf(filtradas, resumenMostrado, marcados, meta);
       else if (fmt === 'xlsx') await descargarComprasExcel(filas, resumenMostrado, marcados, meta);
-      else descargarComprasCsv(filas, marcados, meta);
+      else descargarComprasCsv(filas.length ? filas : filtradas, marcados, meta);
     } catch (e) {
       toast(mensajeError(e, 'No se pudo generar la exportación'), 'error');
     } finally {
@@ -393,13 +419,15 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   };
 
   const textoWsp = useMemo(
-    () => textoWhatsappCompras(resumenMostrado, {
-      desde, hasta, mostrarUsd, mostrarBs, tasaBcv,
-      incluirCreditos: creditosActivos,
-      mostrarCeroCreditos: creditosActivos,
-      soloCreditos: ambito === 'creditos',
-    }),
-    [resumenMostrado, desde, hasta, mostrarUsd, mostrarBs, tasaBcv, creditosActivos, ambito],
+    () => formato === 'resumen_oc'
+      ? textoWhatsappResumenOc(datos?.filasComprasPorPagar ?? [], periodoResumenOc, tasaBcv)
+      : textoWhatsappCompras(resumenMostrado, {
+          desde, hasta, mostrarUsd, mostrarBs, tasaBcv,
+          incluirCreditos: creditosActivos,
+          mostrarCeroCreditos: creditosActivos,
+          soloCreditos: ambito === 'creditos',
+        }),
+    [formato, datos?.filasComprasPorPagar, periodoResumenOc, resumenMostrado, desde, hasta, mostrarUsd, mostrarBs, tasaBcv, creditosActivos, ambito],
   );
 
   const surf2 = { background: 'var(--surface-2, #182230)', border: '1px solid var(--border)', borderRadius: '8px', padding: '.65rem .8rem' } as const;
@@ -454,7 +482,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     </div>
   );
 
-  const incluyeDetalle = formato !== 'resumen';
+  const incluyeDetalle = formato === 'detallado' || formato === 'hibrido';
 
   return (
     <Modal
@@ -466,13 +494,15 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
           <div className="muted" style={{ fontSize: '.8rem' }}>
             {cargando
               ? 'Cargando datos...'
-              : `${resumen.totalCompras} compra(s) · ${filas.length} fila(s)${incluirCreditos && resumen.creditosCount > 0 ? ` · ${resumen.creditosCount} a crédito (OC/OS)` : ''}`}
+              : formato === 'resumen_oc'
+                ? `${resumenPendientes.ordenes.length} OC · ${resumenPendientes.servicios.length} servicio(s) pendientes`
+                : `${resumen.totalCompras} compra(s) · ${filas.length} fila(s)${incluirCreditos && resumen.creditosCount > 0 ? ` · ${resumen.creditosCount} a crédito (OC/OS)` : ''}`}
           </div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
             {onReporteRenglon && <button className="btn btn-ghost" onClick={onReporteRenglon}>📊 Reporte por renglón</button>}
             {onCierreDiario && <button className="btn btn-ghost" onClick={onCierreDiario}>📊 Cierre diario</button>}
             <button className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
-            <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || cargando || filas.length === 0}>{ocupado === 'csv' ? 'Generando...' : '📝 CSV'}</button>
+            <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || cargando || sinDatosCsv}>{ocupado === 'csv' ? 'Generando...' : '📝 CSV'}</button>
             <button className="btn btn-ghost" onClick={() => void descargar('xlsx')} disabled={!!ocupado || cargando || sinDatosExportar}>{ocupado === 'xlsx' ? 'Generando...' : '📊 Excel'}</button>
             <button className="btn btn-ghost" onClick={() => setVerWhatsapp(true)} disabled={!!ocupado || cargando || sinDatosExportar}>💬 WhatsApp</button>
             <button className="btn btn-primary" onClick={() => void descargar('pdf')} disabled={!!ocupado || cargando || sinDatosExportar}>{ocupado === 'pdf' ? 'Generando...' : '📄 PDF'}</button>
@@ -541,11 +571,6 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 <span>{f.icon}</span><span>{f.label}</span>
               </button>
             ))}
-            <button type="button" className="btn btn-xs btn-ghost" disabled={cargando || generandoResumenOc || !(resumenPendientes.ordenes.length || resumenPendientes.servicios.length)}
-              title="Órdenes de compra y servicios pendientes por pagar"
-              onClick={() => void abrirResumenOc()}>
-              {generandoResumenOc ? 'Generando PDF…' : '📄 Resumen de OC y servicios'}
-            </button>
           </div>
           <div className="muted" style={{ fontSize: '.73rem', marginTop: '.4rem', fontStyle: 'italic' }}>{FORMATOS.find((f) => f.id === formato)?.hint}</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.55rem', marginTop: '.55rem' }}>

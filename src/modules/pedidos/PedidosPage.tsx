@@ -3379,7 +3379,7 @@ function OrdenDetailModal({
   const [skusAEliminar, setSkusAEliminar] = useState<Set<string>>(new Set());
   const [porEliminar, setPorEliminar] = useState<ItemOrden | null>(null);
   // «Avisar» por WhatsApp (21-10-2026): el mensaje a la vista con «Copiar» y «Enviar por WhatsApp», como en Combustible.
-  const [mensajeWs, setMensajeWs] = useState<{ titulo: string; texto: string } | null>(null);
+  const [mensajeWs, setMensajeWs] = useState<{ titulo: string; texto: string; textoCorto?: string } | null>(null);
   // Tasa BCV del día para el «💬 WhatsApp para pagar»: el monto también sale en Bs (29-10-2026).
   const [tasaHoyBs, setTasaHoyBs] = useState<number | null>(null);
   useEffect(() => {
@@ -3471,8 +3471,17 @@ function OrdenDetailModal({
         .sort((a, b) => a.monto - b.monto);
     } catch { return []; }
   };
-  // 04-11-2026 (pedido de la administradora): el de pagar también lleva las cotizaciones.
-  const textoPago = async () => textoOrdenPago(o, nombreProveedorMsg(), personasMsg(), { tasaBs: tasaHoyBs, cotizaciones: await cotizacionesMsg() });
+  // 04-11-2026 (pedido de la administradora): el de pagar también lleva las cotizaciones;
+  // 07-12-2026: ofrece versión larga (completa) y versión corta, indicando SP + OC en ambas.
+  const textoPagoVersiones = async () => {
+    const cots = await cotizacionesMsg();
+    const prov = nombreProveedorMsg();
+    const pers = personasMsg();
+    return {
+      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaHoyBs, cotizaciones: cots, version: 'larga' }),
+      corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaHoyBs, cotizaciones: cots, version: 'corta' }),
+    };
+  };
   const textoAprobacion = async () =>
     textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones: await cotizacionesMsg(), tasaBs: tasaHoyBs });
   // Abre la ventana «Avisar» (la de Combustible): se ve el mensaje y se elige copiarlo o mandarlo.
@@ -3481,7 +3490,19 @@ function OrdenDetailModal({
       {etiqueta}
     </button>
   );
-  const botonWhatsappPago = (titulo: string) => botonWhatsapp(textoPago, '💬 WhatsApp para pagar', titulo, `Avisar para pagar · ${o.oc_codigo ?? o.codigo}`);
+  const botonWhatsappPago = (titulo: string) => (
+    <button
+      type="button"
+      className="btn btn-ghost"
+      title={titulo}
+      onClick={() => {
+        void textoPagoVersiones().then(({ larga, corta }) =>
+          setMensajeWs({ titulo: `Avisar para pagar · ${o.oc_codigo ?? o.codigo}`, texto: larga, textoCorto: corta }));
+      }}
+    >
+      💬 WhatsApp para pagar
+    </button>
+  );
   // 27-11-2026: si el retiro ya estaba confirmado (también en OC anteriores al aviso),
   // el detalle permite volver a ver el mismo WhatsApp sin volver a confirmar nada.
   const mensajeRetiroListo = canManageProcurement && o.retiro_confirmado_en
@@ -4626,7 +4647,7 @@ function OrdenDetailModal({
         />
       </div>
     </Modal>
-    {mensajeWs && <MensajeWhatsappModal titulo={mensajeWs.titulo} texto={mensajeWs.texto} onClose={() => setMensajeWs(null)} />}
+    {mensajeWs && <MensajeWhatsappModal titulo={mensajeWs.titulo} texto={mensajeWs.texto} textoCorto={mensajeWs.textoCorto} onClose={() => setMensajeWs(null)} />}
     {enviarOpen && (
       <EnviarPorCorreoModal
         ordenId={o.id}

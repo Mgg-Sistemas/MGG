@@ -87,6 +87,7 @@ describe('textoOrdenPago · cotizaciones como en el de aprobar (04-11-2026)', ()
 describe('textoOrdenPago · formato corto para WhatsApp', () => {
   it('sale exactamente con la forma pedida', () => {
     expect(txt().split('\n')).toEqual([
+      '📄 *Solicitud:* SP-2026-0126',
       '🔹 *ORDEN:* OC-2026-0130',
       '🟢 *Requerimiento:* Normal',
       '🏭 *Proveedor:* MAXI SHOES',
@@ -117,7 +118,8 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
     const t = txt({ motivo: null, finalidad: null, notas: null } as Partial<Orden>);
     expect(t).not.toContain('*Detalle:*');
     expect(t).not.toContain('*Nota:*');
-    expect(t.split('\n')[0]).toBe('🔹 *ORDEN:* OC-2026-0130');
+    expect(t.split('\n')[0]).toBe('📄 *Solicitud:* SP-2026-0126');
+    expect(t.split('\n')[1]).toBe('🔹 *ORDEN:* OC-2026-0130');
   });
 
   it('el monto de la pata no se repite si ya lo dijo el total', () => {
@@ -349,6 +351,34 @@ describe('quién solicita, quién autorizó y el analista de compras', () => {
   it('sin selector U+FE0F ni unión invisible', () => {
     expect(/\uFE0F|\u200D/.test(textoOrdenPago(base, 'MAXI SHOES', personas))).toBe(false);
   });
+
+  it('versión corta incluye SP + OC, solicita, analista, nota, total y pago, omitiendo Autorizó, aprobación, entrega y cotizaciones', () => {
+    const cots = [
+      { proveedor: 'MAXI SHOES', monto: 79, elegida: true, elegidaPor: 'NAZARET SALAZAR' },
+      { proveedor: 'OTRO', monto: 90, elegida: false },
+    ];
+    const larga = textoOrdenPago(
+      { ...base, oc_aprobada_en: '2026-12-07T13:12:00Z', entrega_modalidad: 'delivery', notas: 'Nota D9R' } as Orden,
+      'MAXI SHOES', personas, { tasaBs: 936.35, cotizaciones: cots, version: 'larga' },
+    );
+    const corta = textoOrdenPago(
+      { ...base, oc_aprobada_en: '2026-12-07T13:12:00Z', entrega_modalidad: 'delivery', notas: 'Nota D9R' } as Orden,
+      'MAXI SHOES', personas, { tasaBs: 936.35, cotizaciones: cots, version: 'corta' },
+    );
+    expect(larga).toContain('📄 *Solicitud:* SP-2026-0126\n🔹 *ORDEN:* OC-2026-0130');
+    expect(larga).toContain('👔 *Autorizó:* LEYDIS RENGEL');
+    expect(larga).toContain('📊 *COTIZACIONES (2):*');
+    expect(corta).toContain('📄 *Solicitud:* SP-2026-0126\n🔹 *ORDEN:* OC-2026-0130');
+    expect(corta).toContain('🙋 *Solicita:* JAIME CAMPO');
+    expect(corta).toContain('🛒 *Analista de compras:* NAZARET SALAZAR');
+    expect(corta).toContain('📌 *Nota:* Nota D9R');
+    expect(corta).toContain('💵 *Total:* $79,00 · Bs 73.971,65');
+    expect(corta).not.toContain('Autorizó');
+    expect(corta).not.toContain('Fecha de aprobación');
+    expect(corta).not.toContain('COTIZACIONES');
+    expect(corta).not.toContain('Entrega:');
+    expect(/\uFE0F|\u200D/.test(corta)).toBe(false);
+  });
 });
 
 describe('textoOrdenAprobacion · cotizaciones y quién escogió (02-11-2026)', () => {
@@ -433,8 +463,8 @@ describe('textoOrdenAprobacion · para pedirle la aprobación al Gerente', () =>
 
 describe('tipo de requerimiento y monto en Bs a la tasa del día (29-10-2026)', () => {
   it('dice si es urgente o normal, debajo de la orden', () => {
-    expect(txt({ urgente: true }).split('\n')[1]).toBe('🚨 *Requerimiento:* URGENTE');
-    expect(txt().split('\n')[1]).toBe('🟢 *Requerimiento:* Normal');
+    expect(txt({ urgente: true }).split('\n')[2]).toBe('🚨 *Requerimiento:* URGENTE');
+    expect(txt().split('\n')[2]).toBe('🟢 *Requerimiento:* Normal');
   });
 
   it('con tasa, el total en dólares sale también en Bs con la tasa entre paréntesis', () => {

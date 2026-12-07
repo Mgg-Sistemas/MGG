@@ -1,9 +1,9 @@
 import { expect, it, vi } from 'vitest';
 import type { FilaReporteCompras } from './comprasMoldeable';
-import { construirResumenOcPdf, resumenOc } from './resumenOcPdf';
+import { construirResumenOcCsv, construirResumenOcExcel, construirResumenOcPdf, resumenOc, textoWhatsappResumenOc } from './resumenOcPdf';
 
 vi.mock('@/shared/lib/pdfLogo', () => ({ loadLogoPdfEmpresa: async () => null }));
-vi.mock('@/shared/lib/reportePreview', () => ({ previewPdf: vi.fn() }));
+vi.mock('@/shared/lib/reportePreview', () => ({ previewPdf: vi.fn(), previewExcelArchivo: vi.fn() }));
 
 it('cuenta las OC una sola vez y presenta los datos y la nota en el PDF', async () => {
   const oc = { id: 'a', tipo_compra: 'orden', codigo: 'OC-2026-001', monto_usd: 125.5,
@@ -50,4 +50,25 @@ it('ordena OC y CS por correlativo numérico ascendente', () => {
   const resultado = resumenOc(filas);
   expect(resultado.ordenes.map((f) => f.codigo)).toEqual(['OC-2026-0285', 'OC-2026-0288', 'OC-2026-0292']);
   expect(resultado.servicios.map((f) => f.codigo)).toEqual(['CS-2026-2', 'CS-2026-19']);
+});
+
+it('exporta Resumen de OC y servicios en Excel, CSV (blindado) y WhatsApp', async () => {
+  const filas: FilaReporteCompras[] = [
+    { id: 'oc-1', tipo_compra: 'orden', codigo: 'OC-2026-0331', fecha: '2026-12-07', proveedor: '=PROV PRUEBA', departamento: 'MANTENIMIENTO', solicitante_nombre: 'KEIMER VALERO', monto_usd: 60.32, pagado_usd: 0, nota_oc: 'Goma D9R' } as FilaReporteCompras,
+    { id: 'sd-1', tipo_compra: 'servicio', codigo: 'CS-2026-0052', fecha: '2026-12-07', proveedor: 'TALLER X', departamento: 'FLOTA', solicitante_nombre: 'LUIS', monto_usd: 100, pagado_usd: 20, finalidad_servicio: 'Caja de cambios' } as FilaReporteCompras,
+  ];
+  const xlsx = await construirResumenOcExcel(filas, 'Pendientes al 07/12/2026', 936.35);
+  expect(xlsx.byteLength).toBeGreaterThan(0);
+
+  const csv = construirResumenOcCsv(filas, 936.35);
+  expect(csv).toContain('OC-2026-0331');
+  expect(csv).toContain("'=PROV PRUEBA");
+  expect(csv).toContain('CS-2026-0052');
+
+  const wsp = textoWhatsappResumenOc(filas, 'Pendientes al 07/12/2026', 936.35);
+  expect(wsp).toContain('RESUMEN DE OC Y SERVICIOS');
+  expect(wsp).toContain('OC-2026-0331');
+  expect(wsp).toContain('CS-2026-0052');
+  expect(wsp).toContain('TOTAL CONSOLIDADO');
+  expect(wsp).not.toContain('\uFE0F');
 });

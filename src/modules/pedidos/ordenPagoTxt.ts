@@ -214,28 +214,38 @@ export function lineaVigenciaCredito(orden: Orden): string | null {
   return null;
 }
 
-/** El texto completo. Se exporta aparte para poder probarlo sin tocar el navegador. */
+export type VersionWhatsappPago = 'larga' | 'corta';
+
+/** El texto completo (o corto). Se exporta aparte para poder probarlo sin tocar el navegador. */
 export function textoOrdenPago(
   orden: Orden, proveedorNombre: string, personas?: PersonasOrden,
-  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[] },
+  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[]; version?: VersionWhatsappPago; solicitudCodigo?: string | null },
 ): string {
+  const version: VersionWhatsappPago = opts?.version ?? 'larga';
+  const esCorta = version === 'corta';
   const mon = (orden.moneda ?? 'USD').toUpperCase() === 'BS' ? 'Bs' : '$';
   const detalle = detalleTxt(orden);
   const nota = (orden.notas ?? '').trim();
+  const ordenCodigo = String(orden.oc_codigo ?? orden.codigo ?? '—').trim();
+  const solCodigo = String(opts?.solicitudCodigo ?? orden.codigo ?? '').trim();
 
   const L: string[] = [];
-  L.push(`🔹 *ORDEN:* ${orden.oc_codigo ?? orden.codigo}`);
+  // Indicar SP/SS con su respectiva OC/CS cuando ambos códigos están presentes y difieren.
+  if (solCodigo && orden.oc_codigo && solCodigo !== ordenCodigo) {
+    L.push(`📄 *Solicitud:* ${solCodigo}`);
+  }
+  L.push(`🔹 *ORDEN:* ${ordenCodigo}`);
   L.push(lineaRequerimiento(orden));
   L.push(`🏭 *Proveedor:* ${proveedorNombre || '—'}`);
   if (detalle) L.push(`📝 *Detalle:* ${detalle}`);
   if (nota) L.push(`📌 *Nota:* ${nota.replace(/\s*\r?\n\s*/g, ' ')}`);
-  L.push(...lineasPersonas(personas));
-  // Cuándo la aprobó el Gerente (03-11-2026, pedido de la administradora).
-  if (orden.oc_aprobada_en) L.push(`📅 *Fecha de aprobación:* ${dateTime(orden.oc_aprobada_en)}`);
+  L.push(...lineasPersonas(esCorta ? { solicita: personas?.solicita, analista: personas?.analista } : personas));
+  // Cuándo la aprobó el Gerente (03-11-2026, solo en versión larga).
+  if (!esCorta && orden.oc_aprobada_en) L.push(`📅 *Fecha de aprobación:* ${dateTime(orden.oc_aprobada_en)}`);
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
-  // Las cotizaciones y cuál escogió el analista, como en el de aprobar (04-11-2026).
-  L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, opts?.tasaBs));
+  // Las cotizaciones y cuál escogió el analista (solo en versión larga).
+  if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, opts?.tasaBs));
 
   const tNum = Number(opts?.tasaBs) || 0;
   const conBs = (valUsd: number) => {
@@ -266,8 +276,8 @@ export function textoOrdenPago(
   }
   const enBs = lineaMontoBs(orden, opts?.tasaBs);
   if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
-  // Quién entrega (04-11-2026): Delivery, Carga pesada o el proveedor a domicilio.
-  if (orden.entrega_modalidad) L.push(`🚚 *Entrega:* ${etiquetaEntregaTxt(orden.entrega_modalidad)}`);
+  // Quién entrega (04-11-2026): solo en versión larga.
+  if (!esCorta && orden.entrega_modalidad) L.push(`🚚 *Entrega:* ${etiquetaEntregaTxt(orden.entrega_modalidad)}`);
   // En cuentas a crédito el método es opcional (se paga por abonos en Tesorería): sale solo
   // si Compras lo indicó (09-11-2026), sin «todavía sin método de pago indicado».
   if (!esCuentaCredito(orden)) {
