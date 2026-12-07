@@ -771,3 +771,18 @@ a.flo-kcard:hover { border-color: var(--border-strong); }
   word-break: normal;
 }
 
+/* Barra superior de Maquinaria con botón de reporte diario WhatsApp. */
+.flo-navegacion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+  margin-bottom: .8rem;
+}
+.flo-navegacion .flo-subnav {
+  flex: 1 1 600px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+

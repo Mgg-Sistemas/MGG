@@ -12,6 +12,7 @@
    ============================================================ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ReporteDiaMaquinariaAcceso } from './ReporteDiarioMaquinariaModal';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -645,6 +646,9 @@ export function MaquinariaMovilView() {
           </Link>
         )}
       </header>
+      <div style={{ marginBottom: '.75rem' }}>
+        <ReporteDiaMaquinariaAcceso />
+      </div>
 
       {/* ── Alertas de mantenimiento (como el «Dinero por entrar» de Acopio): equipos con servicio
           próximo o vencido; al tocarlo se ven y se responden (26/10/2026). Arriba de todo. ── */}

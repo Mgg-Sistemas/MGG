@@ -10,6 +10,7 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { ResumenGeneral } from './ResumenGeneral';
+import { ReporteDiaRecepcionesAcceso } from './ReporteDiarioRecepcionesModal';
 import { empresaWhatsapp, kgWhatsapp, porcentajeWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
 import { AlmacenSelectAgrupado, AlmacenPicker } from '@/modules/inventario/AlmacenPicker';
 import { listAlmacenes, crearAlmacen } from '@/modules/inventario/almacenes.repository';
@@ -191,7 +192,7 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
   async function guardar() {
     setSaving(true);
     try {
-      for (const id of delIds) await eliminarAnalisis(id);
+      for (const id of delIds) await eliminarAnalisis(id, { actor, actorName: miNombre });
       let n = analisis.reduce((m, a) => Math.max(m, a.n_analisis), 0);
       for (const c of cols) {
         const vacia = minerales.every((m) => parseNumCell(c.vals[m.clave]) == null) && !c.numeros.trim();
@@ -199,7 +200,7 @@ function LabGrid({ grupoId, minerales, analisis, canWrite, actor, miNombre, onRe
         const valores: Record<string, ValorMineral> = {};
         for (const m of minerales) valores[m.clave] = { prom: parseNumCell(c.vals[m.clave]) };
         const procedencia = c.procedencia.trim() || null;
-        if (c.id) await actualizarAnalisis(c.id, { valores, numeros: c.numeros, procedencia });
+        if (c.id) await actualizarAnalisis(c.id, { valores, numeros: c.numeros, procedencia }, { actor, actorName: miNombre });
         else { n += 1; await crearAnalisis(grupoId, { n_analisis: n, valores, numeros: c.numeros, procedencia }, actor, miNombre); }
       }
       setDelIds([]);
@@ -350,7 +351,7 @@ export function RecepcionesPage() {
     if (!nuevo) { toast('Indicá el nombre', 'error'); return; }
     if (nuevo === renombrar.nombre) { setRenombrar(null); return; }
     try {
-      await actualizarGrupo(renombrar.id, { nombre: nuevo });
+      await actualizarGrupo(renombrar.id, { nombre: nuevo }, { actor, actorName: miNombre });
       setRenombrar(null); await cargar();
       toast('Nombre actualizado', 'success');
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo renombrar', 'error'); }
@@ -358,7 +359,7 @@ export function RecepcionesPage() {
   function borrar(g: RecepcionGrupo) {
     setConfirmar({ message: `¿Borrar la tarjeta "${g.nombre}" y TODOS sus datos?`, onConfirm: async () => {
       setConfirmar(null);
-      try { await eliminarGrupo(g.id); await cargar(); toast('Recepción borrada', 'success'); }
+      try { await eliminarGrupo(g.id, { actor, actorName: miNombre }); await cargar(); toast('Recepción borrada', 'success'); }
       catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
     } });
   }
@@ -373,7 +374,10 @@ export function RecepcionesPage() {
             humedad, pesos, conciliación y totales.
           </p>
         </div>
-        {canWrite && <button className="btn btn-primary" onClick={() => setNuevoOpen(true)}>+ Añadir recepción</button>}
+        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <ReporteDiaRecepcionesAcceso />
+          {canWrite && <button className="btn btn-primary" onClick={() => setNuevoOpen(true)}>+ Añadir recepción</button>}
+        </div>
       </div>
 
       {loading ? <p className="hint muted">Cargando…</p> : !grupos.length ? (
@@ -523,7 +527,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
       message: `¿Borrar la recepción #${r.item} (${n2(r.peso_kg)} Kg · ${r.procedencia})?`,
       onConfirm: async () => {
         setConfirmar(null);
-        try { await eliminarRecepcion(r.id); await reload(); toast('Recepción borrada', 'success'); }
+        try { await eliminarRecepcion(r.id, { actor, actorName: miNombre }); await reload(); toast('Recepción borrada', 'success'); }
         catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
       },
     });
@@ -549,19 +553,19 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   function borrarHumProv(h: HumedadProv) {
     setConfirmar({ message: '¿Borrar esta fila de Humedad Provisional?', onConfirm: async () => {
       setConfirmar(null);
-      try { await eliminarHumedadProv(h.id); await reload(); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
+      try { await eliminarHumedadProv(h.id, { actor, actorName: miNombre }); await reload(); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
     } });
   }
   function borrarHumFinal(h: HumedadFinal) {
     setConfirmar({ message: '¿Borrar esta fila de Humedad Final?', onConfirm: async () => {
       setConfirmar(null);
-      try { await eliminarHumedadFinal(h.id); await reload(); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
+      try { await eliminarHumedadFinal(h.id, { actor, actorName: miNombre }); await reload(); } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
     } });
   }
   function borrarPesaje(p: RecepcionPesaje) {
     setConfirmar({ message: `¿Borrar el pesaje #${p.item} (${p.bigbags.length} bigbag/s)?`, onConfirm: async () => {
       setConfirmar(null);
-      try { await eliminarPesaje(p.id); await syncHumFinalSilencioso(); await reload(); toast('Pesaje borrado', 'success'); }
+      try { await eliminarPesaje(p.id, { actor, actorName: miNombre }); await syncHumFinalSilencioso(); await reload(); toast('Pesaje borrado', 'success'); }
       catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
     } });
   }
@@ -642,6 +646,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
         <button className="btn btn-primary" onClick={() => setTotalesOpen(true)}>Σ Totales</button>
         <button className="btn btn-primary" onClick={() => setResumenOpen(true)} disabled={loading}>📊 Resúmenes</button>
         <ResumenRecepcionWhatsapp texto={mensajeRecepcion()} disabled={loading || !(recepciones.length || pesajes.length || analisis.length || humProv.length || humFinal.length || conciliaciones.length || totales.length)} />
+        <ReporteDiaRecepcionesAcceso grupoIdInicial={grupo.id} />
         <button className="btn btn-ghost" onClick={() => setHistoricoOpen(true)} style={{ marginLeft: 'auto' }} title="Ver el histórico de recepciones cerradas de este centro y reabrir si es necesario">
           📚 Histórico{cierresGrupo.length > 0 ? ` (${cierresGrupo.length})` : ''}
         </button>
@@ -1037,7 +1042,7 @@ function PesajeModal({ grupoId, pesaje, actor, miNombre, procedenciasSugeridas =
       // Día desfasado: se guarda a mediodía local (evita que la zona horaria corra la fecha).
       const fechaIso = fecha ? new Date(`${fecha}T12:00:00`).toISOString() : new Date().toISOString();
       const dia = diaVE(fechaIso);
-      if (pesaje) await actualizarPesaje(pesaje.id, { bigbags, nota, fecha: fechaIso });
+      if (pesaje) await actualizarPesaje(pesaje.id, { bigbags, nota, fecha: fechaIso }, { actor, actorName: miNombre });
       else await crearPesaje({ grupo_id: grupoId, bigbags, nota, fecha: fechaIso }, actor, miNombre);
       toast(`PESOS GUARDADOS DÍA ${dia}`, 'success');
       onSaved();
@@ -1669,7 +1674,7 @@ function TotalesEditorModal({ grupoId, grupoNombre, totales, recepciones, defaul
     try {
       const input = { grupo_id: grupoId, numero: numN, fecha: fechaRecepcionIso(fecha, totales?.fecha), centros: centrosParsed, gastos: parseNum(gastos), pesos_kg: pesosKgN,
         humedad_prov: hProvVal, humedad_final: hFinalVal, fe_esteril: parseNum(fe), nota };
-      if (totales) await actualizarTotales(totales.id, input);
+      if (totales) await actualizarTotales(totales.id, input, { actor, actorName: miNombre });
       else await crearTotales(input, actor, miNombre);
       toast('Totales guardados', 'success');
       onSaved();
@@ -2294,7 +2299,7 @@ function RecepcionFormModal({ grupoId, recepcion, actor, miNombre, onClose, onSa
     try {
       const fechaIso = fecha ? new Date(fecha).toISOString() : new Date().toISOString();
       if (esEdicion && recepcion) {
-        await actualizarRecepcion(recepcion.id, { item: item ? Number(item) : undefined, fecha: fechaIso, peso_kg: pesoNum, procedencia, centro_nombre: centro });
+        await actualizarRecepcion(recepcion.id, { item: item ? Number(item) : undefined, fecha: fechaIso, peso_kg: pesoNum, procedencia, centro_nombre: centro }, { actor, actorName: miNombre });
       } else {
         await crearRecepcion({ grupo_id: grupoId, item: item ? Number(item) : null, fecha: fechaIso, peso_kg: pesoNum, procedencia, centro_nombre: centro, origen: 'manual' }, actor, miNombre);
       }

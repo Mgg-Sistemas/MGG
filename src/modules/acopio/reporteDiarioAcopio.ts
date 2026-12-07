@@ -311,20 +311,38 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
       if (c.movsHoy.length > 0) {
         L.push('');
         L.push(`💰 *Movimientos de Caja cargados hoy (${c.movsHoy.length})*`);
-        if (c.entradas > 0) L.push(`💵 Entradas (USD entregados): *${usd(c.entradas)}*`);
-        if (c.facturados > 0 || c.kgCerrados > 0) {
-          L.push(`🧾 Facturado: *${usd(c.facturados)}*${c.kgCerrados > 0 ? ` (${fmt0(c.kgCerrados)} Kg cerrados)` : ''}`);
-        }
-        if (c.compraMat > 0 || c.compraKg > 0) {
-          L.push(`🪨 Compra de material: *${usd(c.compraMat)}*${c.compraKg > 0 ? ` (${fmt0(c.compraKg)} Kg)` : ''}`);
-        }
-        if (c.kgRecibidos > 0) L.push(`📦 Kg recibidos por MGG: *${fmt0(c.kgRecibidos)} Kg*`);
-        L.push(`💸 Gastos Caja: *${usd(c.gastos)}* | 👷 Nómina: *${usd(c.nominas)}* | 🚚 Traspaso: *${usd(c.traslado)}*`);
-        L.push('📂 Por categoría:');
+        if (c.entradas !== 0) L.push(`💵 Entradas (USD entregados): *${usd(c.entradas)}*`);
+        if (c.facturados !== 0) L.push(`🧾 Facturado: *${usd(c.facturados)}*`);
+        if (c.kgCerrados !== 0) L.push(`⚖ Cerrados: *${kg(c.kgCerrados)}*`);
+        if (c.compraMat !== 0) L.push(`🪨 Compra de material: *${usd(c.compraMat)}*`);
+        if (c.compraKg !== 0) L.push(`🪨 Material comprado: *${kg(c.compraKg)}*`);
+        if (c.kgRecibidos !== 0) L.push(`📦 Recibidos por MGG: *${kg(c.kgRecibidos)}*`);
+        if (c.gastos !== 0) L.push(`💸 Gastos de caja: *${usd(c.gastos)}*`);
+        if (c.nominas !== 0) L.push(`👷 Nómina: *${usd(c.nominas)}*`);
+        if (c.traslado !== 0) L.push(`🚚 Traspaso: *${usd(c.traslado)}*`);
+        L.push('', '📂 *Por categoría*');
         const catsOrd = [...c.porCat.entries()].sort((a, b) => b[1].usd - a[1].usd || b[1].count - a[1].count);
         for (const [cat, info] of catsOrd) {
-          const kgTxt = info.kg > 0 ? ` · ${fmt0(info.kg)} Kg` : '';
+          const kgTxt = info.kg !== 0 ? ` · ${kg(info.kg)}` : '';
           L.push(`  🔹 ${cat}: *${usd(info.usd)}*${kgTxt} (${info.count})`);
+        }
+        L.push('', '📋 *Detalle de los movimientos*');
+        for (const m of c.movsHoy) {
+          const valores: ReadonlyArray<readonly [string, number, (n: number) => string]> = [
+            ['💵 Entregado', numV(m.usd_entregado), usd],
+            ['⚖ Cerrados', numV(m.kg_cerrados), kg],
+            ['🪨 Compra de material', numV(m.compra_material), usd],
+            ['🪨 Material comprado', numV(m.compra_material_kg), kg],
+            ['📦 Recibidos por MGG', numV(m.kg_recibidos), kg],
+            ['🧾 Facturado', numV(m.facturados), usd],
+            ['💸 Gastos', numV(m.gastos), usd],
+            ['👷 Nómina', numV(m.nominas), usd],
+            ['🚚 Traspaso', numV(m.traslado), usd],
+          ];
+          L.push('', `▪ ${m.descripcion?.trim() || 'Movimiento de caja'}`);
+          for (const [etiqueta, valor, formato] of valores) {
+            if (valor !== 0) L.push(`  ${etiqueta} *${formato(valor)}*`);
+          }
         }
       }
 
@@ -334,11 +352,12 @@ export function armarReporteDiarioAcopioMgg(o: OpcionesReporteDiarioAcopioMgg): 
         for (const r of c.recsHoy) {
           const icon = r.estado === 'cerrada' ? '✅' : r.estado === 'anulada' ? '❌' : '🟡';
           const estTxt = r.estado === 'cerrada' ? 'Cerrada' : r.estado === 'anulada' ? 'Anulada' : 'Abierta';
-          const kg = numV(r.mov_cantidad) > 0
+          const kgRec = numV(r.mov_cantidad) > 0
             ? numV(r.mov_cantidad)
             : (r.lotes ?? []).reduce((a, l) => a + numV(l.peso_recepcionado_kg || l.peso_neto_kg), 0);
           const quien = actorVisible(r.actor_name, r.cerrada_por || r.created_by, o.resolverActor);
-          L.push(`${icon} *${r.numero}* (${estTxt})${kg > 0 ? `: *${fmt0(kg)} Kg*` : ''} · Cargó/Cerró: ${quien}`);
+          L.push('', `${icon} *${r.numero}* (${estTxt})${kgRec > 0 ? `: *${kg(kgRec)}*` : ''}`);
+          L.push(`  👤 Cargó/Cerró *${quien}*`);
         }
       }
 

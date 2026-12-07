@@ -10,10 +10,91 @@ import { numeroRecepcionParaResumen } from './numeroRecepcion';
 import { supabase } from '@/shared/lib/supabase';
 import { registrarMovimiento } from '@/modules/inventario/movimientos.repository';
 import { createProducto, findBySku } from '@/modules/inventario/inventario.repository';
+import type { AccionActividadRecepcion } from './reporteDiarioRecepciones';
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 /** Redondeo a 2 decimales, half-up (el 3.º decimal ≥ 5 sube). Se aplica en Totales. */
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+const fmtKgAct = (v: unknown) => `${num(v).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} kg`;
+
+export interface ActorActividadOpt {
+  actor?: string | null;
+  actorName?: string | null;
+}
+
+async function resolverActorLog(opt?: ActorActividadOpt): Promise<{ actor: string | null; actorName: string | null }> {
+  const actorDirecto = opt?.actor?.trim() || null;
+  const nombreDirecto = opt?.actorName?.trim() || null;
+  if (actorDirecto) return { actor: actorDirecto, actorName: nombreDirecto };
+  try {
+    const { data } = await supabase.auth.getUser();
+    const u = data?.user;
+    if (!u) return { actor: null, actorName: nombreDirecto };
+    const metaNombre =
+      (u.user_metadata && typeof u.user_metadata === 'object' && 'nombre' in u.user_metadata
+        ? String((u.user_metadata as { nombre?: unknown }).nombre ?? '').trim()
+        : '') || null;
+    return { actor: u.email ?? u.id, actorName: nombreDirecto || metaNombre };
+  } catch {
+    return { actor: null, actorName: nombreDirecto };
+  }
+}
+
+async function resolverNombreGrupoLog(grupoId?: string | null, grupoNombre?: string | null): Promise<string | null> {
+  if (grupoNombre?.trim()) return grupoNombre.trim();
+  if (!grupoId) return null;
+  try {
+    const { data } = await supabase.from('recepcion_grupos').select('nombre').eq('id', grupoId).maybeSingle();
+    return (data as { nombre?: string | null } | null)?.nombre?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+async function leerPrevioLog<T>(tabla: string, id: string, cols = '*'): Promise<T | null> {
+  try {
+    const { data } = await supabase.from(tabla).select(cols).eq('id', id).maybeSingle();
+    return (data as T | null) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Bitácora puntual best-effort: nunca bloquea ni falla la operación principal si la tabla aún no existe. */
+async function registrarActividadRecepcion(
+  entry: {
+    tabla: string;
+    registroId?: string | null;
+    grupoId?: string | null;
+    grupoNombre?: string | null;
+    accion: AccionActividadRecepcion;
+    seccion: string;
+    resumen: string;
+    detalle?: string | null;
+  },
+  opt?: ActorActividadOpt,
+): Promise<void> {
+  try {
+    const [who, nomGrupo] = await Promise.all([
+      resolverActorLog(opt),
+      resolverNombreGrupoLog(entry.grupoId, entry.grupoNombre),
+    ]);
+    await supabase.from('recepcion_actividad_log').insert({
+      tabla: entry.tabla,
+      registro_id: entry.registroId ?? null,
+      grupo_id: entry.grupoId ?? null,
+      grupo_nombre: nomGrupo,
+      accion: entry.accion,
+      seccion: entry.seccion,
+      resumen: entry.resumen,
+      detalle: entry.detalle?.trim() || null,
+      actor: who.actor,
+      actor_name: who.actorName,
+    });
+  } catch {
+    /* best-effort */
+  }
+}
 
 /* ───────────── Grupos (tarjetas de recepción) ─────────────
    La vista es por tarjeta (como Combustible). Hay una GENERAL y se pueden añadir más;
@@ -53,23 +134,41 @@ export async function crearGrupo(nombre: string, actor: string, actorName?: stri
   const orden = (num((last as { orden?: number } | null)?.orden) || 0) + 1;
   const { data, error } = await supabase.from('recepcion_grupos').insert({ nombre: n, orden, es_general: false, actor, actor_name: actorName ?? null }).select('*').single();
   if (error) throw error;
-  return data as RecepcionGrupo;
+  const created = data as RecepcionGrupo;
+  await registrarActividadRecepcion(
+    { tabla: 'recepcion_grupos', registroId: created.id, grupoId: created.id, grupoNombre: created.nombre, accion: 'creo', seccion: 'Centros', resumen: `Centro «${created.nombre}»` },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function actualizarGrupo(id: string, patch: { nombre?: string; nota?: string | null }): Promise<void> {
+export async function actualizarGrupo(id: string, patch: { nombre?: string; nota?: string | null }, opt?: ActorActividadOpt): Promise<void> {
+  const previo = await leerPrevioLog<{ nombre?: string; nota?: string | null }>('recepcion_grupos', id, 'nombre,nota');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.nombre !== undefined) { const n = patch.nombre.trim(); if (!n) throw new Error('El nombre no puede estar vacío.'); p.nombre = n; }
   if (patch.nota !== undefined) p.nota = patch.nota?.trim() || null;
   const { error } = await supabase.from('recepcion_grupos').update(p).eq('id', id);
   if (error) throw error;
+  const cambios: string[] = [];
+  if (patch.nombre !== undefined && previo?.nombre && previo.nombre !== p.nombre) cambios.push(`Nombre: ${previo.nombre} → ${String(p.nombre)}`);
+  if (patch.nota !== undefined && (previo?.nota ?? null) !== (p.nota ?? null)) cambios.push(`Nota: ${previo?.nota || '—'} → ${String(p.nota ?? '—')}`);
+  await registrarActividadRecepcion(
+    { tabla: 'recepcion_grupos', registroId: id, grupoId: id, grupoNombre: String(p.nombre ?? previo?.nombre ?? ''), accion: 'modifico', seccion: 'Centros', resumen: `Centro «${String(p.nombre ?? previo?.nombre ?? id)}»`, detalle: cambios.join(' · ') || null },
+    opt,
+  );
 }
 
 /** Borra una tarjeta de recepción (y todos sus datos por cascada). No se puede borrar la GENERAL. */
-export async function eliminarGrupo(id: string): Promise<void> {
-  const { data } = await supabase.from('recepcion_grupos').select('es_general').eq('id', id).maybeSingle();
-  if ((data as { es_general?: boolean } | null)?.es_general) throw new Error('No se puede borrar la RECEPCIÓN GENERAL.');
+export async function eliminarGrupo(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const { data } = await supabase.from('recepcion_grupos').select('nombre,es_general').eq('id', id).maybeSingle();
+  const prev = data as { nombre?: string; es_general?: boolean } | null;
+  if (prev?.es_general) throw new Error('No se puede borrar la RECEPCIÓN GENERAL.');
   const { error } = await supabase.from('recepcion_grupos').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    { tabla: 'recepcion_grupos', registroId: id, grupoId: id, grupoNombre: prev?.nombre ?? null, accion: 'elimino', seccion: 'Centros', resumen: `Centro «${prev?.nombre ?? id}»` },
+    opt,
+  );
 }
 
 /* ───────────── Resumen General (SOLO LECTURA: todas las recepciones) ─────────────
@@ -217,6 +316,10 @@ export async function setAliasExterno(
     // Vaciar = quitar el alias (vuelve a mostrarse el nombre original del sistema externo).
     const { error } = await supabase.from('recepciones_centro_alias').delete().eq('sistema', sistema).eq('nombre_original', orig);
     if (error) throw error;
+    await registrarActividadRecepcion(
+      { tabla: 'recepciones_centro_alias', grupoNombre: 'RECEPCIÓN GENERAL', accion: 'elimino', seccion: 'Alias externo', resumen: `${orig} → (nombre original)` },
+      { actor, actorName },
+    );
     return;
   }
   const { error } = await supabase.from('recepciones_centro_alias').upsert(
@@ -224,6 +327,10 @@ export async function setAliasExterno(
     { onConflict: 'sistema,nombre_original' },
   );
   if (error) throw error;
+  await registrarActividadRecepcion(
+    { tabla: 'recepciones_centro_alias', grupoNombre: 'RECEPCIÓN GENERAL', accion: 'modifico', seccion: 'Alias externo', resumen: `${orig} → ${a}` },
+    { actor, actorName },
+  );
 }
 
 /* ───────────── "Guardar recepción": histórico de snapshots del RESUMEN GENERAL ─────────────
@@ -282,12 +389,37 @@ export async function guardarResumenSnapshot(
   };
   const { data, error } = await supabase.from('recepcion_resumen_snapshots').insert(row).select('*').single();
   if (error) throw error;
-  return { ...(data as ResumenSnapshot), datos: ((data as ResumenSnapshot).datos ?? {}) as ResumenSnapshotDatos };
+  const created = { ...(data as ResumenSnapshot), datos: ((data as ResumenSnapshot).datos ?? {}) as ResumenSnapshotDatos };
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_resumen_snapshots',
+      registroId: created.id,
+      grupoNombre: 'RECEPCIÓN GENERAL',
+      accion: 'guardo_copia',
+      seccion: 'Recepciones guardadas',
+      resumen: `Copia N° ${numero}${datos.numeroRecepcion != null ? ` (Recepción N° ${datos.numeroRecepcion})` : ''} · ${fmtKgAct(totalKg)} · ${nCentros} centros`,
+    },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function eliminarResumenSnapshot(id: string): Promise<void> {
+export async function eliminarResumenSnapshot(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<{ numero?: number; total_kg?: number | null; datos?: { numeroRecepcion?: number | null } | null }>('recepcion_resumen_snapshots', id, 'numero,total_kg,datos');
   const { error } = await supabase.from('recepcion_resumen_snapshots').delete().eq('id', id);
   if (error) throw error;
+  const numRec = prev?.datos?.numeroRecepcion;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_resumen_snapshots',
+      registroId: id,
+      grupoNombre: 'RECEPCIÓN GENERAL',
+      accion: 'elimino_copia',
+      seccion: 'Recepciones guardadas',
+      resumen: `Copia N° ${prev?.numero ?? '—'}${numRec != null ? ` (Recepción N° ${numRec})` : ''}${prev?.total_kg != null ? ` · ${fmtKgAct(prev.total_kg)}` : ''}`,
+    },
+    opt,
+  );
 }
 
 /** Tarjeta de un centro de costo: "RECEPCIÓN <CENTRO>". La crea la 1ª vez y la reutiliza luego. */
@@ -362,10 +494,24 @@ export async function crearRecepcion(input: RecepcionInput, actor: string, actor
   };
   const { data, error } = await supabase.from('recepciones').insert(row).select('*').single();
   if (error) throw error;
-  return data as Recepcion;
+  const created = data as Recepcion;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepciones',
+      registroId: created.id,
+      grupoId: input.grupo_id,
+      accion: 'creo',
+      seccion: 'Recepciones',
+      resumen: `Ítem #${created.item} · ${fmtKgAct(created.peso_kg)}${created.procedencia ? ` · ${created.procedencia}` : ''}`,
+      detalle: created.nota?.trim() || (created.origen !== 'manual' ? `Origen: ${created.origen}` : null),
+    },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function actualizarRecepcion(id: string, patch: Partial<RecepcionInput>): Promise<void> {
+export async function actualizarRecepcion(id: string, patch: Partial<RecepcionInput>, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<Recepcion & { grupo_id?: string | null }>('recepciones', id, 'grupo_id,item,peso_kg,procedencia,fecha,nota');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.item !== undefined) p.item = Math.floor(Number(patch.item) || 0);
   if (patch.fecha !== undefined) p.fecha = patch.fecha;
@@ -375,11 +521,51 @@ export async function actualizarRecepcion(id: string, patch: Partial<RecepcionIn
   if (patch.nota !== undefined) p.nota = patch.nota?.trim() || null;
   const { error } = await supabase.from('recepciones').update(p).eq('id', id);
   if (error) throw error;
+  const cambios: string[] = [];
+  if (prev && patch.peso_kg !== undefined && num(prev.peso_kg) !== num(p.peso_kg)) {
+    cambios.push(`Peso: ${fmtKgAct(prev.peso_kg)} → ${fmtKgAct(p.peso_kg)}`);
+  }
+  if (prev && patch.procedencia !== undefined && (prev.procedencia || '') !== String(p.procedencia || '')) {
+    cambios.push(`Procedencia: ${prev.procedencia || '—'} → ${String(p.procedencia || '—')}`);
+  }
+  if (prev && patch.item !== undefined && num(prev.item) !== num(p.item)) {
+    cambios.push(`Ítem: #${prev.item} → #${String(p.item)}`);
+  }
+  if (prev && patch.nota !== undefined && (prev.nota ?? null) !== (p.nota ?? null)) {
+    cambios.push(`Nota actualizada`);
+  }
+  const itemFin = patch.item !== undefined ? Math.floor(Number(patch.item) || 0) : prev?.item ?? '—';
+  const pesoFin = patch.peso_kg !== undefined ? num(patch.peso_kg) : prev?.peso_kg ?? 0;
+  const procFin = patch.procedencia !== undefined ? String(p.procedencia) : prev?.procedencia ?? '';
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepciones',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? patch.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Recepciones',
+      resumen: `Ítem #${itemFin} · ${fmtKgAct(pesoFin)}${procFin ? ` · ${procFin}` : ''}`,
+      detalle: cambios.join(' · ') || null,
+    },
+    opt,
+  );
 }
 
-export async function eliminarRecepcion(id: string): Promise<void> {
+export async function eliminarRecepcion(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<Recepcion & { grupo_id?: string | null }>('recepciones', id, 'grupo_id,item,peso_kg,procedencia');
   const { error } = await supabase.from('recepciones').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepciones',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Recepciones',
+      resumen: prev ? `Ítem #${prev.item} · ${fmtKgAct(prev.peso_kg)}${prev.procedencia ? ` · ${prev.procedencia}` : ''}` : `Recepción ${id}`,
+    },
+    opt,
+  );
 }
 
 /* ───────────── Minerales (columnas del laboratorio, configurables) ───────────── */
@@ -513,10 +699,24 @@ export async function crearAnalisis(grupoId: string, input: { n_analisis?: numbe
     .insert({ grupo_id: grupoId, n_analisis: n, fecha: input.fecha || new Date().toISOString(), valores: input.valores ?? {}, numeros: input.numeros?.trim() || null, procedencia: input.procedencia?.trim().toUpperCase() || null, nota: input.nota?.trim() || null, actor, actor_name: actorName ?? null })
     .select('*').single();
   if (error) throw error;
-  return data as RecepcionAnalisis;
+  const created = data as RecepcionAnalisis;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_analisis',
+      registroId: created.id,
+      grupoId,
+      accion: 'creo',
+      seccion: 'Laboratorio',
+      resumen: `Análisis #${created.n_analisis}${created.procedencia ? ` · ${created.procedencia}` : ''}`,
+      detalle: created.numeros ? `#s: ${created.numeros}` : null,
+    },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function actualizarAnalisis(id: string, patch: { n_analisis?: number; fecha?: string; valores?: Record<string, ValorMineral>; numeros?: string | null; procedencia?: string | null; nota?: string | null }): Promise<void> {
+export async function actualizarAnalisis(id: string, patch: { n_analisis?: number; fecha?: string; valores?: Record<string, ValorMineral>; numeros?: string | null; procedencia?: string | null; nota?: string | null }, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionAnalisis & { grupo_id?: string | null }>('recepcion_analisis', id, 'grupo_id,n_analisis,procedencia,numeros');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.n_analisis !== undefined) p.n_analisis = Math.floor(Number(patch.n_analisis) || 0);
   if (patch.fecha !== undefined) p.fecha = patch.fecha;
@@ -526,11 +726,35 @@ export async function actualizarAnalisis(id: string, patch: { n_analisis?: numbe
   if (patch.nota !== undefined) p.nota = patch.nota?.trim() || null;
   const { error } = await supabase.from('recepcion_analisis').update(p).eq('id', id);
   if (error) throw error;
+  const proc = patch.procedencia !== undefined ? String(p.procedencia ?? '') : prev?.procedencia ?? '';
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_analisis',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Laboratorio',
+      resumen: `Análisis #${patch.n_analisis ?? prev?.n_analisis ?? '—'}${proc ? ` · ${proc}` : ''}`,
+    },
+    opt,
+  );
 }
 
-export async function eliminarAnalisis(id: string): Promise<void> {
+export async function eliminarAnalisis(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionAnalisis & { grupo_id?: string | null }>('recepcion_analisis', id, 'grupo_id,n_analisis,procedencia');
   const { error } = await supabase.from('recepcion_analisis').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_analisis',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Laboratorio',
+      resumen: prev ? `Análisis #${prev.n_analisis}${prev.procedencia ? ` · ${prev.procedencia}` : ''}` : `Análisis ${id}`,
+    },
+    opt,
+  );
 }
 
 /* ───────────── Cálculos ───────────── */
@@ -627,19 +851,49 @@ export async function crearHumedadProv(grupoId: string, actor: string, actorName
   const { data, error } = await supabase.from('recepcion_humedad_prov')
     .insert({ grupo_id: grupoId, orden, actor, actor_name: actorName ?? null }).select('*').single();
   if (error) throw error;
-  return data as HumedadProv;
+  const created = data as HumedadProv;
+  await registrarActividadRecepcion(
+    { tabla: 'recepcion_humedad_prov', registroId: created.id, grupoId, accion: 'creo', seccion: 'Humedad prov.', resumen: `Fila #${created.orden}` },
+    { actor, actorName },
+  );
+  return created;
 }
-export async function actualizarHumedadProv(id: string, patch: Partial<Pick<HumedadProv, 'peso_humedo' | 'peso_seco' | 'pct_humedad' | 'merma_h2o'>>): Promise<void> {
+export async function actualizarHumedadProv(id: string, patch: Partial<Pick<HumedadProv, 'peso_humedo' | 'peso_seco' | 'pct_humedad' | 'merma_h2o'>>, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<HumedadProv & { grupo_id?: string | null }>('recepcion_humedad_prov', id, 'grupo_id,orden,pct_humedad');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of ['peso_humedo', 'peso_seco', 'pct_humedad', 'merma_h2o'] as const) {
     if (patch[k] !== undefined) p[k] = patch[k];
   }
   const { error } = await supabase.from('recepcion_humedad_prov').update(p).eq('id', id);
   if (error) throw error;
+  const pct = patch.pct_humedad !== undefined ? patch.pct_humedad : prev?.pct_humedad;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_humedad_prov',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Humedad prov.',
+      resumen: `Fila #${prev?.orden ?? '—'}${pct != null ? ` · ${Number(pct).toLocaleString('es-VE', { maximumFractionDigits: 2 })}%` : ''}`,
+    },
+    opt,
+  );
 }
-export async function eliminarHumedadProv(id: string): Promise<void> {
+export async function eliminarHumedadProv(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<HumedadProv & { grupo_id?: string | null }>('recepcion_humedad_prov', id, 'grupo_id,orden,pct_humedad');
   const { error } = await supabase.from('recepcion_humedad_prov').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_humedad_prov',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Humedad prov.',
+      resumen: `Fila #${prev?.orden ?? '—'}${prev?.pct_humedad != null ? ` · ${Number(prev.pct_humedad).toLocaleString('es-VE', { maximumFractionDigits: 2 })}%` : ''}`,
+    },
+    opt,
+  );
 }
 
 /* — Humedad Final — */
@@ -654,19 +908,50 @@ export async function crearHumedadFinal(grupoId: string, actor: string, actorNam
   const { data, error } = await supabase.from('recepcion_humedad_final')
     .insert({ grupo_id: grupoId, orden, actor, actor_name: actorName ?? null }).select('*').single();
   if (error) throw error;
-  return data as HumedadFinal;
+  const created = data as HumedadFinal;
+  await registrarActividadRecepcion(
+    { tabla: 'recepcion_humedad_final', registroId: created.id, grupoId, accion: 'creo', seccion: 'Humedad final', resumen: `Fila #${created.orden}` },
+    { actor, actorName },
+  );
+  return created;
 }
-export async function actualizarHumedadFinal(id: string, patch: Partial<Pick<HumedadFinal, 'procedencia' | 'peso_kg' | 'peso_recogido' | 'merma_h2o' | 'pct_humedad'>>): Promise<void> {
+export async function actualizarHumedadFinal(id: string, patch: Partial<Pick<HumedadFinal, 'procedencia' | 'peso_kg' | 'peso_recogido' | 'merma_h2o' | 'pct_humedad'>>, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<HumedadFinal & { grupo_id?: string | null }>('recepcion_humedad_final', id, 'grupo_id,procedencia,pct_humedad');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   for (const k of ['procedencia', 'peso_kg', 'peso_recogido', 'merma_h2o', 'pct_humedad'] as const) {
     if (patch[k] !== undefined) p[k] = patch[k];
   }
   const { error } = await supabase.from('recepcion_humedad_final').update(p).eq('id', id);
   if (error) throw error;
+  const proc = patch.procedencia !== undefined ? patch.procedencia : prev?.procedencia;
+  const pct = patch.pct_humedad !== undefined ? patch.pct_humedad : prev?.pct_humedad;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_humedad_final',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Humedad final',
+      resumen: `${proc ? `${proc}` : 'Humedad final'}${pct != null ? ` · ${Number(pct).toLocaleString('es-VE', { maximumFractionDigits: 2 })}%` : ''}`,
+    },
+    opt,
+  );
 }
-export async function eliminarHumedadFinal(id: string): Promise<void> {
+export async function eliminarHumedadFinal(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<HumedadFinal & { grupo_id?: string | null }>('recepcion_humedad_final', id, 'grupo_id,procedencia,pct_humedad');
   const { error } = await supabase.from('recepcion_humedad_final').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_humedad_final',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Humedad final',
+      resumen: `${prev?.procedencia ? prev.procedencia : 'Humedad final'}${prev?.pct_humedad != null ? ` · ${Number(prev.pct_humedad).toLocaleString('es-VE', { maximumFractionDigits: 2 })}%` : ''}`,
+    },
+    opt,
+  );
 }
 
 /**
@@ -850,10 +1135,24 @@ export async function crearPesaje(input: PesajeInput, actor: string, actorName?:
   };
   const { data, error } = await supabase.from('recepcion_pesajes').insert(row).select('*').single();
   if (error) throw error;
-  return data as RecepcionPesaje;
+  const created = data as RecepcionPesaje;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_pesajes',
+      registroId: created.id,
+      grupoId: input.grupo_id,
+      accion: 'creo',
+      seccion: 'Pesajes',
+      resumen: `Pesaje Ítem #${created.item} · Húmedo ${fmtKgAct(created.total_neto_humedo)} · Seco ${fmtKgAct(created.total_neto_seco)}`,
+      detalle: `${bigbags.length} fila(s)${created.nota ? ` · ${created.nota}` : ''}`,
+    },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function actualizarPesaje(id: string, patch: Partial<PesajeInput>): Promise<void> {
+export async function actualizarPesaje(id: string, patch: Partial<PesajeInput>, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionPesaje & { grupo_id?: string | null }>('recepcion_pesajes', id, 'grupo_id,item,total_neto_humedo,total_neto_seco,nota');
   const p: Record<string, unknown> = { updated_at: new Date().toISOString() };
   if (patch.item !== undefined) p.item = Math.floor(Number(patch.item) || 0);
   if (patch.fecha !== undefined) p.fecha = patch.fecha;
@@ -867,11 +1166,45 @@ export async function actualizarPesaje(id: string, patch: Partial<PesajeInput>):
   }
   const { error } = await supabase.from('recepcion_pesajes').update(p).eq('id', id);
   if (error) throw error;
+  const cambios: string[] = [];
+  if (prev && p.total_neto_humedo !== undefined && num(prev.total_neto_humedo) !== num(p.total_neto_humedo)) {
+    cambios.push(`Neto húmedo: ${fmtKgAct(prev.total_neto_humedo)} → ${fmtKgAct(p.total_neto_humedo)}`);
+  }
+  if (prev && p.total_neto_seco !== undefined && num(prev.total_neto_seco) !== num(p.total_neto_seco)) {
+    cambios.push(`Neto seco: ${fmtKgAct(prev.total_neto_seco)} → ${fmtKgAct(p.total_neto_seco)}`);
+  }
+  const itemFin = patch.item !== undefined ? Math.floor(Number(patch.item) || 0) : prev?.item ?? '—';
+  const hFin = p.total_neto_humedo !== undefined ? p.total_neto_humedo : prev?.total_neto_humedo;
+  const sFin = p.total_neto_seco !== undefined ? p.total_neto_seco : prev?.total_neto_seco;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_pesajes',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? patch.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Pesajes',
+      resumen: `Pesaje Ítem #${itemFin} · Húmedo ${fmtKgAct(hFin)} · Seco ${fmtKgAct(sFin)}`,
+      detalle: cambios.join(' · ') || null,
+    },
+    opt,
+  );
 }
 
-export async function eliminarPesaje(id: string): Promise<void> {
+export async function eliminarPesaje(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionPesaje & { grupo_id?: string | null }>('recepcion_pesajes', id, 'grupo_id,item,total_neto_humedo,total_neto_seco');
   const { error } = await supabase.from('recepcion_pesajes').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_pesajes',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Pesajes',
+      resumen: prev ? `Pesaje Ítem #${prev.item} · Húmedo ${fmtKgAct(prev.total_neto_humedo)} · Seco ${fmtKgAct(prev.total_neto_seco)}` : `Pesaje ${id}`,
+    },
+    opt,
+  );
 }
 
 /* ───────────── Conciliación de Centros de Acopio ─────────────
@@ -1073,10 +1406,23 @@ export async function crearConciliacion(input: ConciliacionInput, actor: string,
     await supabase.from('recepcion_conciliaciones').update({ centros: res.centros }).eq('id', created.id);
     created.centros = res.centros;
   }
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_conciliaciones',
+      registroId: created.id,
+      grupoId: input.grupo_id,
+      accion: 'creo',
+      seccion: 'Conciliación',
+      resumen: `Conciliación N° ${created.numero} · Reportado ${fmtKgAct(created.total_reportado)}`,
+      detalle: created.kg_faltante != null ? `Diferencia/Faltante: ${fmtKgAct(created.kg_faltante)}` : null,
+    },
+    { actor, actorName },
+  );
   return created;
 }
 
 export async function actualizarConciliacion(id: string, input: ConciliacionInput, actor: string, actorName?: string | null): Promise<void> {
+  const prev = await leerPrevioLog<{ numero?: number; total_reportado?: number | null }>('recepcion_conciliaciones', id, 'numero,total_reportado');
   const s = snapshotConcil(input);
   const res = await procesarResguardos(id, s.centros, actor, actorName ?? null);
   const p: Record<string, unknown> = {
@@ -1090,21 +1436,43 @@ export async function actualizarConciliacion(id: string, input: ConciliacionInpu
     nota: input.nota?.trim() || null,
     updated_at: new Date().toISOString(),
   };
-  // El neto seco ya NO entra desde la conciliación: entra al cerrar la recepción,
-  // y por eso el formulario manda tasa y almacén en null. Pero "el formulario no
-  // los edita" no es lo mismo que "hay que borrarlos": escribir null acá vaciaría
-  // esas columnas en cualquier fila vieja que sí las tenga. Solo se tocan si
-  // vienen con algo.
   if (input.tasa != null) p.tasa = input.tasa;
   const almacenNeto = input.almacen_neto?.trim();
   if (almacenNeto) p.almacen_neto = almacenNeto;
   const { error } = await supabase.from('recepcion_conciliaciones').update(p).eq('id', id);
   if (error) throw error;
+  const det = prev && num(prev.total_reportado) !== num(s.totalReportado)
+    ? `Reportado: ${fmtKgAct(prev.total_reportado)} → ${fmtKgAct(s.totalReportado)}`
+    : null;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_conciliaciones',
+      registroId: id,
+      grupoId: input.grupo_id,
+      accion: 'modifico',
+      seccion: 'Conciliación',
+      resumen: `Conciliación N° ${p.numero} · Reportado ${fmtKgAct(s.totalReportado)}`,
+      detalle: det,
+    },
+    { actor, actorName },
+  );
 }
 
-export async function eliminarConciliacion(id: string): Promise<void> {
+export async function eliminarConciliacion(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionConciliacion & { grupo_id?: string | null }>('recepcion_conciliaciones', id, 'grupo_id,numero,total_reportado');
   const { error } = await supabase.from('recepcion_conciliaciones').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_conciliaciones',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Conciliación',
+      resumen: prev ? `Conciliación N° ${prev.numero} · Reportado ${fmtKgAct(prev.total_reportado)}` : `Conciliación ${id}`,
+    },
+    opt,
+  );
 }
 
 /* ───────────── Totales (PROMEDIO DE PRECIO DE COMPRA) ─────────────
@@ -1222,17 +1590,44 @@ export async function crearTotales(input: TotalesInput, actor: string, actorName
   };
   const { data, error } = await supabase.from('recepcion_totales').insert(row).select('*').single();
   if (error) throw error;
-  return data as RecepcionTotales;
+  const created = data as RecepcionTotales;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_totales',
+      registroId: created.id,
+      grupoId: input.grupo_id,
+      accion: 'creo',
+      seccion: 'Totales',
+      resumen: `Totales N° ${created.numero} · SnO₂ final ${fmtKgAct(created.total_sno2_final)}`,
+      detalle: created.tasa_final != null ? `Tasa final: $ ${Number(created.tasa_final).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/kg` : null,
+    },
+    { actor, actorName },
+  );
+  return created;
 }
 
-export async function actualizarFechaResumen(origen: FechaResumenOrigen, fecha: string): Promise<void> {
+export async function actualizarFechaResumen(origen: FechaResumenOrigen, fecha: string, opt?: ActorActividadOpt): Promise<void> {
   const tablas = { conciliacion: 'recepcion_conciliaciones', totales: 'recepcion_totales', recepcion: 'recepciones' };
+  const prev = await leerPrevioLog<{ grupo_id?: string | null; fecha?: string | null }>(tablas[origen.tipo], origen.id, 'grupo_id,fecha');
   const campo = 'fecha';
-  const { error } = await supabase.from(tablas[origen.tipo]).update({ [campo]: fecha }).eq('id', origen.id).select('id').single();
+  const { error } = await supabase.from(tablas[origen.tipo]).update({ [campo]: fecha, updated_at: new Date().toISOString() }).eq('id', origen.id).select('id').single();
   if (error) throw new Error(error.message);
+  await registrarActividadRecepcion(
+    {
+      tabla: tablas[origen.tipo],
+      registroId: origen.id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'modifico',
+      seccion: 'Fecha de resumen',
+      resumen: `Actualizó fecha del resumen (${origen.tipo})`,
+      detalle: `${prev?.fecha?.slice(0, 10) ?? '—'} → ${fecha.slice(0, 10)}`,
+    },
+    opt,
+  );
 }
 
-export async function actualizarTotales(id: string, input: TotalesInput): Promise<void> {
+export async function actualizarTotales(id: string, input: TotalesInput, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<{ total_sno2_final?: number | null; tasa_final?: number | null }>('recepcion_totales', id, 'total_sno2_final,tasa_final');
   const s = snapshotTotales(input);
   const p = {
     ...(input.fecha ? { fecha: input.fecha } : {}),
@@ -1246,11 +1641,38 @@ export async function actualizarTotales(id: string, input: TotalesInput): Promis
   };
   const { error } = await supabase.from('recepcion_totales').update(p).eq('id', id);
   if (error) throw error;
+  const det = prev && num(prev.total_sno2_final) !== num(s.totalSnO2Final)
+    ? `SnO₂ final: ${fmtKgAct(prev.total_sno2_final)} → ${fmtKgAct(s.totalSnO2Final)}`
+    : null;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_totales',
+      registroId: id,
+      grupoId: input.grupo_id,
+      accion: 'modifico',
+      seccion: 'Totales',
+      resumen: `Totales N° ${p.numero} · SnO₂ final ${fmtKgAct(s.totalSnO2Final)}`,
+      detalle: det,
+    },
+    opt,
+  );
 }
 
-export async function eliminarTotales(id: string): Promise<void> {
+export async function eliminarTotales(id: string, opt?: ActorActividadOpt): Promise<void> {
+  const prev = await leerPrevioLog<RecepcionTotales & { grupo_id?: string | null }>('recepcion_totales', id, 'grupo_id,numero,total_sno2_final');
   const { error } = await supabase.from('recepcion_totales').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_totales',
+      registroId: id,
+      grupoId: prev?.grupo_id ?? null,
+      accion: 'elimino',
+      seccion: 'Totales',
+      resumen: prev ? `Totales N° ${prev.numero} · SnO₂ final ${fmtKgAct(prev.total_sno2_final)}` : `Totales ${id}`,
+    },
+    opt,
+  );
 }
 
 /* ───────────── CERRAR RECEPCIÓN · snapshot de toda la tarjeta ───────────── */
@@ -1371,7 +1793,21 @@ export async function crearCierre(
   //    Se borran solo las tablas por-tarjeta (grupo_id). NO se toca recepcion_minerales
   //    (config global de columnas de laboratorio, compartida por todas las tarjetas).
   await limpiarDatosGrupo(input.grupoId);
-  return data as RecepcionCierre;
+  const cierre = data as RecepcionCierre;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_cierres',
+      registroId: cierre.id,
+      grupoId: input.grupoId,
+      grupoNombre: input.grupoNombre,
+      accion: 'cerro',
+      seccion: 'Cierres',
+      resumen: `Recepción N° ${cierre.numero}${netoSeco > 0 ? ` · Neto seco ${fmtKgAct(netoSeco)}` : ''}`,
+      detalle: [almacenNeto && netoSecoMovId ? `Almacén: ${almacenNeto}` : '', input.nota?.trim() || ''].filter(Boolean).join(' · ') || null,
+    },
+    { actor, actorName },
+  );
+  return cierre;
 }
 
 /** Borra TODOS los datos por-tarjeta de un grupo (recepciones, laboratorio·lecturas,
@@ -1392,10 +1828,10 @@ export async function eliminarCierre(id: string, actor?: string, actorName?: str
   // Si el cierre entró neto seco al inventario, lo revertimos (salida) para no dejar stock fantasma.
   const { data: row } = await supabase
     .from('recepcion_cierres')
-    .select('numero, neto_seco, almacen_neto, neto_seco_mov_id')
+    .select('grupo_id, grupo_nombre, numero, neto_seco, almacen_neto, neto_seco_mov_id')
     .eq('id', id)
     .maybeSingle();
-  const c = row as { numero?: number; neto_seco?: number | null; almacen_neto?: string | null; neto_seco_mov_id?: string | null } | null;
+  const c = row as { grupo_id?: string | null; grupo_nombre?: string | null; numero?: number; neto_seco?: number | null; almacen_neto?: string | null; neto_seco_mov_id?: string | null } | null;
   if (c?.neto_seco_mov_id && c.almacen_neto && num(c.neto_seco) > 0) {
     const productoId = await productoResguardoId(c.almacen_neto);
     await registrarMovimiento({
@@ -1408,6 +1844,18 @@ export async function eliminarCierre(id: string, actor?: string, actorName?: str
   }
   const { error } = await supabase.from('recepcion_cierres').delete().eq('id', id);
   if (error) throw error;
+  await registrarActividadRecepcion(
+    {
+      tabla: 'recepcion_cierres',
+      registroId: id,
+      grupoId: c?.grupo_id ?? null,
+      grupoNombre: c?.grupo_nombre ?? null,
+      accion: 'elimino',
+      seccion: 'Cierres',
+      resumen: `Cierre N° ${c?.numero ?? '—'}${c?.neto_seco ? ` · Neto seco ${fmtKgAct(c.neto_seco)}` : ''}`,
+    },
+    { actor, actorName },
+  );
 }
 
 /**
@@ -1499,7 +1947,20 @@ export async function reabrirCierre(
     await restaurarTabla('recepcion_conciliaciones', d.conciliaciones);
     await restaurarTabla('recepcion_totales', d.totales);
 
-    // 5) Auditoría best-effort con el motivo de reapertura
+    // 5) Auditoría puntual + motivo de reapertura
+    await registrarActividadRecepcion(
+      {
+        tabla: 'recepcion_cierres',
+        registroId: cierre.id,
+        grupoId,
+        grupoNombre: cierre.grupo_nombre,
+        accion: 'reabrio',
+        seccion: 'Reaperturas',
+        resumen: `Recepción N° ${cierre.numero}`,
+        detalle: `Motivo: ${motivo}`,
+      },
+      { actor: input.actor, actorName: input.actorName },
+    );
     try {
       await supabase.from('audit_log').insert({
         actor: input.actor,

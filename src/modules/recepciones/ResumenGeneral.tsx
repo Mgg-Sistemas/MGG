@@ -17,6 +17,7 @@ import {
 import { CierreDetalleModal, ReabrirCierreModal } from './RecepcionesPage';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 import { empresaWhatsapp, kgWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
+import { ReporteDiaRecepcionesAcceso } from './ReporteDiarioRecepcionesModal';
 import { filtrarRecepcionesPorPeso, MostrarRecepcionesCero } from './MostrarRecepcionesCero';
 import { tituloRecepcionGeneral } from './numeroRecepcion';
 
@@ -352,7 +353,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
 
   async function borrarSnap(s: ResumenSnapshot) {
     if (!window.confirm(`¿Eliminar la recepción guardada N° ${s.numero}? Esta acción no se puede deshacer.`)) return;
-    try { await eliminarResumenSnapshot(s.id); await cargarSnapshots(); toast('Recepción guardada eliminada', 'success'); }
+    try { await eliminarResumenSnapshot(s.id, { actor, actorName: miNombre }); await cargarSnapshots(); toast('Recepción guardada eliminada', 'success'); }
     catch (e) { toast(e instanceof Error ? e.message : 'No se pudo eliminar', 'error'); }
   }
 
@@ -382,6 +383,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           )}
           <button className="btn btn-ghost" onClick={() => void verReporte()} disabled={loading || extLoading || sinDatos}>🖨 Reporte de peso · Vista previa</button>
           <ResumenRecepcionWhatsapp texto={mensaje} disabled={loading || extLoading || sinDatos} />
+          <ReporteDiaRecepcionesAcceso />
         </div>
       </div>
 

@@ -102,7 +102,9 @@ describe('reporteDiarioAcopio (MGG multi-centro)', () => {
     });
     expect(rep.texto).toContain('🏭 Centro: *LA ESPERANZA*');
     expect(rep.texto).not.toContain('Resumen consolidado');
+    expect(rep.texto).toContain('📋 *Detalle de los movimientos*\n\n▪ Compra casiterita');
     expect(rep.texto).toContain('REC-2026-0010');
+    expect(rep.texto).toContain('320,00 kg');
     expect(rep.texto).toContain('$ 2.400,00');
   });
 

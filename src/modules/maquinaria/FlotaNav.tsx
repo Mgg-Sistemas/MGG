@@ -1,5 +1,6 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { prefetchRoute } from '@/shared/lib/routePrefetch';
+import { ReporteDiaMaquinariaAcceso } from './ReporteDiarioMaquinariaModal';
 
 /** Submódulos simplificados de Control de Maquinaria (4 pestañas esenciales y directas). */
 const SUBMODULOS_FLOTA = [
@@ -43,22 +44,25 @@ export function FlotaNav() {
   const { pathname } = useLocation();
 
   return (
-    <nav className="flo-subnav" aria-label="Submódulos de Control de Maquinaria">
-      {SUBMODULOS_FLOTA.map((s) => {
-        const activo = s.match(pathname);
-        return (
-          <NavLink
-            key={s.to}
-            to={s.to}
-            className={activo ? 'activo' : ''}
-            onMouseEnter={() => prefetchRoute(s.to)}
-            onFocus={() => prefetchRoute(s.to)}
-            onTouchStart={() => prefetchRoute(s.to)}
-          >
-            <span aria-hidden="true">{s.icon}</span> {s.label}
-          </NavLink>
-        );
-      })}
-    </nav>
+    <div className="flo-navegacion">
+      <nav className="flo-subnav" aria-label="Submódulos de Control de Maquinaria">
+        {SUBMODULOS_FLOTA.map((s) => {
+          const activo = s.match(pathname);
+          return (
+            <NavLink
+              key={s.to}
+              to={s.to}
+              className={activo ? 'activo' : ''}
+              onMouseEnter={() => prefetchRoute(s.to)}
+              onFocus={() => prefetchRoute(s.to)}
+              onTouchStart={() => prefetchRoute(s.to)}
+            >
+              <span aria-hidden="true">{s.icon}</span> {s.label}
+            </NavLink>
+          );
+        })}
+      </nav>
+      <ReporteDiaMaquinariaAcceso />
+    </div>
   );
 }
