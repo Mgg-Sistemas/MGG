@@ -1279,6 +1279,57 @@ export async function listCierres(grupoId: string): Promise<RecepcionCierre[]> {
   return (data ?? []).map((r) => ({ ...(r as RecepcionCierre), datos: ((r as RecepcionCierre).datos ?? {}) }));
 }
 
+/** Todos los cierres de todas las tarjetas (para RECEPCIÓN GENERAL y el histórico global). */
+export async function listTodosCierres(): Promise<RecepcionCierre[]> {
+  const { data, error } = await supabase
+    .from('recepcion_cierres')
+    .select('*')
+    .order('numero', { ascending: false })
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map((r) => ({ ...(r as RecepcionCierre), datos: ((r as RecepcionCierre).datos ?? {}) }));
+}
+
+/** Resume totales y recepciones individuales guardadas dentro del snapshot de un cierre. */
+export function resumenDeCierre(c: RecepcionCierre): {
+  centro: ResumenCentro;
+  recepciones: RecepcionFila[];
+} {
+  const d = (c.datos ?? {}) as {
+    recepciones?: Array<{ id?: string; item?: number; fecha?: string; peso_kg?: number; procedencia?: string; nota?: string | null }>;
+    pesajes?: Array<{ total_neto_humedo?: number | null; total_neto_seco?: number | null }>;
+  };
+  const recs = Array.isArray(d.recepciones) ? d.recepciones : [];
+  const pes = Array.isArray(d.pesajes) ? d.pesajes : [];
+  const totalKg = round2(recs.reduce((a, r) => a + num(r.peso_kg), 0));
+  const netoHumedo = round2(pes.reduce((a, p) => a + num(p.total_neto_humedo), 0));
+  const netoSecoPes = round2(pes.reduce((a, p) => a + num(p.total_neto_seco), 0));
+  const netoSeco = netoSecoPes > 0 ? netoSecoPes : round2(num(c.neto_seco));
+  const nombreCentro = (c.grupo_nombre || 'Recepción').trim();
+  const centroId = c.grupo_id ?? `cierre-${c.id}`;
+  return {
+    centro: {
+      id: centroId,
+      nombre: nombreCentro,
+      numeroRecepcion: c.numero,
+      nRecepciones: recs.length,
+      totalKg,
+      netoHumedo,
+      netoSeco,
+    },
+    recepciones: recs.map((r, idx) => ({
+      id: r.id ? `cierre-${c.id}-${r.id}` : `cierre-${c.id}-${idx}`,
+      centroId,
+      item: num(r.item) || idx + 1,
+      fecha: String(r.fecha ?? c.fecha ?? ''),
+      peso_kg: round2(num(r.peso_kg)),
+      procedencia: String(r.procedencia ?? ''),
+      centro: `${nombreCentro} (Cerrada N° ${c.numero})`,
+      nota: String(r.nota ?? ''),
+    })),
+  };
+}
+
 /** Siguiente número de cierre (global): último + 1. La 1ª vez el usuario lo puede cambiar. */
 export async function nextNumeroCierre(): Promise<number> {
   const { data } = await supabase.from('recepcion_cierres').select('numero').order('numero', { ascending: false }).limit(1).maybeSingle();
@@ -1357,4 +1408,112 @@ export async function eliminarCierre(id: string, actor?: string, actorName?: str
   }
   const { error } = await supabase.from('recepcion_cierres').delete().eq('id', id);
   if (error) throw error;
+}
+
+/**
+ * Reabre una recepción cerrada con MOTIVO obligatorio:
+ * 1. Verifica que la tarjeta destino esté vacía para no mezclar datos.
+ * 2. Reserva (borra) el cierre en `recepcion_cierres` (con rollback si algo falla).
+ * 3. Revierte la entrada de neto seco en inventario (si entró al cerrarse), dejando el motivo.
+ * 4. Restaura todas las tablas de la tarjeta desde `cierre.datos`.
+ * 5. Registra el evento y motivo en auditoría (best-effort).
+ */
+export async function reabrirCierre(
+  cierre: RecepcionCierre,
+  input: { motivo: string; actor: string; actorName?: string | null },
+): Promise<void> {
+  const motivo = (input.motivo ?? '').trim();
+  if (motivo.length < 3) {
+    throw new Error('Debes indicar el motivo por el cual se vuelve a abrir la recepción.');
+  }
+  const grupoId = cierre.grupo_id;
+  if (!grupoId) {
+    throw new Error('Este cierre no tiene una tarjeta de recepción asociada.');
+  }
+
+  // 1) Guard: la tarjeta destino debe estar vacía
+  const tablasCheck = ['recepciones', 'recepcion_pesajes', 'recepcion_conciliaciones', 'recepcion_totales'] as const;
+  for (const t of tablasCheck) {
+    const { count, error } = await supabase
+      .from(t)
+      .select('id', { count: 'exact', head: true })
+      .eq('grupo_id', grupoId);
+    if (error) throw error;
+    if ((count ?? 0) > 0) {
+      throw new Error(`La tarjeta «${cierre.grupo_nombre || 'Recepción'}» ya tiene datos cargados en curso. Ciérrala o vacíala antes de reabrir la Recepción N° ${cierre.numero}.`);
+    }
+  }
+
+  // 2) Reserva atómica del cierre
+  const { data: tomado, error: eTom } = await supabase
+    .from('recepcion_cierres')
+    .delete()
+    .eq('id', cierre.id)
+    .select('*');
+  if (eTom) throw eTom;
+  if (!tomado?.length) {
+    throw new Error(`La Recepción N° ${cierre.numero} ya fue reabierta por otra persona. Actualiza la pantalla.`);
+  }
+  const filaRespaldo = tomado[0];
+
+  try {
+    // 3) Revertir entrada al inventario del neto seco si aplicó al cerrar
+    if (cierre.neto_seco_mov_id && cierre.almacen_neto && num(cierre.neto_seco) > 0) {
+      const productoId = await productoResguardoId(cierre.almacen_neto);
+      await registrarMovimiento({
+        producto_id: productoId,
+        tipo: 'salida',
+        delta: -num(cierre.neto_seco),
+        almacen: cierre.almacen_neto,
+        actor: input.actor || 'sistema',
+        actor_name: input.actorName ?? null,
+        ref_tipo: 'recepcion_reabrir',
+        ref_id: String(cierre.numero),
+        detalle: `Reversión por reapertura Recepción N° ${cierre.numero} (${cierre.grupo_nombre || 'Recepción'}) · Motivo: ${motivo}`,
+        precio_unitario: null,
+      });
+    }
+
+    // 4) Restaurar todas las tablas de la tarjeta desde `cierre.datos`
+    const d = (cierre.datos ?? {}) as {
+      recepciones?: Array<Record<string, unknown>>;
+      analisis?: Array<Record<string, unknown>>;
+      humProv?: Array<Record<string, unknown>>;
+      humFinal?: Array<Record<string, unknown>>;
+      pesajes?: Array<Record<string, unknown>>;
+      conciliaciones?: Array<Record<string, unknown>>;
+      totales?: Array<Record<string, unknown>>;
+    };
+    const restaurarTabla = async (tabla: string, filas?: Array<Record<string, unknown>>) => {
+      if (!Array.isArray(filas) || !filas.length) return;
+      const limpias = filas.map((f) => ({ ...f, grupo_id: grupoId }));
+      const { error } = await supabase.from(tabla).insert(limpias as never);
+      if (error) throw error;
+    };
+
+    await restaurarTabla('recepciones', d.recepciones);
+    await restaurarTabla('recepcion_analisis', d.analisis);
+    await restaurarTabla('recepcion_humedad_prov', d.humProv);
+    await restaurarTabla('recepcion_humedad_final', d.humFinal);
+    await restaurarTabla('recepcion_pesajes', d.pesajes);
+    await restaurarTabla('recepcion_conciliaciones', d.conciliaciones);
+    await restaurarTabla('recepcion_totales', d.totales);
+
+    // 5) Auditoría best-effort con el motivo de reapertura
+    try {
+      await supabase.from('audit_log').insert({
+        actor: input.actor,
+        actor_name: input.actorName ?? null,
+        accion: 'reabrir_recepcion',
+        entidad: 'recepcion_cierres',
+        entidad_id: cierre.id,
+        detalle: `Reapertura Recepción N° ${cierre.numero} (${cierre.grupo_nombre || ''}) · Motivo: ${motivo}`,
+      } as never);
+    } catch { /* best-effort */ }
+  } catch (err) {
+    // Rollback best-effort si falló la restauración
+    try { await limpiarDatosGrupo(grupoId); } catch { /* best-effort */ }
+    try { await supabase.from('recepcion_cierres').insert(filaRespaldo as never); } catch { /* best-effort */ }
+    throw err;
+  }
 }

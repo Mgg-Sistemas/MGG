@@ -30,7 +30,7 @@ import {
   totalMonedaCentro, sumSnO2, totalMonedaTotal, tasaRecepcionada,
   esRecepcionCompartida, SOCIO_COMPARTIDO,
   listGrupos, crearGrupo, eliminarGrupo, actualizarGrupo,
-  listCierres, nextNumeroCierre, crearCierre, eliminarCierre, leerNumeroRecepcionActivo,
+  listCierres, nextNumeroCierre, crearCierre, eliminarCierre, reabrirCierre, resumenDeCierre, leerNumeroRecepcionActivo,
   type Recepcion, type RecepcionMineral, type RecepcionProcedencia, type RecepcionAnalisis, type ValorMineral,
   type HumedadProv, type HumedadFinal, type RecepcionPesaje, type PesajeBigbag, type PesoModo,
   type RecepcionConciliacion, type CentroConcil, type RecepcionTotales, type CentroTotal,
@@ -468,6 +468,8 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [totalesOpen, setTotalesOpen] = useState(false);
   const [resumenOpen, setResumenOpen] = useState(false);
   const [cerrarOpen, setCerrarOpen] = useState(false);
+  const [historicoOpen, setHistoricoOpen] = useState(false);
+  const [cierresGrupo, setCierresGrupo] = useState<RecepcionCierre[]>([]);
   const [loading, setLoading] = useState(true);
   const [recEdit, setRecEdit] = useState<Recepcion | null>(null);
   const [recNueva, setRecNueva] = useState(false);
@@ -475,9 +477,9 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
   const [confirmar, setConfirmar] = useState<{ message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null>(null);
 
   const reload = useCallback(async () => {
-    const [rs, ms, pc, as, hp, hf, ps, cc, tt, numero] = await Promise.all([listRecepciones(grupoId), listMinerales(true), listProcedencias(true), listAnalisis(grupoId), listHumedadProv(grupoId), listHumedadFinal(grupoId), listPesajes(grupoId), listConciliaciones(grupoId), listTotales(grupoId), leerNumeroRecepcionActivo()]);
+    const [rs, ms, pc, as, hp, hf, ps, cc, tt, numero, cs] = await Promise.all([listRecepciones(grupoId), listMinerales(true), listProcedencias(true), listAnalisis(grupoId), listHumedadProv(grupoId), listHumedadFinal(grupoId), listPesajes(grupoId), listConciliaciones(grupoId), listTotales(grupoId), leerNumeroRecepcionActivo(), listCierres(grupoId)]);
     setRecepciones(rs); setMinerales(ms); setProcedenciasCat(pc); setAnalisis(as); setHumProv(hp); setHumFinal(hf); setPesajes(ps); setConciliaciones(cc); setTotales(tt);
-    setNumeroGeneral(numero);
+    setNumeroGeneral(numero); setCierresGrupo(cs);
   }, [grupoId]);
   useEffect(() => {
     let cancel = false;
@@ -486,7 +488,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
       .finally(() => { if (!cancel) setLoading(false); });
     return () => { cancel = true; };
   }, [reload]);
-  useRealtime(['recepciones', 'recepcion_analisis', 'recepcion_minerales', 'recepcion_procedencias', 'recepcion_humedad_prov', 'recepcion_humedad_final', 'recepcion_pesajes', 'recepcion_conciliaciones', 'recepcion_totales'], reload);
+  useRealtime(['recepciones', 'recepcion_analisis', 'recepcion_minerales', 'recepcion_procedencias', 'recepcion_humedad_prov', 'recepcion_humedad_final', 'recepcion_pesajes', 'recepcion_conciliaciones', 'recepcion_totales', 'recepcion_cierres'], reload);
 
   // Procedencias ya usadas (recepciones + pesajes) para el desplegable de la tabla de PESOS.
   const procedenciasSugeridas = useMemo(() => {
@@ -640,7 +642,10 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
         <button className="btn btn-primary" onClick={() => setTotalesOpen(true)}>Σ Totales</button>
         <button className="btn btn-primary" onClick={() => setResumenOpen(true)} disabled={loading}>📊 Resúmenes</button>
         <ResumenRecepcionWhatsapp texto={mensajeRecepcion()} disabled={loading || !(recepciones.length || pesajes.length || analisis.length || humProv.length || humFinal.length || conciliaciones.length || totales.length)} />
-        {canWrite && <button className="btn btn-warning" onClick={() => setCerrarOpen(true)} style={{ marginLeft: 'auto' }}>🔒 Cerrar recepción</button>}
+        <button className="btn btn-ghost" onClick={() => setHistoricoOpen(true)} style={{ marginLeft: 'auto' }} title="Ver el histórico de recepciones cerradas de este centro y reabrir si es necesario">
+          📚 Histórico{cierresGrupo.length > 0 ? ` (${cierresGrupo.length})` : ''}
+        </button>
+        {canWrite && <button className="btn btn-warning" onClick={() => setCerrarOpen(true)}>🔒 Cerrar recepción</button>}
       </div>
 
 
@@ -773,6 +778,18 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
         <CerrarRecepcionModal numeroActual={numeroActual} grupo={grupo} actor={actor} miNombre={miNombre} confirmar={setConfirmar}
           datos={{ recepciones, minerales, analisis, humProv, humFinal, pesajes, conciliaciones, totales }}
           onCerrado={reload} onClose={() => setCerrarOpen(false)} />
+      )}
+      {historicoOpen && (
+        <HistoricoCierresGrupoModal
+          grupo={grupo}
+          cierres={cierresGrupo}
+          canWrite={canWrite}
+          actor={actor}
+          miNombre={miNombre}
+          confirmar={setConfirmar}
+          onReload={reload}
+          onClose={() => setHistoricoOpen(false)}
+        />
       )}
 
       {recNueva && (
@@ -1811,6 +1828,7 @@ function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, con
   const [numero, setNumero] = useState('');
   const [almacenNeto, setAlmacenNeto] = useState('');
   const [ver, setVer] = useState<RecepcionCierre | null>(null);
+  const [aReabrir, setAReabrir] = useState<RecepcionCierre | null>(null);
   const [saving, setSaving] = useState(false);
 
   // TOTAL NETO seco (Σ pesajes) y TASA FINAL (de los últimos Totales) → entran al inventario al cerrar.
@@ -1881,7 +1899,16 @@ function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, con
     } });
   }
 
-  if (ver) return <CierreDetalleModal cierre={ver} onClose={() => setVer(null)} />;
+  if (ver) {
+    return (
+      <CierreDetalleModal
+        cierre={ver}
+        canWrite
+        onReabrir={() => { const c = ver; setVer(null); setAReabrir(c); }}
+        onClose={() => setVer(null)}
+      />
+    );
+  }
 
   return (
     <Modal title={`🔒 Cerrar recepción · ${grupo.nombre}`} size="lg" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
@@ -1941,6 +1968,7 @@ function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, con
                 <td className="muted">{dateTime(c.fecha)}</td>
                 <td className="actions" style={{ whiteSpace: 'nowrap', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
                   <button className="btn btn-sm btn-ghost" onClick={() => setVer(c)} title="Ver detalle">👁 Ver</button>
+                  <button className="btn btn-sm btn-ghost" onClick={() => setAReabrir(c)} title="Volver a abrir esta recepción (con motivo)">🔓 Reabrir</button>
                   <button className="btn btn-sm btn-ghost" onClick={() => borrar(c)} title="Borrar">🗑</button>
                 </td>
               </tr>
@@ -1948,11 +1976,190 @@ function CerrarRecepcionModal({ numeroActual, grupo, actor, miNombre, datos, con
           </tbody>
         </table>
       </div>
+      {aReabrir && (
+        <ReabrirCierreModal
+          cierre={aReabrir}
+          actor={actor}
+          miNombre={miNombre}
+          onReabierta={async () => { setAReabrir(null); await cargar(); await onCerrado(); onClose(); }}
+          onClose={() => setAReabrir(null)}
+        />
+      )}
     </Modal>
   );
 }
 
-function CierreDetalleModal({ cierre, onClose }: { cierre: RecepcionCierre; onClose: () => void }) {
+/** Modal de motivo obligatorio para volver a abrir una recepción cerrada. */
+export function ReabrirCierreModal({ cierre, actor, miNombre, onReabierta, onClose }: {
+  cierre: RecepcionCierre;
+  actor: string;
+  miNombre: string;
+  onReabierta: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [motivo, setMotivo] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function confirmarReapertura() {
+    const mot = motivo.trim();
+    if (mot.length < 3) {
+      toast('Indicá el motivo por el cual se vuelve a abrir la recepción.', 'warning');
+      return;
+    }
+    setSaving(true);
+    try {
+      await reabrirCierre(cierre, { motivo: mot, actor, actorName: miNombre });
+      toast(`Recepción N° ${cierre.numero} (${cierre.grupo_nombre || 'Recepción'}) reabierta · Motivo: ${mot}`, 'success');
+      await onReabierta();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo reabrir la recepción.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={`🔓 Reabrir Recepción N° ${cierre.numero}`}
+      size="md"
+      onClose={() => { if (!saving) onClose(); }}
+      footer={
+        <>
+          <button className="btn btn-ghost" disabled={saving} onClick={onClose}>Cancelar</button>
+          <button
+            className="btn btn-warning"
+            disabled={saving || motivo.trim().length < 3}
+            onClick={() => void confirmarReapertura()}
+          >
+            {saving ? 'Reabriendo…' : `🔓 Reabrir N° ${cierre.numero}`}
+          </button>
+        </>
+      }
+    >
+      <p style={{ fontSize: '.86rem', marginTop: 0 }}>
+        Se restaurarán todos los datos de la <strong>Recepción N° {cierre.numero}</strong> en la tarjeta{' '}
+        <strong>{cierre.grupo_nombre || 'Recepción'}</strong> (recepciones, análisis, humedades, pesajes, conciliación y totales)
+        {cierre.neto_seco_mov_id ? ' y se revertirá el neto seco que ingresó al inventario.' : '.'}
+      </p>
+      <div className="form-row">
+        <label>Motivo de reapertura <span style={{ color: 'var(--danger)' }}>*</span></label>
+        <textarea
+          className="input"
+          rows={3}
+          autoFocus
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+          placeholder="Ej. Faltó cargar un pesaje / corrección de análisis / se cerró por error…"
+        />
+        <small className="hint muted">El motivo queda registrado en la auditoría y en el movimiento de reversión del inventario.</small>
+      </div>
+    </Modal>
+  );
+}
+
+/** Histórico propio de cierres de una tarjeta de recepción (con vista detalle y reapertura con motivo). */
+function HistoricoCierresGrupoModal({ grupo, cierres, canWrite, actor, miNombre, confirmar, onReload, onClose }: {
+  grupo: RecepcionGrupo;
+  cierres: RecepcionCierre[];
+  canWrite: boolean;
+  actor: string;
+  miNombre: string;
+  confirmar: (c: { message: string; onConfirm: () => void; confirmText?: string; danger?: boolean; success?: boolean } | null) => void;
+  onReload: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [ver, setVer] = useState<RecepcionCierre | null>(null);
+  const [aReabrir, setAReabrir] = useState<RecepcionCierre | null>(null);
+
+  function borrar(c: RecepcionCierre) {
+    confirmar({
+      message: `¿Borrar el cierre N° ${c.numero}?${c.neto_seco_mov_id ? ' Se revertirá el neto seco que entró al inventario.' : ''}`,
+      onConfirm: async () => {
+        confirmar(null);
+        try { await eliminarCierre(c.id, actor, miNombre); await onReload(); toast(`Cierre N° ${c.numero} borrado`, 'success'); }
+        catch (e) { toast(e instanceof Error ? e.message : 'No se pudo borrar', 'error'); }
+      },
+    });
+  }
+
+  if (ver) {
+    return (
+      <CierreDetalleModal
+        cierre={ver}
+        canWrite={canWrite}
+        onReabrir={canWrite ? () => { const c = ver; setVer(null); setAReabrir(c); } : undefined}
+        onClose={() => setVer(null)}
+      />
+    );
+  }
+
+  return (
+    <Modal title={`📚 Histórico de recepciones cerradas · ${grupo.nombre}`} size="xl" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Cerrar</button>}>
+      <p className="hint muted" style={{ marginTop: 0, fontSize: '.84rem' }}>
+        Aquí se guarda el histórico completo de todas las recepciones cerradas de <strong>{grupo.nombre}</strong>. Puedes consultar cada cierre o volver a abrirlo indicando el motivo.
+      </p>
+      <div className="table-wrap">
+        <table className="table" style={{ fontSize: '.85rem' }}>
+          <thead>
+            <tr>
+              <th style={{ width: 95 }}>N°</th>
+              <th>Fecha de cierre</th>
+              <th style={{ textAlign: 'right' }}>Recepciones</th>
+              <th style={{ textAlign: 'right' }}>Total (Kg)</th>
+              <th style={{ textAlign: 'right' }}>Neto seco</th>
+              <th style={{ textAlign: 'right' }}>Tasa final</th>
+              <th>Cerró</th>
+              <th style={{ textAlign: 'right' }}>Acciones</th>
+            </tr>
+          </thead>
+          <tbody>
+            {!cierres.length ? (
+              <tr><td colSpan={8}><EmptyState message="Sin recepciones cerradas en este centro todavía." icon="📚" /></td></tr>
+            ) : cierres.map((c) => {
+              const r = resumenDeCierre(c).centro;
+              return (
+                <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => setVer(c)} title="Ver el detalle completo">
+                  <td className="mono"><strong>N° {c.numero}</strong></td>
+                  <td className="muted">{dateTime(c.fecha)}</td>
+                  <td className="mono" style={{ textAlign: 'right' }}>{r.nRecepciones}</td>
+                  <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{n2(r.totalKg)}</td>
+                  <td className="mono" style={{ textAlign: 'right' }}>{n2(r.netoSeco)}</td>
+                  <td className="mono" style={{ textAlign: 'right' }}>{c.tasa_final != null ? `$ ${n2(c.tasa_final)}` : '—'}</td>
+                  <td className="muted" style={{ fontSize: '.78rem' }}>{c.actor_name || c.actor || '—'}</td>
+                  <td className="actions" style={{ whiteSpace: 'nowrap', textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                    <button className="btn btn-sm btn-ghost" onClick={() => setVer(c)} title="Ver detalle">👁 Ver</button>
+                    {canWrite && (
+                      <>
+                        <button className="btn btn-sm btn-warning" onClick={() => setAReabrir(c)} title="Volver a abrir esta recepción indicando un motivo">🔓 Reabrir</button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => borrar(c)} title="Borrar">🗑</button>
+                      </>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {aReabrir && (
+        <ReabrirCierreModal
+          cierre={aReabrir}
+          actor={actor}
+          miNombre={miNombre}
+          onReabierta={async () => { setAReabrir(null); await onReload(); onClose(); }}
+          onClose={() => setAReabrir(null)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+export function CierreDetalleModal({ cierre, canWrite = false, onReabrir, onClose }: {
+  cierre: RecepcionCierre;
+  canWrite?: boolean;
+  onReabrir?: () => void;
+  onClose: () => void;
+}) {
   const d = cierre.datos as {
     recepciones?: Recepcion[]; minerales?: RecepcionMineral[]; analisis?: RecepcionAnalisis[];
     humProv?: HumedadProv[]; humFinal?: HumedadFinal[]; pesajes?: RecepcionPesaje[];
@@ -1965,7 +2172,19 @@ function CierreDetalleModal({ cierre, onClose }: { cierre: RecepcionCierre; onCl
   const noopReload = async () => {};
 
   return (
-    <Modal title={`🔒 RECEPCIÓN CERRADA · N° ${cierre.numero}`} size="xl" onClose={onClose} footer={<button className="btn btn-primary" onClick={onClose}>Cerrar</button>}>
+    <Modal
+      title={`🔒 RECEPCIÓN CERRADA · N° ${cierre.numero}`}
+      size="xl"
+      onClose={onClose}
+      footer={
+        <>
+          {canWrite && onReabrir && (
+            <button className="btn btn-warning" onClick={onReabrir}>🔓 Reabrir recepción</button>
+          )}
+          <button className="btn btn-primary" onClick={onClose}>Cerrar</button>
+        </>
+      }
+    >
       <div className="muted" style={{ marginBottom: '.8rem' }}>{cierre.grupo_nombre} · {dateTime(cierre.fecha)}</div>
 
       {cierre.neto_seco_mov_id && (

@@ -48,6 +48,7 @@ import {
   subirFacturaHistoricoBitacora,
 } from './reporteDinamicoBitacora.repository';
 import { generarReporteDinamicoBitacoraPdf } from './reporteDinamicoBitacoraPdf';
+import { adjuntarManoObraATexto, extraerManoObraDeTexto } from './bitacoraRepuestos';
 
 function hoyVE(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -440,9 +441,12 @@ function CargarHistoricoBitacoraModal({
   const [solicitadoPor, setSolicitadoPor] = useState<string>(editando?.solicitado_por ?? '');
   const [analistaSolicitud, setAnalistaSolicitud] = useState<string>(editando?.analista_solicitud ?? '');
   const [datosPago, setDatosPago] = useState<string>(editando?.datos_pago ?? '');
+  const moInicial = useMemo(() => extraerManoObraDeTexto(editando?.notas ?? null, null, null), [editando?.notas]);
   const [numeroComprobante, setNumeroComprobante] = useState<string>(editando?.numero_comprobante ?? '');
   const [numeroFactura, setNumeroFactura] = useState<string>(editando?.numero_factura ?? '');
-  const [notas, setNotas] = useState<string>(editando?.notas ?? '');
+  const [manoObraCosto, setManoObraCosto] = useState<string>(moInicial.manoObra?.costo != null ? String(moInicial.manoObra.costo) : '');
+  const [manoObraDesc, setManoObraDesc] = useState<string>(moInicial.manoObra?.descripcion ?? '');
+  const [notas, setNotas] = useState<string>(moInicial.textoLimpio ?? '');
   const [archivoFactura, setArchivoFactura] = useState<File | null>(null);
   const [facturaExistente, setFacturaExistente] = useState<{ bucket: string; path: string; nombre: string } | null>(() =>
     editando?.factura_path
@@ -609,7 +613,11 @@ function CargarHistoricoBitacoraModal({
         factura_bucket: facBucket,
         factura_path: facPath,
         factura_nombre: facNombre,
-        notas: notas.trim() || null,
+        notas: adjuntarManoObraATexto(notas.trim() || null, {
+          costo: manoObraCosto.trim() !== '' && Number.isFinite(Number(manoObraCosto)) ? Number(manoObraCosto) : null,
+          moneda,
+          descripcion: manoObraDesc.trim() || null,
+        }),
         created_by: actor,
         actor_name: actorName,
       });
@@ -1028,6 +1036,31 @@ function CargarHistoricoBitacoraModal({
           </div>
         </div>
 
+        {/* Mano de obra (costo opcional para ambos reportes) */}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.5fr', gap: '.55rem' }}>
+          <div className="form-row" style={{ margin: 0 }}>
+            <label>👷 Mano de obra (costo)</label>
+            <input
+              className="input mono"
+              type="number"
+              min={0}
+              step="0.01"
+              value={manoObraCosto}
+              onChange={(e) => setManoObraCosto(e.target.value)}
+              placeholder="0.00 (opcional)"
+            />
+          </div>
+          <div className="form-row" style={{ margin: 0 }}>
+            <label>Detalle de mano de obra (opcional)</label>
+            <input
+              className="input"
+              value={manoObraDesc}
+              onChange={(e) => setManoObraDesc(e.target.value)}
+              placeholder="Ej. Instalación, desmontaje, servicio mecánico…"
+            />
+          </div>
+        </div>
+
         {/* Comprobante + Datos de pago */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.55rem' }}>
           <div className="form-row" style={{ margin: 0 }}>
@@ -1200,12 +1233,14 @@ export function ReporteDinamicoBitacoraModal({
         ? f.mantenimientos.flatMap((m) => {
             const arr: Array<{ monto: number | null; moneda: string }> = [];
             if (m.costoServicio != null) arr.push({ monto: m.costoServicio, moneda: m.moneda });
+            if (m.manoObraCosto != null && m.manoObraCosto > 0) arr.push({ monto: m.manoObraCosto, moneda: m.moneda });
             if (m.costoServicioBs != null && (m.costoServicio == null || m.moneda !== 'Bs')) arr.push({ monto: m.costoServicioBs, moneda: 'Bs' });
             return arr;
           })
         : f.repuestos.flatMap((r) => {
             const arr: Array<{ monto: number | null; moneda: string }> = [];
             if (r.total != null) arr.push({ monto: r.total, moneda: r.moneda });
+            if (r.manoObraCosto != null && r.manoObraCosto > 0) arr.push({ monto: r.manoObraCosto, moneda: r.moneda });
             if (r.totalBs != null && (r.total == null || r.moneda !== 'Bs')) arr.push({ monto: r.totalBs, moneda: 'Bs' });
             return arr;
           }),
@@ -1623,6 +1658,15 @@ export function ReporteDinamicoBitacoraModal({
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.35rem .75rem', fontSize: '.79rem', borderTop: '1px dashed var(--border)', paddingTop: '.4rem' }}>
                           <div><span className="muted">Taller / mecánico:</span> <strong>{reg.tallerOMecanico || '—'}</strong></div>
                           <div><span className="muted">Solicitado por:</span> <strong>{reg.solicitadoPor || '—'}</strong></div>
+                          {(reg.manoObraCosto != null || reg.manoObraDescripcion) && (
+                            <div>
+                              <span className="muted">👷 Mano de obra:</span>{' '}
+                              <strong className="mono" style={{ color: 'var(--primary)' }}>
+                                {reg.manoObraCosto != null ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda) : '—'}
+                              </strong>
+                              {reg.manoObraDescripcion ? <span className="muted"> · {reg.manoObraDescripcion}</span> : null}
+                            </div>
+                          )}
                           {reg.autorizadoPor && (
                             <div><span className="muted">Autorizado por:</span> <strong>{reg.autorizadoPor}</strong></div>
                           )}
@@ -1842,10 +1886,30 @@ export function ReporteDinamicoBitacoraModal({
                                   <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtMontoDual(it.subtotal, it.moneda, it.subtotalBs)}</td>
                                 </tr>
                               ))}
+                              {(reg.manoObraCosto != null || reg.manoObraDescripcion) && (
+                                <tr style={{ background: 'color-mix(in srgb, var(--primary) 6%, transparent)' }}>
+                                  <td>
+                                    <strong>👷 MANO DE OBRA</strong>
+                                    {reg.manoObraDescripcion && <div className="muted" style={{ fontSize: '.74rem' }}>{reg.manoObraDescripcion}</div>}
+                                  </td>
+                                  <td className="mono" style={{ textAlign: 'right' }}>1</td>
+                                  <td style={{ textAlign: 'center' }}>SERV</td>
+                                  <td className="mono" style={{ textAlign: 'right' }}>{reg.manoObraCosto != null ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda) : '—'}</td>
+                                  <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{reg.manoObraCosto != null ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda) : '—'}</td>
+                                </tr>
+                              )}
                               <tr>
-                                <td colSpan={4} style={{ textAlign: 'right', fontWeight: 700 }}>TOTAL</td>
+                                <td colSpan={4} style={{ textAlign: 'right', fontWeight: 700 }}>
+                                  {reg.manoObraCosto != null && reg.manoObraCosto > 0 ? 'TOTAL (REPUESTOS + MANO DE OBRA)' : 'TOTAL'}
+                                </td>
                                 <td className="mono" style={{ textAlign: 'right', fontWeight: 800, color: 'var(--primary)' }}>
-                                  {fmtMontoDual(reg.total, reg.moneda, reg.totalBs)}
+                                  {fmtMontoDual(
+                                    reg.total != null || (reg.manoObraCosto != null && reg.manoObraCosto > 0)
+                                      ? Math.round((((reg.total ?? 0) + (reg.manoObraCosto ?? 0)) + Number.EPSILON) * 100) / 100
+                                      : null,
+                                    reg.moneda,
+                                    reg.totalBs,
+                                  )}
                                 </td>
                               </tr>
                             </tbody>

@@ -310,6 +310,25 @@ function dibujarFichaMantenimiento(
     ],
   ];
 
+  if (reg.manoObraCosto != null || reg.manoObraDescripcion) {
+    const moTexto = reg.manoObraCosto != null
+      ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda)
+      : '—';
+    const totalConMo = (reg.costoServicio ?? 0) + (reg.manoObraCosto ?? 0);
+    filas.push([
+      { content: 'Mano de obra', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
+      { content: pdfSafe(reg.manoObraDescripcion || 'Mano de obra del servicio') },
+      { content: 'Costo mano de obra', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
+      { content: pdfSafe(moTexto), styles: { fontStyle: 'bold', halign: 'right', textColor: reg.manoObraCosto != null ? NARANJA : GRIS_SUB } },
+    ]);
+    if (reg.costoServicio != null && reg.manoObraCosto != null && reg.manoObraCosto > 0) {
+      filas.push([
+        { content: 'Total (servicio + mano de obra)', colSpan: 3, styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: TINTA } },
+        { content: pdfSafe(fmtMontoMoneda(totalConMo, reg.moneda)), styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: NARANJA } },
+      ]);
+    }
+  }
+
   if (reg.datosPago?.metodoTexto || reg.horometro != null || reg.kilometraje != null) {
     const lectura = [
       reg.horometro != null ? `Horóm.: ${reg.horometro.toLocaleString('es-VE')} h` : '',
@@ -446,14 +465,32 @@ function dibujarFichaRepuestos(
     ];
   });
 
+  const filaManoObra = (reg.manoObraCosto != null && reg.manoObraCosto > 0) || reg.manoObraDescripcion
+    ? [[
+        pdfSafe(`- MANO DE OBRA${reg.manoObraDescripcion ? `\n  (${reg.manoObraDescripcion})` : ''}`),
+        '1',
+        'SERV',
+        pdfSafe(reg.manoObraCosto != null ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda) : '—'),
+        pdfSafe(reg.manoObraCosto != null ? fmtMontoMoneda(reg.manoObraCosto, reg.moneda) : '—'),
+      ]]
+    : [];
+
+  const totalCombinado = reg.total != null || (reg.manoObraCosto != null && reg.manoObraCosto > 0)
+    ? Math.round((((reg.total ?? 0) + (reg.manoObraCosto ?? 0)) + Number.EPSILON) * 100) / 100
+    : null;
+
   const totPartes: string[] = [];
-  if (reg.total != null) totPartes.push(fmtMontoMoneda(reg.total, reg.moneda));
+  if (totalCombinado != null) totPartes.push(fmtMontoMoneda(totalCombinado, reg.moneda));
   if (reg.totalBs != null && (reg.total == null || reg.moneda !== 'Bs')) {
     totPartes.push(fmtMontoMoneda(reg.totalBs, 'Bs'));
   }
 
   const filaTotal = [
-    { content: 'TOTAL REPUESTOS E INSUMOS', colSpan: 4, styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: TINTA } },
+    {
+      content: filaManoObra.length ? 'TOTAL REPUESTOS + MANO DE OBRA' : 'TOTAL REPUESTOS E INSUMOS',
+      colSpan: 4,
+      styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: TINTA },
+    },
     { content: pdfSafe(totPartes.length ? totPartes.join('\n') : '—'), styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: NARANJA } },
   ];
 
@@ -461,7 +498,7 @@ function dibujarFichaRepuestos(
     startY: y,
     margin: { left: M, right: M, top: 18, bottom: 18 },
     head: [['DESCRIPCIÓN DE LOS REPUESTOS E INSUMOS', 'CANT.', 'UNID.', 'PRECIO UNIT.', 'TOTAL']],
-    body: [...cuerpoItems, filaTotal],
+    body: [...cuerpoItems, ...filaManoObra, filaTotal],
     theme: 'grid',
     styles: { font: 'helvetica', fontSize: 8.2, cellPadding: 2.2, lineColor: BORDE, lineWidth: 0.25, textColor: TINTA, overflow: 'linebreak' },
     headStyles: { fillColor: FONDO_ETIQ, textColor: TINTA, fontStyle: 'bold', fontSize: 7.8 },
@@ -598,6 +635,9 @@ export async function generarReporteDinamicoBitacoraPdf(opts: OpcionesPdfReporte
         for (const reg of ficha.mantenimientos) {
           y = dibujarFichaMantenimiento(doc, autoTable, reg, y);
           montosGlobales.push({ monto: reg.costoServicio, moneda: reg.moneda });
+          if (reg.manoObraCosto != null && reg.manoObraCosto > 0) {
+            montosGlobales.push({ monto: reg.manoObraCosto, moneda: reg.moneda });
+          }
           if (reg.costoServicioBs != null && (reg.costoServicio == null || reg.moneda !== 'Bs')) {
             montosGlobales.push({ monto: reg.costoServicioBs, moneda: 'Bs' });
           }
@@ -631,6 +671,9 @@ export async function generarReporteDinamicoBitacoraPdf(opts: OpcionesPdfReporte
         for (const reg of ficha.repuestos) {
           y = dibujarFichaRepuestos(doc, autoTable, reg, y);
           montosGlobales.push({ monto: reg.total, moneda: reg.moneda });
+          if (reg.manoObraCosto != null && reg.manoObraCosto > 0) {
+            montosGlobales.push({ monto: reg.manoObraCosto, moneda: reg.moneda });
+          }
           if (reg.totalBs != null && (reg.total == null || reg.moneda !== 'Bs')) {
             montosGlobales.push({ monto: reg.totalBs, moneda: 'Bs' });
           }

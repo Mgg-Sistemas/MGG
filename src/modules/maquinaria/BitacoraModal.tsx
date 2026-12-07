@@ -24,6 +24,29 @@ import { BitacoraSegmentada } from './BitacoraSegmentada';
 import { MAX_FOTOS_MANTENIMIENTO, subirFotosMantenimiento } from './entregasAlmacen.repository';
 import { tiposAlEditar } from './entregasAlmacen';
 import { useEntregasDisponibles } from './EntregasAlmacenPanel';
+import {
+  esTipoRepuestosBitacora,
+  normalizarRepuestosBitacora,
+  resumenTextoRepuestosBitacora,
+  totalRepuestosBitacora,
+  UNIDADES_REPUESTO_BITACORA,
+} from './bitacoraRepuestos';
+
+interface RepuestoRowForm {
+  descripcion: string;
+  cantidad: string;
+  unidad: string;
+  precio_unitario: string;
+  marca: string;
+}
+
+const REPUESTO_ROW_VACIO: RepuestoRowForm = {
+  descripcion: '',
+  cantidad: '1',
+  unidad: 'UND',
+  precio_unitario: '',
+  marca: '',
+};
 
 export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, registroInicial = false, selectorServicio, onRegistrado }: {
   equipo: MaquinariaEquipo;
@@ -72,6 +95,9 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
   const [moneda, setMoneda] = useState('USD');
   const [solicitadoPor, setSolicitadoPor] = useState('');
   const [autorizadoPor, setAutorizadoPor] = useState('');
+  const [manoObraCosto, setManoObraCosto] = useState('');
+  const [manoObraDesc, setManoObraDesc] = useState('');
+  const [repuestosRows, setRepuestosRows] = useState<RepuestoRowForm[]>([{ ...REPUESTO_ROW_VACIO }]);
   // 12-11-2026: fotos del mantenimiento (se ven en la vista previa del registro). Necesitan
   // la columna nueva de la migración de entregas del almacén: sin ella no se ofrecen.
   const [fotos, setFotos] = useState<File[]>([]);
@@ -103,9 +129,58 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
   // Horómetro vigente: el unificado; si aún no respondió, el de Combustible o el de la bitácora.
   const horometroVigente = lectura?.horometro ?? comb?.horometro ?? res.ultimoHorometro;
 
+  const esRepuestos = esTipoRepuestosBitacora(tipo);
+  const repuestosNormalizados = useMemo(
+    () => normalizarRepuestosBitacora(repuestosRows.map((r) => ({
+      descripcion: r.descripcion,
+      cantidad: r.cantidad === '' ? 1 : Number(r.cantidad),
+      unidad: r.unidad,
+      precio_unitario: r.precio_unitario === '' ? null : Number(r.precio_unitario),
+      marca: r.marca || null,
+    }))),
+    [repuestosRows],
+  );
+  const totalRepuestosCalc = useMemo(() => totalRepuestosBitacora(repuestosNormalizados), [repuestosNormalizados]);
+
+  function actualizarRepuestoRow(idx: number, campo: keyof RepuestoRowForm, valor: string) {
+    setRepuestosRows((prev) => {
+      const next = prev.map((row, i) => (i === idx ? { ...row, [campo]: valor } : row));
+      if (campo === 'cantidad' || campo === 'precio_unitario') {
+        const calc = totalRepuestosBitacora(normalizarRepuestosBitacora(next.map((r) => ({
+          descripcion: r.descripcion || 'ITEM',
+          cantidad: r.cantidad === '' ? 1 : Number(r.cantidad),
+          unidad: r.unidad,
+          precio_unitario: r.precio_unitario === '' ? null : Number(r.precio_unitario),
+        }))));
+        if (calc != null) setMonto(String(calc));
+      }
+      return next;
+    });
+  }
+
+  function agregarRepuestoRow() {
+    setRepuestosRows((prev) => [...prev, { ...REPUESTO_ROW_VACIO }]);
+  }
+
+  function quitarRepuestoRow(idx: number) {
+    setRepuestosRows((prev) => {
+      const next = prev.length <= 1 ? [{ ...REPUESTO_ROW_VACIO }] : prev.filter((_, i) => i !== idx);
+      const calc = totalRepuestosBitacora(normalizarRepuestosBitacora(next.map((r) => ({
+        descripcion: r.descripcion,
+        cantidad: r.cantidad === '' ? 1 : Number(r.cantidad),
+        unidad: r.unidad,
+        precio_unitario: r.precio_unitario === '' ? null : Number(r.precio_unitario),
+      }))));
+      if (calc != null) setMonto(String(calc));
+      return next;
+    });
+  }
+
   function limpiar() {
     setPieza(''); setHorometro(''); setKilometraje(''); setAlertaKm(''); setAceite(''); setRefrigerante(''); setGasoil(''); setTrabajo(''); setConsumibles(''); setMecanico('');
     setRefPago(''); setNumeroFactura(''); setMonto(''); setMoneda('USD'); setSolicitadoPor(''); setAutorizadoPor('');
+    setManoObraCosto(''); setManoObraDesc('');
+    setRepuestosRows([{ ...REPUESTO_ROW_VACIO }]);
     setFecha(new Date().toISOString().slice(0, 10)); setTipo('cambio_aceite'); setUbicacion(equipo.ubicacion ?? ''); setFotos([]);
   }
 
@@ -117,6 +192,26 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
     setTrabajo(r.trabajo ?? ''); setConsumibles(r.consumibles ?? ''); setMecanico(r.mecanico ?? ''); setUbicacion(r.ubicacion ?? '');
     setRefPago(r.ref_pago ?? ''); setNumeroFactura(r.numero_factura ?? ''); setMonto(t(r.monto)); setMoneda(r.moneda || 'USD');
     setSolicitadoPor(r.solicitado_por ?? ''); setAutorizadoPor(r.autorizado_por ?? '');
+    setManoObraCosto(t(r.costo_mano_obra)); setManoObraDesc(r.mano_obra_descripcion ?? '');
+    if (r.repuestos_items?.length) {
+      setRepuestosRows(r.repuestos_items.map((it) => ({
+        descripcion: it.descripcion,
+        cantidad: String(it.cantidad),
+        unidad: it.unidad || 'UND',
+        precio_unitario: it.precio_unitario != null ? String(it.precio_unitario) : '',
+        marca: it.marca ?? '',
+      })));
+    } else if (esTipoRepuestosBitacora(r.tipo) && (r.pieza || r.consumibles)) {
+      setRepuestosRows([{
+        descripcion: (r.pieza || r.consumibles || '').trim(),
+        cantidad: '1',
+        unidad: 'UND',
+        precio_unitario: r.monto != null ? String(r.monto) : '',
+        marca: '',
+      }]);
+    } else {
+      setRepuestosRows([{ ...REPUESTO_ROW_VACIO }]);
+    }
     setEditando(r); setShowForm(true); setFormKey((k) => k + 1);
   }
 
@@ -127,26 +222,35 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
 
   async function handleAdd(e: FormEvent) {
     e.preventDefault();
+    const itemsRep = esRepuestos ? repuestosNormalizados : [];
+    const resumenRep = itemsRep.length ? resumenTextoRepuestosBitacora(itemsRep) : '';
+    const montoFinal = monto !== '' ? Number(monto) : (esRepuestos ? totalRepuestosCalc : null);
     setSaving(true);
     try {
       const datos = {
         equipo_id: equipo.id, fecha,
         tipo: tipo || null,
-        pieza: tipo === 'cambio_pieza' ? (pieza || null) : null,
+        pieza: tipo === 'cambio_pieza'
+          ? (pieza || (itemsRep.length === 1 ? itemsRep[0].descripcion : resumenRep) || null)
+          : null,
         horometro: horometro === '' ? null : Number(horometro),
         kilometraje: kilometraje === '' ? null : Number(kilometraje),
         alerta_km: alertaKm === '' ? null : Number(alertaKm),
         aceite_lts: aceite === '' ? null : Number(aceite),
         refrigerante_lts: refrigerante === '' ? null : Number(refrigerante),
         gasoil_lts: gasoil === '' ? null : Number(gasoil),
-        trabajo: trabajo || null, consumibles: consumibles || null,
+        trabajo: trabajo || (esRepuestos && itemsRep.length ? `Repuestos (${itemsRep.length} ítem${itemsRep.length > 1 ? 's' : ''})` : null),
+        consumibles: consumibles || resumenRep || null,
         mecanico: mecanico || null, ubicacion: ubicacion || null,
         ref_pago: refPago || null,
         numero_factura: numeroFactura || null,
-        monto: monto === '' ? null : Number(monto),
+        monto: montoFinal,
         moneda: moneda || 'USD',
         solicitado_por: solicitadoPor || null,
         autorizado_por: autorizadoPor || null,
+        costo_mano_obra: manoObraCosto === '' ? null : Number(manoObraCosto),
+        mano_obra_descripcion: manoObraDesc || null,
+        repuestos_items: itemsRep.length ? itemsRep : [],
       };
       // Las fotos se suben primero; la columna solo se manda si hay fotos nuevas.
       const subidas = fotos.length ? await subirFotosMantenimiento(equipo.id, fotos) : [];
@@ -338,6 +442,104 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
             <div className="form-row"><label>Consumibles utilizados</label><input className="input" name="bit-consumibles" defaultValue={consumibles} onChange={(e) => setConsumibles(e.target.value)} /></div>
             <div className="form-row"><label>Ubicación</label><input className="input" name="bit-ubicacion" defaultValue={ubicacion} onChange={(e) => { e.target.value = e.target.value.toUpperCase(); setUbicacion(e.target.value); }} /></div>
           </div>
+          {esRepuestos && (
+            <div style={{ borderTop: '1px dashed var(--border)', margin: '.45rem 0', paddingTop: '.55rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.4rem', marginBottom: '.4rem' }}>
+                <span style={{ fontSize: '.78rem', fontWeight: 700 }}>
+                  🔩 Repuestos de esta factura ({repuestosNormalizados.length})
+                </span>
+                <button type="button" className="btn btn-xs btn-primary" onClick={agregarRepuestoRow}>
+                  + Agregar otro repuesto
+                </button>
+              </div>
+              <p className="muted" style={{ fontSize: '.72rem', margin: '0 0 .45rem' }}>
+                Agrega todos los repuestos incluidos en la misma factura con su cantidad y unidad (la cantidad puede variar en cada renglón).
+              </p>
+              <div style={{ display: 'grid', gap: '.4rem' }}>
+                {repuestosRows.map((row, idx) => {
+                  const cantN = row.cantidad === '' ? 1 : Number(row.cantidad);
+                  const puN = row.precio_unitario === '' ? null : Number(row.precio_unitario);
+                  const subN = puN != null && Number.isFinite(puN) && Number.isFinite(cantN) && cantN > 0
+                    ? Math.round(cantN * puN * 100) / 100
+                    : null;
+                  return (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'minmax(160px, 2.2fr) minmax(72px, .7fr) minmax(82px, .75fr) minmax(95px, 1fr) minmax(86px, .85fr) auto auto',
+                        gap: '.35rem',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <input
+                        className="input"
+                        placeholder={`Repuesto #${idx + 1} (ej. Filtro de aceite, Correa…)`}
+                        value={row.descripcion}
+                        onChange={(e) => actualizarRepuestoRow(idx, 'descripcion', e.target.value.toUpperCase())}
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        step="any"
+                        min="0.01"
+                        title="Cantidad"
+                        placeholder="Cant."
+                        value={row.cantidad}
+                        onChange={(e) => actualizarRepuestoRow(idx, 'cantidad', e.target.value)}
+                      />
+                      <select
+                        className="input"
+                        title="Unidad"
+                        value={row.unidad}
+                        onChange={(e) => actualizarRepuestoRow(idx, 'unidad', e.target.value)}
+                      >
+                        {UNIDADES_REPUESTO_BITACORA.map((u) => (
+                          <option key={u} value={u}>{u}</option>
+                        ))}
+                      </select>
+                      <input
+                        className="input"
+                        placeholder="Marca (opc.)"
+                        value={row.marca}
+                        onChange={(e) => actualizarRepuestoRow(idx, 'marca', e.target.value.toUpperCase())}
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        title="Precio unitario (opcional)"
+                        placeholder="P. Unit."
+                        value={row.precio_unitario}
+                        onChange={(e) => actualizarRepuestoRow(idx, 'precio_unitario', e.target.value)}
+                      />
+                      <span className="mono muted" style={{ fontSize: '.75rem', whiteSpace: 'nowrap', minWidth: 64, textAlign: 'right' }}>
+                        {subN != null ? fmtNum(subN) : '—'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-ghost"
+                        title="Quitar renglón"
+                        style={{ color: 'var(--danger)' }}
+                        onClick={() => quitarRepuestoRow(idx)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              {totalRepuestosCalc != null && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '.4rem', fontSize: '.8rem' }}>
+                  <span className="muted" style={{ marginRight: '.4rem' }}>Total calculado de la factura:</span>
+                  <strong className="mono" style={{ color: 'var(--success, #22c55e)' }}>
+                    {moneda === 'Bs' ? 'Bs' : moneda === 'EUR' ? '€' : moneda === 'USDT' ? 'USDT' : '$'} {fmtNum(totalRepuestosCalc)}
+                  </strong>
+                </div>
+              )}
+            </div>
+          )}
           <div style={{ borderTop: '1px dashed var(--border)', margin: '.45rem 0', paddingTop: '.45rem' }}>
             <div className="muted" style={{ fontSize: '.74rem', fontWeight: 700, marginBottom: '.35rem' }}>💳 Pago, factura y autorización (opcional)</div>
             <div className="form-grid">
@@ -352,9 +554,9 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
             </div>
             <div className="form-grid">
               <div className="form-row">
-                <label>Monto</label>
+                <label>Monto{esRepuestos ? ' total de la factura' : ''}</label>
                 <div style={{ display: 'flex', gap: '.35rem' }}>
-                  <input className="input mono" style={{ flex: 1 }} name="bit-monto" type="number" min={0} step="0.01" defaultValue={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0.00" />
+                  <input className="input mono" style={{ flex: 1 }} name="bit-monto" type="number" min={0} step="0.01" value={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0.00" />
                   <select className="input" style={{ width: 92 }} value={moneda} onChange={(e) => setMoneda(e.target.value)}>
                     <option value="USD">USD ($)</option>
                     <option value="Bs">Bs</option>
@@ -366,6 +568,31 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
               <div className="form-row">
                 <label>Quién hizo la solicitud</label>
                 <input className="input" name="bit-solicitado-por" defaultValue={solicitadoPor} onChange={(e) => { e.target.value = e.target.value.toUpperCase(); setSolicitadoPor(e.target.value); }} placeholder="Nombre de quien solicitó el servicio" />
+              </div>
+            </div>
+            <div className="form-grid">
+              <div className="form-row">
+                <label>👷 Mano de obra (costo)</label>
+                <input
+                  className="input mono"
+                  name="bit-mano-obra"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={manoObraCosto}
+                  onChange={(e) => setManoObraCosto(e.target.value)}
+                  placeholder="0.00 (opcional)"
+                />
+              </div>
+              <div className="form-row">
+                <label>Detalle de mano de obra (opcional)</label>
+                <input
+                  className="input"
+                  name="bit-mano-obra-desc"
+                  value={manoObraDesc}
+                  onChange={(e) => setManoObraDesc(e.target.value.toUpperCase())}
+                  placeholder="Ej. Instalación, desmontaje, taller externo…"
+                />
               </div>
             </div>
             <div className="form-row">

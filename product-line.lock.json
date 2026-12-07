@@ -1,6 +1,6 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "1bb25e109a77e00e481f00175ab57eca9c5ac58d",
+  "commit": "90b61822d77868e7c12d0165e8aae66535461ec9",
   "assets": {
     "src/modules/recepciones/fechaRecepcion.ts": "37bcd4ad5b31158b30e91ccc4f4e1e00eca0c801",
     "src/modules/recepciones/numeroRecepcion.ts": "1b31b2ba57378bffcacf4d117b9b6ecc6e062a5c",
@@ -8,10 +8,10 @@
     "src/modules/recepciones/MostrarRecepcionesCero.tsx": "ef5004fb74ac10912832f484d413dd2407fdf9eb",
     "src/modules/pedidos/fichasComprasReporte.ts": "b9a37a52bd380cb831805b55c7bcf6c081f80a02",
     "src/modules/pedidos/retiroMotorizado.tsx": "a424d280b2e88c1d84ec9850e27ec2d1f58cf4fe",
-    "src/modules/maquinaria/reporteDinamicoBitacora.ts": "55cb653491c4083d020d18c80cd4b55dd3790aca",
+    "src/modules/maquinaria/reporteDinamicoBitacora.ts": "c4f671367ba94a2318eb89ea60c7d8ee18c86f7f",
     "src/modules/maquinaria/reporteDinamicoBitacora.repository.ts": "6304e665130f89b7d1f63b34c87d256b9a9ef643",
-    "src/modules/maquinaria/reporteDinamicoBitacoraPdf.ts": "1199cc23f1a647ad7c2b5e574aa4df740a5168ee",
-    "src/modules/maquinaria/ReporteDinamicoBitacoraModal.tsx": "4d8d750335dc1a3bb39d488d6b7dc6e2d543fd43",
+    "src/modules/maquinaria/reporteDinamicoBitacoraPdf.ts": "9b0999a9910e57e379e71e1ab9043a119d5a567d",
+    "src/modules/maquinaria/ReporteDinamicoBitacoraModal.tsx": "f6a95cab07a4840eee60d1eb22e690c52249707e",
     "src/modules/maquinaria/reporteDinamicoBitacora.test.ts": "d04b2c38968ffc578bc6ed2b3e065cbbe0d69183",
     "src/modules/inventario/casiteritaReporteDinamico.ts": "4ab401b03d3a1ee28831bcc0af5d4b28844b58ea",
     "src/modules/inventario/casiteritaReporteDinamicoData.ts": "0bac9b68b0948038c3fb8bf5f1f6eab4e0607f85",
@@ -19,6 +19,8 @@
     "src/modules/inventario/ReporteDinamicoCasiteritaModal.tsx": "4148976385eb0814390954f8dde8143c5cdfec67",
     "src/modules/inventario/casiteritaReporteDinamico.test.ts": "81cbffa0c42516042f17e686958e8963b66a1f27",
     "src/modules/pedidos/reportePendientesBloques.ts": "0a909b4fb06e01a1c7b150348dddb6888ae26aa9",
-    "src/modules/pedidos/reportePendientesBloques.test.ts": "9e1f95e339eed7bce4af4043d8cdc5b4c27a3127"
+    "src/modules/pedidos/reportePendientesBloques.test.ts": "9e1f95e339eed7bce4af4043d8cdc5b4c27a3127",
+    "src/modules/maquinaria/bitacoraRepuestos.ts": "1bcb31b0d7a7655848959185dd31014db836fb73",
+    "src/modules/maquinaria/bitacoraRepuestos.test.ts": "d3ea923879ee212f1a4d7d142f92f6b71edc5882"
   }
 }

@@ -13,6 +13,12 @@ import { norm } from '@/shared/lib/texto';
 import type { MaquinariaEquipo } from './maquinariaEquipos.repository';
 import type { MantenimientoMaquinaria } from './maquinariaMant.repository';
 import { TIPOS_MANTENIMIENTO } from './maquinariaMant.repository';
+import {
+  extraerManoObraDeTexto,
+  extraerRepuestosDeObservacion,
+  resumenTextoRepuestosBitacora,
+  totalRepuestosBitacora,
+} from './bitacoraRepuestos';
 import type { LecturaVigente, OrdenServicio } from './flota.repository';
 import { etiquetaServicio } from './flota';
 import { avisoDeEquipo } from './avisoEquipo';
@@ -75,6 +81,9 @@ export interface RegistroMantenimientoServicio {
   costoServicio: number | null;
   /** Monto simultáneo en Bolívares cuando el pago/factura lleva doble moneda ($ y Bs). */
   costoServicioBs: number | null;
+  /** Costo adicional de mano de obra (opcional, se suma a los totales). */
+  manoObraCosto?: number | null;
+  manoObraDescripcion?: string | null;
   moneda: string;
   estadoCompra: string | null;
   numeroFactura: string | null;
@@ -108,6 +117,9 @@ export interface RegistroRepuestosInsumos {
   total: number | null;
   /** Total simultáneo en Bolívares (cuando se registra en $ y Bs o solo en Bs). */
   totalBs: number | null;
+  /** Costo adicional de mano de obra asociado a la instalación/montaje de repuestos. */
+  manoObraCosto?: number | null;
+  manoObraDescripcion?: string | null;
   moneda: string;
   datosPago: DatosPagoResumen | null;
   numeroFactura: string | null;
@@ -1035,14 +1047,22 @@ export function recolectarRegistrosSincronizados(
         })
       : null;
 
-    const costoRaw = num(m.monto) ?? (oc ? num(oc.total) : null);
+    const repExtraido = extraerRepuestosDeObservacion(m.observacion, m.repuestos_items);
+    const moExtraida = extraerManoObraDeTexto(repExtraido.observacionLimpia, m.costo_mano_obra, m.mano_obra_descripcion);
+    const repItemsBit = repExtraido.items;
+    const obsLimpiaBit = moExtraida.textoLimpio;
+    const manoObraCostoBit = moExtraida.manoObra?.costo ?? null;
+    const manoObraDescBit = moExtraida.manoObra?.descripcion ?? null;
+    const resumenRepBit = repItemsBit.length ? resumenTextoRepuestosBitacora(repItemsBit) : '';
+
+    const costoRaw = num(m.monto) ?? (repItemsBit.length ? totalRepuestosBitacora(repItemsBit) : null) ?? (oc ? num(oc.total) : null);
     const costoServicio = costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null;
-    const monedaFinal = num(m.monto) != null && m.moneda ? normalizarMoneda(m.moneda) : moneda;
+    const monedaFinal = num(m.monto) != null && m.moneda ? normalizarMoneda(m.moneda) : (m.moneda ? normalizarMoneda(m.moneda) : moneda);
     const codigosRef = [os?.codigo, oc?.oc_codigo || oc?.codigo].filter(Boolean).join(' · ') || null;
     const servicioRealizado = [
       (m.trabajo ?? '').trim(),
       m.pieza ? `Pieza: ${m.pieza}` : '',
-      m.consumibles ? `Consumibles: ${m.consumibles}` : '',
+      m.consumibles ? `Consumibles: ${m.consumibles}` : (resumenRepBit ? `Repuestos: ${resumenRepBit}` : ''),
     ].filter(Boolean).join('\n') || (os?.descripcion ?? 'Servicio registrado en bitácora');
 
     const tallerOMecanico = [
@@ -1060,38 +1080,93 @@ export function recolectarRegistrosSincronizados(
       || null;
 
     const fecha = diaIso(m.fecha);
-    mantTodos.push({
-      id: `mant-${m.id}`,
-      codigo: '',
-      correlativoNum: 0,
-      correlativoFijo: false,
-      equipoId: m.equipo_id,
-      fecha,
-      ordenTemporal: m.created_at || `${fecha}T00:00:00Z`,
-      origen: 'bitacora',
-      esHistorico: false,
-      historicoId: null,
-      codigoReferencia: codigosRef,
-      tipoMantenimiento: etiquetaTipoMantLimpia(m.tipo, m.tipos),
-      servicioRealizado,
-      tallerOMecanico,
-      solicitadoPor,
-      autorizadoPor,
-      analistaSolicitud: oc ? analistaDeOrden(oc) : null,
-      costoServicio,
-      costoServicioBs: null,
-      moneda: monedaFinal,
-      estadoCompra: oc?.estado ? (ESTADO_COMPRA_LABEL[oc.estado] ?? oc.estado) : null,
-      numeroFactura: (m.numero_factura ?? '').trim() || null,
-      numeroComprobantePago: (m.ref_pago ?? '').trim() || datosPago?.comprobanteNumero || null,
-      datosPago,
-      facturas: oc ? extraerFacturasDeOrden(oc) : [],
-      horometro: num(m.horometro),
-      kilometraje: num(m.kilometraje),
-      alertaKm: num(m.alerta_km),
-      fechaProximoRegistro: null,
-      notas: m.observacion ?? null,
-    });
+    const numFactBit = (m.numero_factura ?? '').trim() || null;
+    const refPagoBit = (m.ref_pago ?? '').trim() || datosPago?.comprobanteNumero || null;
+
+    // Si trae repuestos detallados en la misma factura, proyectarlos a REPUESTOS E INSUMOS (COD-XXX)
+    if (repItemsBit.length > 0) {
+      repTodos.push({
+        id: `mant-rep-${m.id}`,
+        codigo: '',
+        correlativoNum: 0,
+        correlativoFijo: false,
+        equipoId: m.equipo_id,
+        fecha,
+        ordenTemporal: m.created_at || `${fecha}T00:00:00Z`,
+        esHistorico: false,
+        historicoId: null,
+        codigoReferencia: codigosRef,
+        solicitadoPor,
+        autorizadoPor,
+        analistaSolicitud: oc ? analistaDeOrden(oc) : null,
+        proveedor: tallerOMecanico,
+        items: repItemsBit.map((it) => ({
+          descripcion: it.descripcion,
+          marca: it.marca ?? null,
+          numeroFactura: numFactBit,
+          cantidad: it.cantidad,
+          unidad: it.unidad,
+          precioUnitario: it.precio_unitario,
+          subtotal: it.subtotal,
+          moneda: monedaFinal,
+          origen: 'bitacora' as const,
+        })),
+        total: costoServicio,
+        totalBs: monedaFinal === 'BS' ? costoServicio : null,
+        manoObraCosto: manoObraCostoBit,
+        manoObraDescripcion: manoObraDescBit,
+        moneda: monedaFinal,
+        datosPago,
+        numeroFactura: numFactBit,
+        numeroComprobantePago: refPagoBit,
+        facturas: oc ? extraerFacturasDeOrden(oc) : [],
+        estadoCompra: oc?.estado ? (ESTADO_COMPRA_LABEL[oc.estado] ?? oc.estado) : null,
+        notas: obsLimpiaBit,
+      });
+    }
+
+    const soloRepuestosPuro = m.tipo === 'repuestos'
+      && repItemsBit.length > 0
+      && num(m.aceite_lts) == null
+      && num(m.refrigerante_lts) == null
+      && num(m.gasoil_lts) == null;
+
+    if (!soloRepuestosPuro) {
+      mantTodos.push({
+        id: `mant-${m.id}`,
+        codigo: '',
+        correlativoNum: 0,
+        correlativoFijo: false,
+        equipoId: m.equipo_id,
+        fecha,
+        ordenTemporal: m.created_at || `${fecha}T00:00:00Z`,
+        origen: 'bitacora',
+        esHistorico: false,
+        historicoId: null,
+        codigoReferencia: codigosRef,
+        tipoMantenimiento: etiquetaTipoMantLimpia(m.tipo, m.tipos),
+        servicioRealizado,
+        tallerOMecanico,
+        solicitadoPor,
+        autorizadoPor,
+        analistaSolicitud: oc ? analistaDeOrden(oc) : null,
+        costoServicio,
+        costoServicioBs: null,
+        manoObraCosto: manoObraCostoBit,
+        manoObraDescripcion: manoObraDescBit,
+        moneda: monedaFinal,
+        estadoCompra: oc?.estado ? (ESTADO_COMPRA_LABEL[oc.estado] ?? oc.estado) : null,
+        numeroFactura: numFactBit,
+        numeroComprobantePago: refPagoBit,
+        datosPago,
+        facturas: oc ? extraerFacturasDeOrden(oc) : [],
+        horometro: num(m.horometro),
+        kilometraje: num(m.kilometraje),
+        alertaKm: num(m.alerta_km),
+        fechaProximoRegistro: null,
+        notas: obsLimpiaBit,
+      });
+    }
   }
 
   // 2) Órdenes de Servicio no reflejadas todavía en bitácora
@@ -1449,6 +1524,10 @@ export function recolectarRegistrosSincronizados(
     const corrNum = parsearNumeroCorrelativo(h.correlativo_num ?? h.codigo) ?? 0;
     const corrFijo = Boolean(h.correlativo_fijo && corrNum > 0);
     const regId = `hist-${h.id}`;
+    const moHist = extraerManoObraDeTexto(h.notas, null, null);
+    const notasHistLimpias = moHist.textoLimpio;
+    const manoObraHistCosto = moHist.manoObra?.costo ?? null;
+    const manoObraHistDesc = moHist.manoObra?.descripcion ?? null;
 
     if (h.tipo_reporte === 'mantenimiento_servicio') {
       const costoRaw = num(h.costo);
@@ -1473,6 +1552,8 @@ export function recolectarRegistrosSincronizados(
         analistaSolicitud: (h.analista_solicitud ?? '').trim() || null,
         costoServicio: costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null,
         costoServicioBs: costoBsRaw != null && costoBsRaw > 0 ? round2(costoBsRaw) : null,
+        manoObraCosto: manoObraHistCosto,
+        manoObraDescripcion: manoObraHistDesc,
         moneda,
         estadoCompra: 'Histórico',
         numeroFactura: (h.numero_factura ?? '').trim() || null,
@@ -1483,7 +1564,7 @@ export function recolectarRegistrosSincronizados(
         kilometraje: num(h.kilometraje),
         alertaKm: null,
         fechaProximoRegistro: diaIso(h.fecha_proximo_mantenimiento) || null,
-        notas: (h.notas ?? '').trim() || null,
+        notas: notasHistLimpias,
       });
     } else {
       const itemsRaw = Array.isArray(h.items) ? h.items : [];
@@ -1537,13 +1618,15 @@ export function recolectarRegistrosSincronizados(
         items: lineas,
         total,
         totalBs,
+        manoObraCosto: manoObraHistCosto,
+        manoObraDescripcion: manoObraHistDesc,
         moneda,
         datosPago,
         numeroFactura: (h.numero_factura ?? '').trim() || null,
         numeroComprobantePago: (h.numero_comprobante ?? '').trim() || null,
         facturas,
         estadoCompra: 'Histórico',
-        notas: (h.notas ?? '').trim() || null,
+        notas: notasHistLimpias,
       });
     }
   }
@@ -1608,7 +1691,7 @@ export function ensamblarFichasReporteDinamico(
       .filter((r) => enRango(r.fecha))
       .filter((r) => !fTipo || norm(r.tipoMantenimiento).includes(fTipo))
       .filter((r) => !fProv || norm(r.tallerOMecanico ?? '').includes(fProv))
-      .filter((r) => !filtro.soloConCosto || (r.costoServicio != null && r.costoServicio > 0) || (r.costoServicioBs != null && r.costoServicioBs > 0))
+      .filter((r) => !filtro.soloConCosto || (r.costoServicio != null && r.costoServicio > 0) || (r.costoServicioBs != null && r.costoServicioBs > 0) || (r.manoObraCosto != null && r.manoObraCosto > 0))
       .filter((r) => !filtro.soloConFactura || r.facturas.length > 0 || Boolean(r.numeroFactura))
       .filter((r) => coincideBusquedaCompleta(filtro.busqueda, [
         eqTxt,
@@ -1643,7 +1726,7 @@ export function ensamblarFichasReporteDinamico(
     const reps = (repPorEquipo.get(eq.id) ?? [])
       .filter((r) => enRango(r.fecha))
       .filter((r) => !fProv || norm(r.proveedor ?? '').includes(fProv))
-      .filter((r) => !filtro.soloConCosto || (r.total != null && r.total > 0) || (r.totalBs != null && r.totalBs > 0))
+      .filter((r) => !filtro.soloConCosto || (r.total != null && r.total > 0) || (r.totalBs != null && r.totalBs > 0) || (r.manoObraCosto != null && r.manoObraCosto > 0))
       .filter((r) => !filtro.soloConFactura || r.facturas.length > 0 || Boolean(r.numeroFactura) || r.items.some((i) => Boolean(i.numeroFactura)))
       .filter((r) => coincideBusquedaCompleta(filtro.busqueda, [
         eqTxt,
@@ -1687,6 +1770,7 @@ export function ensamblarFichasReporteDinamico(
     const montosMant = mants.flatMap((m) => {
       const arr: Array<{ monto: number | null; moneda: string }> = [];
       if (m.costoServicio != null) arr.push({ monto: m.costoServicio, moneda: m.moneda });
+      if (m.manoObraCosto != null && m.manoObraCosto > 0) arr.push({ monto: m.manoObraCosto, moneda: m.moneda });
       if (m.costoServicioBs != null && normalizarMoneda(m.moneda) !== 'Bs') {
         arr.push({ monto: m.costoServicioBs, moneda: 'Bs' });
       } else if (m.costoServicioBs != null && m.costoServicio == null) {
@@ -1697,6 +1781,7 @@ export function ensamblarFichasReporteDinamico(
     const montosRep = reps.flatMap((r) => {
       const arr: Array<{ monto: number | null; moneda: string }> = [];
       if (r.total != null) arr.push({ monto: r.total, moneda: r.moneda });
+      if (r.manoObraCosto != null && r.manoObraCosto > 0) arr.push({ monto: r.manoObraCosto, moneda: r.moneda });
       if (r.totalBs != null && normalizarMoneda(r.moneda) !== 'Bs') {
         arr.push({ monto: r.totalBs, moneda: 'Bs' });
       } else if (r.totalBs != null && r.total == null) {

@@ -10,9 +10,11 @@ import {
   resumenGeneralLocal, fetchRecepcionesExternas, getAliasExternos, setAliasExterno,
   leerNumeroRecepcionActivo,
   guardarResumenSnapshot, listResumenSnapshots, eliminarResumenSnapshot,
+  listTodosCierres, resumenDeCierre,
   type RecepcionGrupo, type ResumenCentro, type RecepcionFila, type ResumenExterno,
-  type ResumenSnapshot, type ResumenSnapshotDatos,
+  type ResumenSnapshot, type ResumenSnapshotDatos, type RecepcionCierre,
 } from './recepciones.repository';
+import { CierreDetalleModal, ReabrirCierreModal } from './RecepcionesPage';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 import { empresaWhatsapp, kgWhatsapp, ResumenRecepcionWhatsapp } from './ResumenRecepcionWhatsapp';
 import { filtrarRecepcionesPorPeso, MostrarRecepcionesCero } from './MostrarRecepcionesCero';
@@ -161,6 +163,12 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const [guardando, setGuardando] = useState(false);
   const [verSnapId, setVerSnap] = useState<string | null>(null);
   const verSnap = snapshots.find((s) => s.id === verSnapId);
+  // Histórico de recepciones CERRADAS por tarjeta (ej. Recepción N° 76 cerrada en EL BURRO AUTANA).
+  const [cierres, setCierres] = useState<RecepcionCierre[]>([]);
+  const [vistaGeneral, setVistaGeneral] = useState<'combinada' | 'activas' | string>('combinada');
+  const [filtroCierres, setFiltroCierres] = useState('');
+  const [verCierre, setVerCierre] = useState<RecepcionCierre | null>(null);
+  const [reabrirCierreObj, setReabrirCierreObj] = useState<RecepcionCierre | null>(null);
   const [seleccion, setSeleccion] = useState<Record<string, boolean>>({});
   const [mostrarCeros, setMostrarCeros] = useState(false);
 
@@ -168,6 +176,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
     const d = await resumenGeneralLocal();
     setLocal(d.centros); setLocalRecs(d.recepciones); setNumeroLocal(d.numeroRecepcion);
   }, []);
+  const cargarCierres = useCallback(async () => { try { setCierres(await listTodosCierres()); } catch { /* no bloquea */ } }, []);
   const cargarSnapshots = useCallback(async () => { try { setSnapshots(await listResumenSnapshots()); } catch { /* no bloquea el resumen */ } }, []);
   const cargarExterno = useCallback(async () => {
     setExtLoading(true); setExtError(null);
@@ -188,9 +197,11 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   useEffect(() => { void cargarExterno(); }, [cargarExterno]);
   useEffect(() => { void cargarAlias(); }, [cargarAlias]);
   useEffect(() => { void cargarSnapshots(); }, [cargarSnapshots]);
+  useEffect(() => { void cargarCierres(); }, [cargarCierres]);
   useRealtime(['recepciones', 'recepcion_pesajes', 'recepcion_grupos', 'recepcion_conciliaciones', 'recepcion_totales'], cargarLocal);
   useRealtime(['recepciones_centro_alias'], cargarAlias);
   useRealtime(['recepcion_resumen_snapshots'], cargarSnapshots);
+  useRealtime(['recepcion_cierres'], cargarCierres);
 
   const alias = (nombre: string) => aliasExt[nombre] ?? nombre;
 
@@ -204,16 +215,71 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   }
 
   const gruposExternos = externo?.grupos ?? [];
+  const numerosCerrados = Array.from(new Set(cierres.map((c) => c.numero))).sort((a, b) => b - a);
+  const numReferencia = numeroLocal ?? externo?.grupos?.find((c) => c.numeroRecepcion)?.numeroRecepcion ?? numerosCerrados[0] ?? null;
+
+  // Resuelve los centros MGG efectivos según la vista elegida:
+  // - 'combinada' (por defecto): si un centro local ya cerró su recepción (0 activas), muestra su cierre de la
+  //   recepción actual (o su cierre más reciente, p. ej. N° 76) para que nunca desaparezca de RECEPCIÓN GENERAL.
+  // - 'activas': solo filas en curso sin incluir cerradas.
+  // - 'num:<N>': muestra únicamente los centros que cerraron la Recepción N° <N>.
+  let localEfectivo: ResumenCentro[] = local;
+  let localRecsEfectivo: RecepcionFila[] = localRecs;
+  let numeroFiltroCerrada: number | null = null;
+
+  if (vistaGeneral.startsWith('num:')) {
+    numeroFiltroCerrada = Number(vistaGeneral.slice(4)) || null;
+    const cierresNum = cierres.filter((c) => c.numero === numeroFiltroCerrada);
+    const resumidos = cierresNum.map((c) => {
+      const r = resumenDeCierre(c);
+      return {
+        centro: { ...r.centro, id: `cierre:${c.id}`, nombre: `${r.centro.nombre} (Cerrada N° ${c.numero})` },
+        recepciones: r.recepciones.map((f) => ({ ...f, centroId: `cierre:${c.id}` })),
+      };
+    });
+    localEfectivo = resumidos.map((x) => x.centro);
+    localRecsEfectivo = resumidos.flatMap((x) => x.recepciones);
+  } else if (vistaGeneral === 'combinada' && cierres.length > 0) {
+    const ultimoCierrePorGrupo = new Map<string, RecepcionCierre>();
+    for (const c of cierres) {
+      if (!c.grupo_id) continue;
+      // Prioriza el cierre que coincida con numReferencia; si no, el más reciente del centro.
+      const prev = ultimoCierrePorGrupo.get(c.grupo_id);
+      if (!prev || (numReferencia != null && c.numero === numReferencia && prev.numero !== numReferencia)) {
+        ultimoCierrePorGrupo.set(c.grupo_id, c);
+      }
+    }
+    const recsExtras: RecepcionFila[] = [];
+    localEfectivo = local.map((c) => {
+      if (tieneDatos(c)) return c;
+      const cierreCentro = ultimoCierrePorGrupo.get(c.id);
+      if (!cierreCentro) return c;
+      // Incluir si coincide con el número de referencia vigente o si no hay ningún centro local activo
+      const hayLocalActivo = local.some(tieneDatos);
+      if (hayLocalActivo && numReferencia != null && cierreCentro.numero !== numReferencia) return c;
+      const r = resumenDeCierre(cierreCentro);
+      recsExtras.push(...r.recepciones.map((f) => ({ ...f, centroId: c.id })));
+      return {
+        ...r.centro,
+        id: c.id,
+        nombre: `${c.nombre} (Cerrada N° ${cierreCentro.numero})`,
+      };
+    });
+    localRecsEfectivo = [...localRecs, ...recsExtras];
+  }
+
   const opciones = [
-    ...local.map((c) => ({ centro: c, clave: `mgg:${c.id}`, sistema: 'MGG', nombre: c.nombre })),
-    ...gruposExternos.map((c) => ({ centro: c, clave: `gt:${c.id}`, sistema: 'GT', nombre: alias(c.nombre) })),
+    ...localEfectivo.map((c) => ({ centro: c, clave: `mgg:${c.id}`, sistema: 'MGG', nombre: c.nombre })),
+    ...(numeroFiltroCerrada == null
+      ? gruposExternos.map((c) => ({ centro: c, clave: `gt:${c.id}`, sistema: 'GT', nombre: alias(c.nombre) }))
+      : []),
   ];
   const incluido = (clave: string, centro: ResumenCentro) => seleccion[clave] ?? tieneDatos(centro);
-  const localVisible = local.filter((c) => incluido(`mgg:${c.id}`, c));
-  const externoVisible = gruposExternos.filter((c) => incluido(`gt:${c.id}`, c));
+  const localVisible = localEfectivo.filter((c) => incluido(`mgg:${c.id}`, c));
+  const externoVisible = numeroFiltroCerrada == null ? gruposExternos.filter((c) => incluido(`gt:${c.id}`, c)) : [];
   const idsLocales = new Set(localVisible.map((c) => c.id));
   const nombresExternos = new Set(externoVisible.map((c) => c.nombre));
-  const recepcionesLocales = localRecs.filter((r) => r.centroId && idsLocales.has(r.centroId));
+  const recepcionesLocales = localRecsEfectivo.filter((r) => r.centroId && idsLocales.has(r.centroId));
   const recepcionesExternas = (externo?.recepciones ?? []).filter((r) => nombresExternos.has(r.centro));
 
   // Histórico consolidado: recepciones locales (MGG) + externas (con alias aplicado), por fecha desc.
@@ -228,7 +294,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
   const totales = sumar(centrosTotales);
   const sinDatos = !centrosTotales.some(tieneDatos);
   const centrosConRecep = centrosTotales.filter((c) => c.nRecepciones > 0).length;
-  const numeroActivo = numeroLocal ?? externoGruposAlias.find((c) => c.numeroRecepcion)?.numeroRecepcion ?? null;
+  const numeroActivo = numeroFiltroCerrada ?? numeroLocal ?? externoGruposAlias.find((c) => c.numeroRecepcion)?.numeroRecepcion ?? numReferencia ?? null;
   const mensaje = [
     `📥 *${tituloRecepcionGeneral([numeroActivo])}*`, '',
     `📦 *Recepciones:* ${totales.nRecepciones}`,
@@ -318,6 +384,29 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <ResumenRecepcionWhatsapp texto={mensaje} disabled={loading || extLoading || sinDatos} />
         </div>
       </div>
+
+      {cierres.length > 0 && (
+        <div className="card" style={{ marginBottom: '1rem', display: 'flex', flexWrap: 'wrap', gap: '.6rem', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '.86rem' }}>📚 Vista en General:</strong>
+            <select
+              className="input"
+              style={{ minWidth: 280 }}
+              value={vistaGeneral}
+              onChange={(e) => { setVistaGeneral(e.target.value); setSeleccion({}); }}
+            >
+              <option value="combinada">🔀 Activas + recepciones cerradas recientes{numReferencia ? ` (N° ${numReferencia})` : ''}</option>
+              <option value="activas">🟢 Solo recepciones en curso (abiertas)</option>
+              {numerosCerrados.map((n) => (
+                <option key={n} value={`num:${n}`}>🔒 Solo Recepción cerrada N° {n}</option>
+              ))}
+            </select>
+          </div>
+          <span className="muted" style={{ fontSize: '.78rem' }}>
+            {cierres.length} recepción(es) cerrada(s) en el histórico · No desaparecen al cerrarse.
+          </span>
+        </div>
+      )}
 
       {opciones.length > 0 && (
         <details className="card" style={{ marginBottom: '1.25rem', minWidth: 0 }}>
@@ -414,6 +503,80 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
         {loading ? <p className="hint muted">Cargando…</p> : <HistorialTable filas={filtrarRecepcionesPorPeso(historial, mostrarCeros)} />}
       </div>
 
+      {/* ───────── Histórico global de recepciones CERRADAS (por tarjeta) ───────── */}
+      <div className="card" style={{ marginBottom: '1.25rem' }}>
+        <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+          <span>🔒 Histórico de recepciones cerradas <span className="badge" style={{ marginLeft: '.35rem' }}>{cierres.length}</span></span>
+          {cierres.length > 0 && (
+            <input
+              type="search"
+              className="input"
+              style={{ width: 250, fontSize: '.82rem' }}
+              placeholder="Buscar por N° (ej. 76) o centro…"
+              value={filtroCierres}
+              onChange={(e) => setFiltroCierres(e.target.value)}
+            />
+          )}
+        </div>
+        {cierres.length === 0 ? (
+          <EmptyState message="Todavía no hay recepciones cerradas en el histórico." icon="🔒" />
+        ) : (() => {
+          const q = filtroCierres.trim().toLowerCase();
+          const filtrados = q
+            ? cierres.filter((c) =>
+                String(c.numero).includes(q) ||
+                (c.grupo_nombre ?? '').toLowerCase().includes(q) ||
+                (c.actor_name ?? c.actor ?? '').toLowerCase().includes(q),
+              )
+            : cierres;
+          return (
+            <div className="table-wrap">
+              <table className="table" style={{ fontSize: '.86rem' }}>
+                <thead>
+                  <tr>
+                    <th style={{ width: 85 }}>N°</th>
+                    <th>Centro</th>
+                    <th>Fecha de cierre</th>
+                    <th style={{ textAlign: 'right' }}>Recep.</th>
+                    <th style={{ textAlign: 'right' }}>Total (Kg)</th>
+                    <th style={{ textAlign: 'right' }}>Neto seco</th>
+                    <th style={{ textAlign: 'right' }}>Tasa final</th>
+                    <th>Cerró</th>
+                    <th style={{ textAlign: 'right' }}>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!filtrados.length ? (
+                    <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Sin cierres que coincidan con la búsqueda.</td></tr>
+                  ) : filtrados.map((c) => {
+                    const r = resumenDeCierre(c).centro;
+                    return (
+                      <tr key={c.id} style={{ cursor: 'pointer' }} onClick={() => setVerCierre(c)}>
+                        <td className="mono"><strong>N° {c.numero}</strong></td>
+                        <td><strong>{c.grupo_nombre || '—'}</strong></td>
+                        <td className="muted" style={{ fontSize: '.82rem' }}>{dateTime(c.fecha)}</td>
+                        <td className="mono" style={{ textAlign: 'right' }}>{r.nRecepciones}</td>
+                        <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{n2(r.totalKg)}</td>
+                        <td className="mono" style={{ textAlign: 'right' }}>{n2(r.netoSeco)}</td>
+                        <td className="mono" style={{ textAlign: 'right' }}>{c.tasa_final != null ? `$ ${n2(c.tasa_final)}` : '—'}</td>
+                        <td className="muted" style={{ fontSize: '.78rem' }}>{c.actor_name || c.actor || '—'}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }} onClick={(e) => e.stopPropagation()}>
+                          <button className="btn btn-sm btn-ghost" onClick={() => setVerCierre(c)} title="Ver detalle del cierre">👁 Ver</button>
+                          <button className="btn btn-sm btn-ghost" onClick={() => { setVistaGeneral(`num:${c.numero}`); setSeleccion({}); }} title="Filtrar arriba por esta recepción">📊 En General</button>
+                          {canWrite && (
+                            <button className="btn btn-sm btn-warning" onClick={() => setReabrirCierreObj(c)} title="Volver a abrir esta recepción indicando el motivo">🔓 Reabrir</button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+      </div>
+
       {/* ───────── Recepciones GUARDADAS (snapshots del resumen por centro) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
         <div className="card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
@@ -499,6 +662,26 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           </div>
           <small className="hint muted">Solo cambia cómo se <strong>muestra</strong> acá y en el reporte; no toca el sistema de origen. Dejalo vacío para volver al nombre original.</small>
         </Modal>
+      )}
+      {verCierre && (
+        <CierreDetalleModal
+          cierre={verCierre}
+          canWrite={canWrite}
+          onReabrir={canWrite ? () => { const c = verCierre; setVerCierre(null); setReabrirCierreObj(c); } : undefined}
+          onClose={() => setVerCierre(null)}
+        />
+      )}
+      {reabrirCierreObj && (
+        <ReabrirCierreModal
+          cierre={reabrirCierreObj}
+          actor={actor}
+          miNombre={miNombre}
+          onReabierta={async () => {
+            setReabrirCierreObj(null);
+            await Promise.all([cargarLocal(), cargarCierres()]);
+          }}
+          onClose={() => setReabrirCierreObj(null)}
+        />
       )}
     </div>
   );

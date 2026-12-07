@@ -142,6 +142,11 @@ export function BitacoraSegmentada({ rows, equipo, canWrite, loading, onEditar, 
                       {tiposDe(r).map((t) => <div key={t} style={{ whiteSpace: 'nowrap' }}>{etiquetaTipoMant(t)}</div>)}
                       {!tiposDe(r).length && '—'}
                       {r.pieza && <div className="muted" style={{ fontSize: '.72rem' }}>{r.pieza}</div>}
+                      {r.repuestos_items && r.repuestos_items.length > 0 && (
+                        <span className="badge" style={{ fontSize: '.65rem' }}>
+                          🔩 {r.repuestos_items.length} repuesto{r.repuestos_items.length > 1 ? 's' : ''}
+                        </span>
+                      )}
                       {r.entrega_id && <span className="badge info" style={{ fontSize: '.65rem' }}>📦 Del almacén</span>}
                     </td>
                     <td className="mono" style={{ textAlign: 'right' }}>{r.horometro != null ? fmtNum(r.horometro) : '—'}</td>
@@ -208,12 +213,49 @@ function DetalleRegistro({ r, equipo, onClose }: { r: MantenimientoCalc; equipo:
       {fila('Mecánico / taller', r.mecanico)}
       {fila('Ubicación', r.ubicacion)}
       {fila('Monto', r.monto != null ? `${r.moneda === 'Bs' ? 'Bs' : r.moneda === 'EUR' ? '€' : r.moneda === 'USDT' ? 'USDT' : '$'} ${fmtNum(r.monto)}` : null)}
+      {fila('Mano de obra', r.costo_mano_obra != null ? `${r.moneda === 'Bs' ? 'Bs' : r.moneda === 'EUR' ? '€' : r.moneda === 'USDT' ? 'USDT' : '$'} ${fmtNum(r.costo_mano_obra)}${r.mano_obra_descripcion ? ` · ${r.mano_obra_descripcion}` : ''}` : (r.mano_obra_descripcion || null))}
       {fila('N° de factura', r.numero_factura)}
       {fila('N° ref. de pago', r.ref_pago)}
       {fila('Solicitado por', r.solicitado_por)}
       {fila('Autorizado por', r.autorizado_por)}
       {fila('Observación', r.observacion)}
       {fila('Registró', [r.actor_name || r.created_by, r.created_at ? dateTime(r.created_at) : ''].filter(Boolean).join(' · '))}
+
+      {!!r.repuestos_items?.length && (
+        <div className="card" style={{ marginTop: '.75rem', background: 'var(--bg-1)', padding: '.6rem .75rem' }}>
+          <div style={{ fontWeight: 700, fontSize: '.84rem', marginBottom: '.4rem' }}>
+            🔩 Repuestos incluidos en la factura{r.numero_factura ? ` #${r.numero_factura}` : ''} ({r.repuestos_items.length})
+          </div>
+          <div className="table-wrap">
+            <table className="table" style={{ fontSize: '.78rem' }}>
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>Repuesto / descripción</th>
+                  <th>Marca</th>
+                  <th style={{ textAlign: 'right' }}>Cant.</th>
+                  <th>Unidad</th>
+                  <th style={{ textAlign: 'right' }}>P. Unit.</th>
+                  <th style={{ textAlign: 'right' }}>Subtotal</th>
+                </tr>
+              </thead>
+              <tbody>
+                {r.repuestos_items.map((it, idx) => (
+                  <tr key={idx}>
+                    <td className="mono">{idx + 1}</td>
+                    <td>{it.descripcion}</td>
+                    <td className="muted">{it.marca || '—'}</td>
+                    <td className="mono" style={{ textAlign: 'right' }}>{fmtNum(it.cantidad)}</td>
+                    <td>{it.unidad}</td>
+                    <td className="mono" style={{ textAlign: 'right' }}>{it.precio_unitario != null ? fmtNum(it.precio_unitario) : '—'}</td>
+                    <td className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{it.subtotal != null ? fmtNum(it.subtotal) : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {!!r.fotos?.length && (
         <div style={{ marginTop: '.75rem' }}>
