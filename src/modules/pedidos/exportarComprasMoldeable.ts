@@ -625,8 +625,25 @@ export async function construirComprasPdf(
 
   y = Math.max(y + cajaLogo + 8, y + boxH + 10);
 
-  // 2. CINTILLO DE ALCANCE DEL REPORTE (A todo el ancho útil)
-  const stripH = 19;
+  // 2. CINTILLO DE ALCANCE DEL REPORTE (A todo el ancho útil, con ajuste automático en vertical)
+  const alcFontSize = esLandscape ? 8.0 : 7.4;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(alcFontSize);
+  const alcW = doc.getTextWidth('ALCANCE DEL REPORTE:');
+
+  const descFiltros = meta.subtituloFiltros ? ` · ${meta.subtituloFiltros}` : '';
+  const ambitoLabel = meta.ambito === 'creditos' ? 'CUENTAS A CRÉDITO (OC Y OS)' : meta.ambito === 'ordenes' ? 'ÓRDENES DE COMPRA' : 'ÍTEMS';
+  const formatoLabel = meta.formato === 'hibrido' ? 'CONSOLIDADO' : meta.formato === 'detallado' ? 'DETALLADO + COTIZACIONES' : meta.formato.toUpperCase();
+  const textoAlcance = pdfSafe(
+    `Ámbito: ${ambitoLabel} · Agrupación: ${meta.agrupacion.toUpperCase()} · Formato: ${formatoLabel} · Tasa BCV: Bs ${fmtNum(meta.tasaBcv)}/$${descFiltros}`,
+  );
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(alcFontSize);
+  const maxAlcW = Math.max(120, UW - (8 + alcW + 5) - 8);
+  const lineasAlc = doc.splitTextToSize(textoAlcance, maxAlcW) as string[];
+  const alcLineH = esLandscape ? 10 : 9.5;
+  const stripH = Math.max(19, 8 + lineasAlc.length * alcLineH);
+
   doc.setFillColor(...FONDO_SUAVE_GT);
   doc.setDrawColor(...BORDE_GT);
   doc.setLineWidth(0.5);
@@ -637,31 +654,49 @@ export async function construirComprasPdf(
   doc.rect(MARGIN + 2, y, 1.5, stripH, 'F');
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.0); // +15%
+  doc.setFontSize(alcFontSize);
   doc.setTextColor(...NARANJA_GT);
-  doc.text('ALCANCE DEL REPORTE:', MARGIN + 8, y + 12.5);
-  const alcW = doc.getTextWidth('ALCANCE DEL REPORTE:');
+  const yTextAlc = lineasAlc.length === 1 ? y + 12.5 : y + 11.5;
+  doc.text('ALCANCE DEL REPORTE:', MARGIN + 8, yTextAlc);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.0); // +15%
+  doc.setFontSize(alcFontSize);
   doc.setTextColor(...TINTA_GT);
-  const descFiltros = meta.subtituloFiltros ? ` · Filtros: ${meta.subtituloFiltros}` : '';
-  const ambitoLabel = meta.ambito === 'creditos' ? 'CUENTAS A CRÉDITO (OC Y OS)' : meta.ambito === 'ordenes' ? 'ÓRDENES DE COMPRA' : 'ÍTEMS';
-  const formatoLabel = meta.formato === 'hibrido' ? 'CONSOLIDADO' : meta.formato === 'detallado' ? 'DETALLADO + COTIZACIONES' : meta.formato.toUpperCase();
-  const textoAlcance = pdfSafe(
-    `Ámbito: ${ambitoLabel} · Agrupación: ${meta.agrupacion.toUpperCase()} · Formato: ${formatoLabel} · Tasa BCV: Bs ${fmtNum(meta.tasaBcv)}/$${descFiltros}`,
-  );
-  doc.text(textoAlcance, MARGIN + 8 + alcW + 5, y + 12.5);
+  lineasAlc.forEach((ln, idx) => {
+    doc.text(ln, MARGIN + 8 + alcW + 5, yTextAlc + idx * alcLineH);
+  });
 
   y += stripH + 9;
 
   // 3. TARJETAS DE KPIS SUPERIORES (+15% tipografía)
   const cardGap = 6;
-  const numKpis = 4;
-  const cardW = (UW - cardGap * (numKpis - 1)) / numKpis;
   const cardH = esLandscape ? 44 : 45;
 
-  const kpis = meta.ambito === 'creditos'
+  const ocDetalladoCount = filas.filter((f) => f.tipo_compra !== 'servicio').length;
+  const svDetalladoCount = filas.filter((f) => f.tipo_compra === 'servicio').length;
+
+  const kpis = meta.formato === 'detallado'
+    ? [
+        {
+          titulo: svDetalladoCount === 0
+            ? 'TOTAL DE OC'
+            : ocDetalladoCount === 0
+              ? 'TOTAL DE SV'
+              : 'TOTAL DE OC / SV',
+          valor: `${fmtNum(resumen.totalCompras, 0)}`,
+          sub: ocDetalladoCount > 0 && svDetalladoCount > 0
+            ? `OC: ${ocDetalladoCount} · SV: ${svDetalladoCount}`
+            : (svDetalladoCount === 0 ? 'Órdenes de compra pendientes' : 'Órdenes de servicio pendientes'),
+          colorTab: NARANJA_GT,
+        },
+        {
+          titulo: 'TOTAL EN $',
+          valor: fmtUsd(resumen.totalUsd),
+          sub: meta.mostrarBs && meta.tasaBcv > 0 ? fmtBs(resumen.totalBs) : 'Monto total en dólares',
+          colorTab: VERDE_GT,
+        },
+      ]
+    : meta.ambito === 'creditos'
     ? [
         {
           titulo: 'CUENTAS A CRÉDITO (OC / OS)',
@@ -714,6 +749,7 @@ export async function construirComprasPdf(
           colorTab: AZUL_GT,
         },
       ];
+  const cardW = (UW - cardGap * Math.max(0, kpis.length - 1)) / Math.max(1, kpis.length);
 
   kpis.forEach((kpi, idx) => {
     const kx = MARGIN + idx * (cardW + cardGap);
