@@ -19,6 +19,7 @@ import { pdfSafe } from '@/shared/lib/pdfSafe';
 import { previewExcelArchivo, previewPdf } from '@/shared/lib/reportePreview';
 import type { Orden, PagoMetodo } from '@/shared/lib/types';
 import type { FilaReporteCompras, ResumenReporteCompras } from './comprasMoldeable';
+import { agregarFichasComprasPdf, cargarFichasCompras, type FichaCompraReporte } from './fichasComprasReporte';
 
 type Registro = Record<string, unknown>;
 type Credito = ResumenReporteCompras['cuentasCredito'][number];
@@ -42,12 +43,17 @@ export interface FilaBloquePendiente {
   montoBs: number;
 }
 
+export type AlcancePendientesBloques = 'todas' | 'compras' | 'servicios';
+
 export interface DatosPendientesBloques {
   generadoEn: string;
   tasaBcv: number;
+  alcance?: AlcancePendientesBloques;
+  tituloReporte?: string;
   directas: FilaBloquePendiente[];
   ordenes: FilaBloquePendiente[];
   cuentasPagar: FilaBloquePendiente[];
+  fichas?: FichaCompraReporte[];
   totales: {
     directasUsd: number;
     directasBs: number;
@@ -369,8 +375,21 @@ export async function cargarDatosPendientesBloques(
   filas: readonly FilaReporteCompras[],
   creditos: readonly Credito[],
   tasaBcv: number,
+  opts?: { alcance?: AlcancePendientesBloques; incluirFichas?: boolean },
 ): Promise<DatosPendientesBloques> {
-  const refs = [...filas.map((f) => f.id), ...creditos.map((c) => c.id)]
+  const alcance: AlcancePendientesBloques = opts?.alcance ?? 'todas';
+  const filasAlcance = alcance === 'compras'
+    ? filas.filter((f) => f.tipo_compra !== 'servicio' && !/^CS-|^OS-|^SD-/i.test(f.codigo))
+    : alcance === 'servicios'
+      ? filas.filter((f) => f.tipo_compra === 'servicio' || /^CS-|^OS-|^SD-/i.test(f.codigo))
+      : filas;
+  const creditosAlcance = alcance === 'compras'
+    ? creditos.filter((c) => c.tipo !== 'OS')
+    : alcance === 'servicios'
+      ? creditos.filter((c) => c.tipo === 'OS')
+      : creditos;
+
+  const refs = [...filasAlcance.map((f) => f.id), ...creditosAlcance.map((c) => c.id)]
     .map(extraerReferencia)
     .filter((r): r is { origen: Origen; uuid: string } => Boolean(r));
   const idsPor = (o: Origen) => refs.filter((r) => r.origen === o).map((r) => r.uuid);
@@ -391,13 +410,46 @@ export async function cargarDatosPendientesBloques(
     buscarLotes<{ id: string; razon_social: string; rif?: string | null }>('proveedores', 'id', provIds, 'id,razon_social,rif'),
   ]);
 
-  return armarBloquesPendientesPuro(filas, creditos, tasaBcv, {
+  const base = armarBloquesPendientesPuro(filasAlcance, creditosAlcance, tasaBcv, {
     ordenesMap: new Map(ordenes.map((o) => [o.id, o])),
     directasMap: new Map(directas.map((r) => [String(r.id), r])),
     serviciosMap: new Map(servicios.map((r) => [String(r.id), r])),
     proveedoresMap: new Map(proveedores.map((p) => [p.id, p])),
     padresCodigoMap: new Map(padres.map((p) => [p.id, p.codigo])),
   });
+
+  const tituloReporte = alcance === 'compras'
+    ? 'PENDIENTES POR PAGAR · SOLO COMPRAS'
+    : alcance === 'servicios'
+      ? 'PENDIENTES POR PAGAR · SOLO SERVICIOS'
+      : 'COMPRAS Y CUENTAS PENDIENTES POR PAGAR';
+
+  let fichas: FichaCompraReporte[] = [];
+  if (opts?.incluirFichas) {
+    const idsFichas = Array.from(new Set([
+      ...filasAlcance.map((f) => f.id),
+      ...creditosAlcance.map((c) => c.id.replace(/^cred-/, '')),
+    ]));
+    if (idsFichas.length) {
+      try {
+        fichas = await cargarFichasCompras(idsFichas, [...creditosAlcance], {
+          solicitud: (o) => String((o as unknown as Registro).orden_padre_id || o.id),
+          fuentesOfertas: (o) => Array.from(new Set([o.id, String((o as unknown as Registro).orden_padre_id || '')].filter(Boolean))),
+          ofertaElegida: (o, ofs) =>
+            ofs.find((x) => x.estado === 'aceptada' && (!o.proveedor_id || x.proveedor_id === o.proveedor_id))
+            ?? ofs.find((x) => x.estado === 'aceptada')
+            ?? ofs.find((x) => Boolean(o.proveedor_id) && x.proveedor_id === o.proveedor_id)
+            ?? null,
+          abonosServiciosPorId: true,
+          tasaBcv,
+        });
+      } catch {
+        fichas = [];
+      }
+    }
+  }
+
+  return { ...base, alcance, tituloReporte, fichas };
 }
 
 /* ============================================================
@@ -436,7 +488,7 @@ export async function construirPendientesBloquesExcel(datos: DatosPendientesBloq
   ws.getCell('A1').font = { name: 'Arial', size: 13, bold: true, color: { argb: 'FFFF8A00' } };
 
   ws.mergeCells('A2:M2');
-  ws.getCell('A2').value = 'COMPRAS Y CUENTAS PENDIENTES POR PAGAR';
+  ws.getCell('A2').value = datos.tituloReporte || 'COMPRAS Y CUENTAS PENDIENTES POR PAGAR';
   ws.getCell('A2').font = { name: 'Arial', size: 12, bold: true, color: { argb: 'FF1E293B' } };
 
   ws.mergeCells('A3:F3');
@@ -535,9 +587,23 @@ export async function construirPendientesBloquesExcel(datos: DatosPendientesBloq
     row += 1;
   };
 
-  escribirBloque('1. COMPRAS DIRECTAS', datos.directas, 'SUBTOTAL COMPRAS DIRECTAS', datos.totales.directasUsd, datos.totales.directasBs, 'FF334155', false);
-  escribirBloque('2. ÓRDENES DE COMPRA (OC)', datos.ordenes, 'SUBTOTAL ÓRDENES DE COMPRA', datos.totales.ordenesUsd, datos.totales.ordenesBs, 'FFFF8A00', false);
-  escribirBloque('3. CUENTAS POR PAGAR (CP) Y SERVICIOS', datos.cuentasPagar, 'SUBTOTAL CUENTAS POR PAGAR Y SERVICIOS', datos.totales.cuentasPagarUsd, datos.totales.cuentasPagarBs, 'FFB91C1C', true);
+  const bloquesExcel: Array<{
+    titulo: string;
+    filas: FilaBloquePendiente[];
+    subLabel: string;
+    subUsd: number;
+    subBs: number;
+    color: string;
+    mostrarDias: boolean;
+  }> = [
+    { titulo: 'COMPRAS DIRECTAS', filas: datos.directas, subLabel: 'SUBTOTAL COMPRAS DIRECTAS', subUsd: datos.totales.directasUsd, subBs: datos.totales.directasBs, color: 'FF334155', mostrarDias: false },
+    { titulo: 'ÓRDENES DE COMPRA (OC)', filas: datos.ordenes, subLabel: 'SUBTOTAL ÓRDENES DE COMPRA', subUsd: datos.totales.ordenesUsd, subBs: datos.totales.ordenesBs, color: 'FFFF8A00', mostrarDias: false },
+    { titulo: 'CUENTAS POR PAGAR (CP) Y SERVICIOS', filas: datos.cuentasPagar, subLabel: 'SUBTOTAL CUENTAS POR PAGAR Y SERVICIOS', subUsd: datos.totales.cuentasPagarUsd, subBs: datos.totales.cuentasPagarBs, color: 'FFB91C1C', mostrarDias: true },
+  ].filter((b) => b.filas.length > 0);
+
+  bloquesExcel.forEach((b, idx) => {
+    escribirBloque(`${idx + 1}. ${b.titulo}`, b.filas, b.subLabel, b.subUsd, b.subBs, b.color, b.mostrarDias);
+  });
 
   // Total general
   const gr = ws.getRow(row);
@@ -591,7 +657,7 @@ export async function construirPendientesBloquesPdf(datos: DatosPendientesBloque
     doc.text(pdfSafe(`RIF: ${EMPRESA_RIF} · Compras y Cuentas Pendientes por Pagar`), x, M + 20);
 
     doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(...NARANJA);
-    doc.text('COMPRAS Y CUENTAS PENDIENTES POR PAGAR', pageW - M, M + 9, { align: 'right' });
+    doc.text(pdfSafe(datos.tituloReporte || 'COMPRAS Y CUENTAS PENDIENTES POR PAGAR'), pageW - M, M + 9, { align: 'right' });
     doc.setFont('helvetica', 'normal').setFontSize(7.6).setTextColor(...GRIS);
     doc.text(
       pdfSafe(`Generado: ${datos.generadoEn}${datos.tasaBcv > 0 ? `  ·  Tasa BCV: Bs ${fmtTasa(datos.tasaBcv)}/$` : ''}`),
@@ -603,14 +669,35 @@ export async function construirPendientesBloquesPdf(datos: DatosPendientesBloque
   encabezado();
   let y = M + 38;
 
-  // KPIs de los 3 bloques + Total General
+  // Bloques activos (no se muestran bloques sin registros)
+  const bloquesPdfBase: Array<{
+    titulo: string;
+    kpiTitulo: string;
+    filas: FilaBloquePendiente[];
+    subLabel: string;
+    subUsd: number;
+    subBs: number;
+    kpiUnidad: string;
+    color: [number, number, number];
+    mostrarDias: boolean;
+  }> = [
+    { titulo: 'COMPRAS DIRECTAS', kpiTitulo: 'COMPRAS DIRECTAS', filas: datos.directas, subLabel: 'SUBTOTAL COMPRAS DIRECTAS', subUsd: datos.totales.directasUsd, subBs: datos.totales.directasBs, kpiUnidad: 'reg.', color: [51, 65, 85], mostrarDias: false },
+    { titulo: 'ÓRDENES DE COMPRA (OC)', kpiTitulo: 'ÓRDENES DE COMPRA', filas: datos.ordenes, subLabel: 'SUBTOTAL ÓRDENES DE COMPRA', subUsd: datos.totales.ordenesUsd, subBs: datos.totales.ordenesBs, kpiUnidad: 'OC', color: NARANJA, mostrarDias: false },
+    { titulo: 'CUENTAS POR PAGAR (CP) Y SERVICIOS', kpiTitulo: 'CUENTAS POR PAGAR / SERV.', filas: datos.cuentasPagar, subLabel: 'SUBTOTAL CUENTAS POR PAGAR Y SERVICIOS', subUsd: datos.totales.cuentasPagarUsd, subBs: datos.totales.cuentasPagarBs, kpiUnidad: 'CP/CS', color: [185, 28, 28], mostrarDias: true },
+  ];
+  const bloquesPdf = bloquesPdfBase.filter((b) => b.filas.length > 0);
+
+  // KPIs solo de los bloques con registros + Total General
   const kpis: [string, string, string, [number, number, number]][] = [
-    ['1. COMPRAS DIRECTAS', fmtUsd(datos.totales.directasUsd), `${datos.directas.length} reg. · ${fmtBs(datos.totales.directasBs)}`, [51, 65, 85]],
-    ['2. ÓRDENES DE COMPRA', fmtUsd(datos.totales.ordenesUsd), `${datos.ordenes.length} OC · ${fmtBs(datos.totales.ordenesBs)}`, NARANJA],
-    ['3. CUENTAS POR PAGAR / SERV.', fmtUsd(datos.totales.cuentasPagarUsd), `${datos.cuentasPagar.length} CP/CS · ${fmtBs(datos.totales.cuentasPagarBs)}`, [185, 28, 28]],
+    ...bloquesPdf.map((b, idx): [string, string, string, [number, number, number]] => [
+      `${idx + 1}. ${b.kpiTitulo}`,
+      fmtUsd(b.subUsd),
+      `${b.filas.length} ${b.kpiUnidad} · ${fmtBs(b.subBs)}`,
+      b.color,
+    ]),
     ['TOTAL PENDIENTE POR PAGAR', fmtUsd(datos.totales.generalUsd), `${datos.directas.length + datos.ordenes.length + datos.cuentasPagar.length} op. · ${fmtBs(datos.totales.generalBs)}`, [21, 128, 61]],
   ];
-  const kw = (uw - 24) / 4;
+  const kw = (uw - 8 * Math.max(0, kpis.length - 1)) / Math.max(1, kpis.length);
   kpis.forEach(([lbl, val, sub, accent], i) => {
     const kx = M + i * (kw + 8);
     doc.setFillColor(250, 247, 245).setDrawColor(...BORDE).setLineWidth(0.5);
@@ -692,9 +779,9 @@ export async function construirPendientesBloquesPdf(datos: DatosPendientesBloque
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12;
   };
 
-  renderBloque('1. COMPRAS DIRECTAS', datos.directas, 'SUBTOTAL COMPRAS DIRECTAS', datos.totales.directasUsd, datos.totales.directasBs, [51, 65, 85], false);
-  renderBloque('2. ÓRDENES DE COMPRA (OC)', datos.ordenes, 'SUBTOTAL ÓRDENES DE COMPRA', datos.totales.ordenesUsd, datos.totales.ordenesBs, NARANJA, false);
-  renderBloque('3. CUENTAS POR PAGAR (CP) Y SERVICIOS', datos.cuentasPagar, 'SUBTOTAL CUENTAS POR PAGAR Y SERVICIOS', datos.totales.cuentasPagarUsd, datos.totales.cuentasPagarBs, [185, 28, 28], true);
+  bloquesPdf.forEach((b, idx) => {
+    renderBloque(`${idx + 1}. ${b.titulo}`, b.filas, b.subLabel, b.subUsd, b.subBs, b.color, b.mostrarDias);
+  });
 
   if (y > pageH - 45) { doc.addPage(); encabezado(); y = M + 40; }
   doc.setFillColor(240, 253, 244).setDrawColor(21, 128, 61).setLineWidth(0.8);
@@ -702,6 +789,20 @@ export async function construirPendientesBloquesPdf(datos: DatosPendientesBloque
   doc.setFont('helvetica', 'bold').setFontSize(9.5).setTextColor(21, 128, 61);
   doc.text('TOTAL GENERAL PENDIENTE POR PAGAR', M + 10, y + 15.5);
   doc.text(pdfSafe(`${fmtUsd(datos.totales.generalUsd)}   ·   ${fmtBs(datos.totales.generalBs)}`), pageW - M - 10, y + 15.5, { align: 'right' });
+
+  // Fichas completas estilo WhatsApp versión larga (todas las cotizaciones, ítems y cuál escogió el analista)
+  if (datos.fichas?.length) {
+    agregarFichasComprasPdf(
+      doc,
+      autoTable,
+      datos.fichas,
+      M,
+      { nombre: EMPRESA_NOMBRE, rif: EMPRESA_RIF },
+      { NARANJA, VERDE: [21, 128, 61], TINTA: PIZARRA, BORDE },
+      logo ? { ancho: anchoLogoPdf(32), dibujar: (lx, ly) => dibujarLogoPdf(doc, logo, lx, ly, 32) } : undefined,
+      y + 30,
+    );
+  }
 
   const pags = doc.getNumberOfPages();
   for (let p = 1; p <= pags; p++) {

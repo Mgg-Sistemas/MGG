@@ -90,4 +90,28 @@ describe('reportePendientesBloques (SPL · 3 bloques Excel y PDF)', () => {
     expect(csv).toContain("'=MAYBELL F.P");
     expect(csv).toContain('SP-2026-0755');
   });
+
+  it('omite los bloques vacíos en PDF y Excel (no muestra COMPRAS DIRECTAS si tiene 0 registros)', async () => {
+    const soloOc: FilaReporteCompras[] = [{
+      id: 'oc-99', ambito: 'ordenes', tipo_compra: 'orden', fecha: '2026-12-07',
+      codigo: 'OC-2026-0400', departamento: 'COMPRAS', proveedor: 'PROVEEDOR UNO',
+      estado: 'oc_aprobada', estado_rotulo: 'Confirmada pagar', clase_estado: 'pendiente',
+      categoria: '', categoria_gasto: null, nombre_item: '', cantidad: null,
+      moneda_original: 'USD', monto_original: 250, monto_usd: 250, monto_bs: 234087.5,
+      pagado_usd: 0, pagado_bs: 0,
+    }];
+    const datos = armarBloquesPendientesPuro(soloOc, [], 936.35);
+    expect(datos.directas).toHaveLength(0);
+    expect(datos.ordenes).toHaveLength(1);
+    expect(datos.cuentasPagar).toHaveLength(0);
+
+    const pdf = await construirPendientesBloquesPdf(datos);
+    const pdfRaw = new TextDecoder('latin1').decode(pdf.output('arraybuffer'));
+    expect(pdfRaw).not.toContain('COMPRAS DIRECTAS');
+    expect(pdfRaw).not.toContain('Sin registros pendientes en este bloque');
+    expect(pdfRaw).toContain('OC-2026-0400');
+
+    const xlsx = await construirPendientesBloquesExcel(datos);
+    expect(xlsx.byteLength).toBeGreaterThan(0);
+  });
 });

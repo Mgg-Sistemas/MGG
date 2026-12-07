@@ -1,6 +1,6 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "90b61822d77868e7c12d0165e8aae66535461ec9",
+  "commit": "9e36860d3e2d2c3fe620bba5d9b70ad1b8a058e8",
   "assets": {
     "src/modules/recepciones/fechaRecepcion.ts": "37bcd4ad5b31158b30e91ccc4f4e1e00eca0c801",
     "src/modules/recepciones/numeroRecepcion.ts": "1b31b2ba57378bffcacf4d117b9b6ecc6e062a5c",
@@ -18,8 +18,8 @@
     "src/modules/inventario/casiteritaReporteDinamicoExport.ts": "89931b995f6c3dd2cfcbed96c93856044b137083",
     "src/modules/inventario/ReporteDinamicoCasiteritaModal.tsx": "4148976385eb0814390954f8dde8143c5cdfec67",
     "src/modules/inventario/casiteritaReporteDinamico.test.ts": "81cbffa0c42516042f17e686958e8963b66a1f27",
-    "src/modules/pedidos/reportePendientesBloques.ts": "0a909b4fb06e01a1c7b150348dddb6888ae26aa9",
-    "src/modules/pedidos/reportePendientesBloques.test.ts": "9e1f95e339eed7bce4af4043d8cdc5b4c27a3127",
+    "src/modules/pedidos/reportePendientesBloques.ts": "5cdc603e961ac4abb28761134f7a375b6bb5df31",
+    "src/modules/pedidos/reportePendientesBloques.test.ts": "99bb32fdfae6cc71e2a57b078c7c86383d99b9ad",
     "src/modules/maquinaria/bitacoraRepuestos.ts": "1bcb31b0d7a7655848959185dd31014db836fb73",
     "src/modules/maquinaria/bitacoraRepuestos.test.ts": "d3ea923879ee212f1a4d7d142f92f6b71edc5882"
   }

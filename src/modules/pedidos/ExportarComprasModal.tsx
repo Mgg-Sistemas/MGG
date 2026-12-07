@@ -10,6 +10,7 @@ import {
   descargarPendientesBloquesCsv,
   descargarPendientesBloquesExcel,
   mostrarPendientesBloquesPdf,
+  type AlcancePendientesBloques,
 } from './reportePendientesBloques';
 /* ============================================================
    Golden Touch · Compras · Diálogo del Reporte Moldeable
@@ -167,6 +168,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const [busquedaOrdenes, setBusquedaOrdenes] = useState('');
   const [filtrarPendientesPorFecha, setFiltrarPendientesPorFecha] = useState(false);
   const [filtroTipoDetallado, setFiltroTipoDetallado] = useState<'todas' | 'orden' | 'servicio'>('todas');
+  const [alcanceBloques, setAlcanceBloques] = useState<AlcancePendientesBloques>('todas');
 
   // Al cambiar el rango de fechas, tipo (OC/OS) o el modo de filtro de fecha, se restablece la selección manual
   useEffect(() => {
@@ -213,7 +215,19 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
     const todas = [...(datos?.filasComprasPorPagar ?? []), ...directasPend];
     return [...new Map(todas.map((f) => [f.id, f])).values()];
   }, [datos?.filasComprasPorPagar, filasOrdenes]);
-  const hayDatosPendientesBloques = filasPendientesBloques.length > 0 || creditosCompras.length > 0;
+  const filasPendientesBloquesComprasCount = useMemo(
+    () => filasPendientesBloques.filter((f) => f.tipo_compra !== 'servicio' && !/^CS-|^OS-|^SD-/i.test(f.codigo)).length,
+    [filasPendientesBloques],
+  );
+  const filasPendientesBloquesServiciosCount = useMemo(
+    () => filasPendientesBloques.filter((f) => f.tipo_compra === 'servicio' || /^CS-|^OS-|^SD-/i.test(f.codigo)).length,
+    [filasPendientesBloques],
+  );
+  const hayDatosPendientesBloques = alcanceBloques === 'compras'
+    ? (filasPendientesBloquesComprasCount > 0 || creditosCompras.some((c) => c.tipo !== 'OS'))
+    : alcanceBloques === 'servicios'
+      ? (filasPendientesBloquesServiciosCount > 0 || creditosCompras.some((c) => c.tipo === 'OS'))
+      : (filasPendientesBloques.length > 0 || creditosCompras.length > 0);
 
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
@@ -422,7 +436,10 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
       setOcupado(fmt);
       try { localStorage.setItem(CLAVE_FORMATO, formato); } catch { /* no crítico */ }
       try {
-        const bloques = await cargarDatosPendientesBloques(filasPendientesBloques, creditosCompras, tasaBcv);
+        const bloques = await cargarDatosPendientesBloques(filasPendientesBloques, creditosCompras, tasaBcv, {
+          alcance: alcanceBloques,
+          incluirFichas: fmt === 'pdf',
+        });
         if (fmt === 'pdf') await mostrarPendientesBloquesPdf(bloques);
         else if (fmt === 'xlsx') await descargarPendientesBloquesExcel(bloques);
         else descargarPendientesBloquesCsv(bloques);
@@ -637,6 +654,35 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
             <div style={surf2}><div className="muted">Total de servicios</div><strong>{resumenPendientes.servicios.length}</strong></div>
             <div style={surf2}><div className="muted">Total servicios ($)</div><strong>{fmtUsd(resumenPendientes.totalServiciosUsd)}</strong></div>
           </div>
+          {formato === 'pendientes_bloques' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap', marginTop: '.6rem', paddingTop: '.55rem', borderTop: '1px dashed var(--border)' }}>
+              <span className="muted" style={{ fontSize: '.74rem', fontWeight: 600 }}>Separar reporte por:</span>
+              <button
+                type="button"
+                className={`btn btn-xs ${alcanceBloques === 'todas' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setAlcanceBloques('todas')}
+              >
+                📋 Todas ({filasPendientesBloques.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${alcanceBloques === 'compras' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setAlcanceBloques('compras')}
+              >
+                🧾 Solo Compras ({filasPendientesBloquesComprasCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${alcanceBloques === 'servicios' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setAlcanceBloques('servicios')}
+              >
+                🛠️ Solo Servicios ({filasPendientesBloquesServiciosCount})
+              </button>
+              <span className="muted" style={{ fontSize: '.72rem', marginLeft: 'auto' }}>
+                En PDF incluye fichas completas estilo WhatsApp + todas las cotizaciones y selección del analista.
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Selector dinámico de órdenes cuando se elige DETALLADO + COTIZACIONES */}
