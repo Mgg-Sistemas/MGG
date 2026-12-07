@@ -9,6 +9,7 @@ import { toast } from '@/shared/ui/Toast';
 import { useSession } from '@/modules/auth/authStore';
 import { num as fmtNum, dateTime } from '@/shared/lib/format';
 import { BitacoraModal } from './BitacoraModal';
+import { ReporteDinamicoBitacoraModal } from './ReporteDinamicoBitacoraModal';
 import { FlotaNav } from './FlotaNav';
 import { ResumenMantenimientoModal } from './ResumenMantenimientoModal';
 import { AccionConEquipo } from './AccionConEquipo';
@@ -93,6 +94,7 @@ export function ServicioMantenimientoPage() {
   const [q, setQ] = useState('');
   const [bitacora, setBitacora] = useState<MaquinariaEquipo | null>(null);
   const [resumenOpen, setResumenOpen] = useState(false);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   const [solDe, setSolDe] = useState<MaquinariaEquipo | null>(null);
   const [nuevaOrden, setNuevaOrden] = useState<MaquinariaEquipo | null>(null);
   const [reiniciar, setReiniciar] = useState<{ e: MaquinariaEquipo; info: InfoServicio } | null>(null);
@@ -197,6 +199,7 @@ export function ServicioMantenimientoPage() {
           <p className="flo-sub">Avance de cada equipo hacia su próximo servicio por horas y km, ordenado por urgencia.</p>
         </div>
         <div className="actions">
+          <button className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
           <button className="btn btn-primary" onClick={() => setResumenOpen(true)}>📊 Resumen de {grupoLabel}</button>
         </div>
       </div>
@@ -331,6 +334,7 @@ export function ServicioMantenimientoPage() {
           onBitacora={() => { const eq = solDe; setSolDe(null); setBitacora(eq); }} />
       )}
       {bitacora && <BitacoraModal equipo={bitacora} canWrite={canWrite} actor={actor} actorName={actorName} onClose={() => setBitacora(null)} />}
+      {reporteDinamicoOpen && <ReporteDinamicoBitacoraModal onClose={() => setReporteDinamicoOpen(false)} />}
       {resumenOpen && (
         <ResumenMantenimientoModal
           grupo={grupoLabel}

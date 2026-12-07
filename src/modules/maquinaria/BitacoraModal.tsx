@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { EquipoMovimientosModal } from './EquipoMovimientosModal';
+import { ReporteDinamicoBitacoraModal } from './ReporteDinamicoBitacoraModal';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { VistaPrevia, Dato } from '@/shared/ui/VistaPrevia';
@@ -46,6 +47,7 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(registroInicial);
   const [reporte, setReporte] = useState(false);
+  const [reporteDinamico, setReporteDinamico] = useState(false);
   const [borrarId, setBorrarId] = useState<string | null>(null);
   // Edición: el mismo formulario precargado con el registro (se vuelve a montar con `formKey`).
   const [editando, setEditando] = useState<MantenimientoCalc | null>(null);
@@ -163,10 +165,12 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
   return (
     <Modal title={`🔧 ${registroInicial ? 'Registrar Servicio' : 'Bitácora'} · ${equipo.equipo}`} size="xl" onClose={onClose} footer={footer}>
       {!saving && selectorServicio}
-      {!registroInicial && <div style={{ marginBottom: '.7rem' }}>
-        <button type="button" className="btn btn-ghost" onClick={() => setReporte(true)}>📊 Reporte de bitácora</button>
+      {!registroInicial && <div style={{ marginBottom: '.7rem', display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
+        <button type="button" className="btn btn-primary" onClick={() => setReporteDinamico(true)}>📊 Reporte dinámico</button>
+        <button type="button" className="btn btn-ghost" onClick={() => setReporte(true)}>📋 Reporte de bitácora</button>
       </div>}
       {reporte && <EquipoMovimientosModal equipo={equipo} onClose={() => setReporte(false)} />}
+      {reporteDinamico && <ReporteDinamicoBitacoraModal equipoInicial={equipo} onClose={() => setReporteDinamico(false)} />}
       {!registroInicial && <>
       {/* KPIs de horómetro */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.6rem', marginBottom: '.75rem' }}>

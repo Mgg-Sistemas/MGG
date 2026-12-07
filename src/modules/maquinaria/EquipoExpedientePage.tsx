@@ -38,6 +38,7 @@ import { EstadoEquipoModal, type ModoEstado } from './EstadoEquipoModal';
 import { OrdenServicioModal } from './OrdenServicioModal';
 import { PedirCompraModal } from './PedirCompraModal';
 import { BitacoraModal } from './BitacoraModal';
+import { ReporteDinamicoBitacoraModal } from './ReporteDinamicoBitacoraModal';
 import { EquipoDocumentosModal } from './EquipoDocumentosModal';
 import { SubirFotoEquipoModal } from './SubirFotoEquipoModal';
 import { ImagenEncuadrada } from './ImagenEncuadrada';
@@ -122,6 +123,7 @@ export function EquipoExpedientePage() {
   const [ajustarFoto, setAjustarFoto] = useState(false);
   const [guardandoEncuadre, setGuardandoEncuadre] = useState(false);
   const [movimientos, setMovimientos] = useState(false);
+  const [reporteDinamico, setReporteDinamico] = useState(false);
   const [editar, setEditar] = useState(false);
   const [confirmMantt, setConfirmMantt] = useState(false);
   const [borrar, setBorrar] = useState(false);
@@ -366,6 +368,7 @@ export function EquipoExpedientePage() {
           )}
           <div className="flo-quick">
             {puede('bitacora') && <button type="button" onClick={() => setBitacora(true)}><span className="ico">📒</span><span>Bitácora</span></button>}
+            <button type="button" onClick={() => setReporteDinamico(true)}><span className="ico">📊</span><span>Reporte dinámico</span></button>
             <button type="button" onClick={() => setMovimientos(true)}><span className="ico">🧾</span><span>Consumos</span></button>
             {puede('documentos') && <button type="button" onClick={() => setDocumentos(true)}><span className="ico">📎</span><span>Documentos</span></button>}
             {puede('ficha') && <button type="button" onClick={() => void pdfFicha()}><span className="ico">📄</span><span>Ficha PDF</span></button>}
@@ -508,6 +511,7 @@ export function EquipoExpedientePage() {
           onVerFotos={() => setTab('fotos')} onDocumentos={() => setDocumentos(true)} />
       )}
       {movimientos && <EquipoMovimientosModal equipo={eq} onClose={() => setMovimientos(false)} />}
+      {reporteDinamico && <ReporteDinamicoBitacoraModal equipoInicial={eq} onClose={() => setReporteDinamico(false)} />}
       {editar && <EquipoFormModal equipo={eq} actor={actor} onClose={() => setEditar(false)} onSaved={() => void cargar()} />}
       {confirmMantt && (
         <ConfirmDialog title="Mantenimiento hecho" confirmText="Reiniciar contador"

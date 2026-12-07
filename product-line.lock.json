@@ -1,12 +1,17 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "0bf59605e8c0bd41043d49c9efc2808eb1de556e",
+  "commit": "7420911bea75cd37478443b1dad85b84e94fe73b",
   "assets": {
     "src/modules/recepciones/fechaRecepcion.ts": "37bcd4ad5b31158b30e91ccc4f4e1e00eca0c801",
     "src/modules/recepciones/numeroRecepcion.ts": "1b31b2ba57378bffcacf4d117b9b6ecc6e062a5c",
     "src/modules/recepciones/FechaResumenRecepcion.tsx": "32a098561da65914e915feba6d3f7e6db906caf4",
     "src/modules/recepciones/MostrarRecepcionesCero.tsx": "ef5004fb74ac10912832f484d413dd2407fdf9eb",
-    "src/modules/pedidos/fichasComprasReporte.ts": "4ea4cf05b1842513fbd55a42e3a0e4d8237490d3",
-    "src/modules/pedidos/retiroMotorizado.tsx": "a424d280b2e88c1d84ec9850e27ec2d1f58cf4fe"
+    "src/modules/pedidos/fichasComprasReporte.ts": "20acc684bd6aa8a62b9b2060903a275bae3ae9d5",
+    "src/modules/pedidos/retiroMotorizado.tsx": "a424d280b2e88c1d84ec9850e27ec2d1f58cf4fe",
+    "src/modules/maquinaria/reporteDinamicoBitacora.ts": "3973fa3f41305220185c5e35bf6ecea21b08346a",
+    "src/modules/maquinaria/reporteDinamicoBitacora.repository.ts": "1651f40b4afbd3a13c0607864ffa651cac13f133",
+    "src/modules/maquinaria/reporteDinamicoBitacoraPdf.ts": "772232b6cdd1315dd81da783059612f1916b192a",
+    "src/modules/maquinaria/ReporteDinamicoBitacoraModal.tsx": "061c2d3b4fd8fd3871b58f24d4fff96b502e8a0a",
+    "src/modules/maquinaria/reporteDinamicoBitacora.test.ts": "4b74a684b230752bdf0fb061c05a08b16da131f0"
   }
 }

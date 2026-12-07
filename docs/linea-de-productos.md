@@ -1,6 +1,6 @@
 # Línea de productos GT y MGG
 
-MGG consume los activos compartidos de Recepciones de Golden Touch. El archivo
+MGG consume los activos compartidos de Recepciones, Pedidos y Maquinaria (Reporte Dinámico de Bitácora) de Golden Touch. El archivo
 `product-line.lock.json` registra el commit y la huella de cada activo. Los
 archivos fijados se distribuyen en MGG para que su compilación sea autónoma.
 

@@ -19,6 +19,7 @@ import { FotosOrdenModal } from './FotosOrdenServicio';
 import { contarFotosPorOrden, TABLA_OS_FOTOS } from './osFotos.repository';
 import { OrdenServicioModal } from './OrdenServicioModal';
 import { BorrarOrdenDialog } from './BorrarOrdenDialog';
+import { ReporteDinamicoBitacoraModal } from './ReporteDinamicoBitacoraModal';
 
 type PestanaEstado = NonNullable<FiltroOrdenes['estado']>;
 const PESTANAS: { id: PestanaEstado; label: string }[] = [
@@ -51,6 +52,7 @@ export function OrdenesServicioPage() {
   const [nueva, setNueva] = useState(false);
   const [nFotos, setNFotos] = useState<Map<string, number>>(new Map());
   const [verFotos, setVerFotos] = useState<OrdenServicio | null>(null);
+  const [reporteDinamico, setReporteDinamico] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
@@ -137,6 +139,7 @@ export function OrdenesServicioPage() {
         </div>
         <div className="actions">
           {canWrite && <button className="btn btn-primary" onClick={() => setNueva(true)}>+ Nueva orden</button>}
+          <button className="btn btn-ghost" onClick={() => setReporteDinamico(true)}>📊 Reporte dinámico</button>
           <button className="btn btn-ghost" disabled={!lista.length} onClick={() => void exportar('pdf')}>↓ PDF</button>
           <button className="btn btn-ghost" disabled={!lista.length} onClick={() => void exportar('excel')}>↓ Excel</button>
         </div>
@@ -236,6 +239,7 @@ export function OrdenesServicioPage() {
         <FotosOrdenModal ordenId={verFotos.id} codigo={verFotos.codigo} equipo={porId.get(verFotos.equipo_id)?.equipo}
           canWrite={canWrite} onClose={() => setVerFotos(null)} />
       )}
+      {reporteDinamico && <ReporteDinamicoBitacoraModal onClose={() => setReporteDinamico(false)} />}
     </div>
   );
 }
