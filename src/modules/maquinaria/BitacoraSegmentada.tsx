@@ -207,6 +207,11 @@ function DetalleRegistro({ r, equipo, onClose }: { r: MantenimientoCalc; equipo:
       {fila('Consumibles', r.consumibles)}
       {fila('Mecánico / taller', r.mecanico)}
       {fila('Ubicación', r.ubicacion)}
+      {fila('Monto', r.monto != null ? `${r.moneda === 'Bs' ? 'Bs' : r.moneda === 'EUR' ? '€' : r.moneda === 'USDT' ? 'USDT' : '$'} ${fmtNum(r.monto)}` : null)}
+      {fila('N° de factura', r.numero_factura)}
+      {fila('N° ref. de pago', r.ref_pago)}
+      {fila('Solicitado por', r.solicitado_por)}
+      {fila('Autorizado por', r.autorizado_por)}
       {fila('Observación', r.observacion)}
       {fila('Registró', [r.actor_name || r.created_by, r.created_at ? dateTime(r.created_at) : ''].filter(Boolean).join(' · '))}
 

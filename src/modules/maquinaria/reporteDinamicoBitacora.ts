@@ -40,10 +40,15 @@ export interface DatosPagoResumen {
 
 export interface ItemRepuestoLinea {
   descripcion: string;
+  categoria?: string | null;
+  marca?: string | null;
+  numeroFactura?: string | null;
   cantidad: number;
   unidad: string;
   precioUnitario: number | null;
   subtotal: number | null;
+  precioUnitarioBs?: number | null;
+  subtotalBs?: number | null;
   moneda: string;
   origen: 'compra' | 'almacen' | 'bitacora' | 'historico';
 }
@@ -65,10 +70,14 @@ export interface RegistroMantenimientoServicio {
   servicioRealizado: string;
   tallerOMecanico: string | null;
   solicitadoPor: string | null;
+  autorizadoPor?: string | null;
   analistaSolicitud: string | null;
   costoServicio: number | null;
+  /** Monto simultáneo en Bolívares cuando el pago/factura lleva doble moneda ($ y Bs). */
+  costoServicioBs: number | null;
   moneda: string;
   estadoCompra: string | null;
+  numeroFactura: string | null;
   numeroComprobantePago: string | null;
   datosPago: DatosPagoResumen | null;
   facturas: FacturaAdjunto[];
@@ -92,12 +101,16 @@ export interface RegistroRepuestosInsumos {
   historicoId: string | null;
   codigoReferencia: string | null;
   solicitadoPor: string | null;
+  autorizadoPor?: string | null;
   analistaSolicitud: string | null;
   proveedor: string | null;
   items: ItemRepuestoLinea[];
   total: number | null;
+  /** Total simultáneo en Bolívares (cuando se registra en $ y Bs o solo en Bs). */
+  totalBs: number | null;
   moneda: string;
   datosPago: DatosPagoResumen | null;
+  numeroFactura: string | null;
   numeroComprobantePago: string | null;
   facturas: FacturaAdjunto[];
   estadoCompra: string | null;
@@ -116,6 +129,8 @@ export interface FichaEquipoReporte {
   repuestos: RegistroRepuestosInsumos[];
   totalesMantPorMoneda: Record<string, number>;
   totalesRepPorMoneda: Record<string, number>;
+  /** Consolidado de Mantenimiento + Repuestos de esta unidad (paridad con hoja de Flota). */
+  totalesConsolidadosPorMoneda: Record<string, number>;
   proximoMantenimiento: ProximoMantenimientoInfo;
 }
 
@@ -151,10 +166,15 @@ export const FILTRO_REPORTE_DINAMICO_INICIAL: FiltroReporteDinamicoBitacora = {
 
 export interface HistoricoBitacoraItemCrudo {
   descripcion?: string | null;
+  categoria?: string | null;
+  marca?: string | null;
+  numeroFactura?: string | null;
   cantidad?: number | null;
   unidad?: string | null;
   precioUnitario?: number | null;
   subtotal?: number | null;
+  precioUnitarioBs?: number | null;
+  subtotalBs?: number | null;
   moneda?: string | null;
 }
 
@@ -171,11 +191,16 @@ export interface HistoricoBitacoraCrudo {
   taller_o_mecanico?: string | null;
   proveedor?: string | null;
   solicitado_por?: string | null;
+  autorizado_por?: string | null;
   analista_solicitud?: string | null;
   costo?: number | string | null;
+  costo_bs?: number | string | null;
   moneda?: string | null;
   datos_pago?: string | null;
   numero_comprobante?: string | null;
+  numero_factura?: string | null;
+  kilometraje?: number | string | null;
+  horometro?: number | string | null;
   fecha_proximo_mantenimiento?: string | null;
   items?: HistoricoBitacoraItemCrudo[] | null;
   factura_bucket?: string | null;
@@ -226,8 +251,11 @@ export interface OrdenCrudaBitacora {
   id: string;
   codigo: string;
   oc_codigo?: string | null;
+  /** En GT la columna se llama `tipo`; en MGG se llama `clase`. */
   tipo?: string | null;
+  clase?: string | null;
   estado?: string | null;
+  eliminado_en?: string | null;
   solicitante?: string | null;
   solicitante_email?: string | null;
   oc_creada_por?: string | null;
@@ -270,6 +298,7 @@ export interface ServicioDirectoCrudo {
   codigo?: string | null;
   descripcion?: string | null;
   estado?: string | null;
+  eliminado_en?: string | null;
   gasto?: number | string | null;
   moneda?: string | null;
   proveedor_id?: string | null;
@@ -286,6 +315,7 @@ export interface ServicioDirectoCrudo {
   caja_mov_id?: string | null;
   adjunto_path?: string | null;
   adjunto_nombre?: string | null;
+  facturas?: Array<{ path?: string; nombre?: string }> | null;
   pago_legs?: Array<{ monto?: number; moneda?: string; cajaId?: string; cuenta?: string }> | null;
   pago_externo?: boolean | null;
   pago_externo_nombre?: string | null;
@@ -679,16 +709,26 @@ export function extraerFacturasDeOrden(o: OrdenCrudaBitacora): FacturaAdjunto[] 
   return out;
 }
 
-/** Extrae facturas/adjuntos de un servicio directo (`servicios-directos`). */
+/** Extrae facturas/adjuntos de un servicio directo (`servicios-directos`), compatible con GT y MGG. */
 export function extraerFacturasDeServicioDirecto(sd: ServicioDirectoCrudo): FacturaAdjunto[] {
-  const p = (sd.adjunto_path ?? '').trim();
-  if (!p) return [];
-  return [{
-    bucket: 'servicios-directos',
-    path: p,
-    nombre: (sd.adjunto_nombre ?? '').trim() || p.split('/').pop() || 'Factura',
-    tipo: 'factura',
-  }];
+  const out: FacturaAdjunto[] = [];
+  const vistos = new Set<string>();
+  const agregar = (path?: string | null, nombre?: string | null) => {
+    const p = (path ?? '').trim();
+    if (!p || vistos.has(p)) return;
+    vistos.add(p);
+    out.push({
+      bucket: 'servicios-directos',
+      path: p,
+      nombre: (nombre ?? '').trim() || p.split('/').pop() || 'Factura',
+      tipo: 'factura',
+    });
+  };
+  agregar(sd.adjunto_path, sd.adjunto_nombre);
+  if (Array.isArray(sd.facturas)) {
+    for (const f of sd.facturas) agregar(f?.path, f?.nombre);
+  }
+  return out;
 }
 
 function extraerFacturaDeHistorico(h: HistoricoBitacoraCrudo): FacturaAdjunto[] {
@@ -861,11 +901,29 @@ export function formatearTotalesPorMoneda(totales: Record<string, number>): stri
 
 /* ───────────── Buscador multi-término por todas las características ───────────── */
 
+/** Determina el tipo de orden (`servicio` o `producto`), compatible con GT (`tipo`) y MGG (`clase`). */
+function tipoDeOrden(o: OrdenCrudaBitacora): 'servicio' | 'producto' {
+  const raw = (o.tipo || o.clase || '').trim().toLowerCase();
+  if (raw === 'servicio') return 'servicio';
+  if (raw === 'producto') return 'producto';
+  const cod = (o.codigo || o.oc_codigo || '').trim().toUpperCase();
+  if (cod.startsWith('SS-') || cod.startsWith('CS-')) return 'servicio';
+  return 'producto';
+}
+
 function textoEquipoBuscable(eq: MaquinariaEquipo): string {
+  const eqExt = eq as MaquinariaEquipo & {
+    alias?: string | null;
+    motor_serial?: string | null;
+    motor_modelo?: string | null;
+    estado_operativo?: string | null;
+  };
   return [
     eq.equipo,
     eq.placa,
     eq.serial,
+    eqExt.motor_serial,
+    eqExt.motor_modelo,
     eq.marca,
     eq.modelo,
     eq.anio != null ? String(eq.anio) : '',
@@ -875,7 +933,8 @@ function textoEquipoBuscable(eq: MaquinariaEquipo): string {
     eq.ubicacion,
     eq.encargado_responsable,
     eq.combustible,
-    (eq as MaquinariaEquipo & { alias?: string | null }).alias,
+    eqExt.alias,
+    eqExt.estado_operativo,
     eq.status,
   ].filter(Boolean).join(' ');
 }
@@ -976,8 +1035,9 @@ export function recolectarRegistrosSincronizados(
         })
       : null;
 
-    const costoRaw = oc ? num(oc.total) : null;
+    const costoRaw = num(m.monto) ?? (oc ? num(oc.total) : null);
     const costoServicio = costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null;
+    const monedaFinal = num(m.monto) != null && m.moneda ? normalizarMoneda(m.moneda) : moneda;
     const codigosRef = [os?.codigo, oc?.oc_codigo || oc?.codigo].filter(Boolean).join(' · ') || null;
     const servicioRealizado = [
       (m.trabajo ?? '').trim(),
@@ -990,9 +1050,13 @@ export function recolectarRegistrosSincronizados(
       proveedor && norm(proveedor) !== norm(m.mecanico ?? '') ? proveedor : '',
     ].filter(Boolean).join(' / ') || os?.responsable || null;
 
-    const solicitadoPor = (oc ? solicitanteDeOrden(oc) : null)
+    const solicitadoPor = (m.solicitado_por ?? '').trim()
+      || (oc ? solicitanteDeOrden(oc) : null)
       || (os ? ctx.resolverNombre(os.actor_name, os.created_by) : null)
       || ctx.resolverNombre(m.actor_name, m.created_by)
+      || null;
+    const autorizadoPor = (m.autorizado_por ?? '').trim()
+      || (oc?.aprobada_por ? (ctx.resolverNombre(null, oc.aprobada_por) || oc.aprobada_por) : null)
       || null;
 
     const fecha = diaIso(m.fecha);
@@ -1012,11 +1076,14 @@ export function recolectarRegistrosSincronizados(
       servicioRealizado,
       tallerOMecanico,
       solicitadoPor,
+      autorizadoPor,
       analistaSolicitud: oc ? analistaDeOrden(oc) : null,
       costoServicio,
-      moneda,
+      costoServicioBs: null,
+      moneda: monedaFinal,
       estadoCompra: oc?.estado ? (ESTADO_COMPRA_LABEL[oc.estado] ?? oc.estado) : null,
-      numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
+      numeroFactura: (m.numero_factura ?? '').trim() || null,
+      numeroComprobantePago: (m.ref_pago ?? '').trim() || datosPago?.comprobanteNumero || null,
       datosPago,
       facturas: oc ? extraerFacturasDeOrden(oc) : [],
       horometro: num(m.horometro),
@@ -1063,8 +1130,10 @@ export function recolectarRegistrosSincronizados(
       solicitadoPor: (oc ? solicitanteDeOrden(oc) : null) || ctx.resolverNombre(os.actor_name, os.created_by) || null,
       analistaSolicitud: oc ? analistaDeOrden(oc) : null,
       costoServicio: costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null,
+      costoServicioBs: null,
       moneda,
       estadoCompra: oc?.estado ? (ESTADO_COMPRA_LABEL[oc.estado] ?? oc.estado) : null,
+      numeroFactura: null,
       numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
       datosPago,
       facturas: oc ? extraerFacturasDeOrden(oc) : [],
@@ -1102,9 +1171,10 @@ export function recolectarRegistrosSincronizados(
     const codigoRef = [oc.oc_codigo, oc.codigo].filter(Boolean).join(' · ') || oc.codigo;
     const fechaOc = diaIso(oc.pagada_en ?? oc.created_at);
 
+    const ocTipo = tipoDeOrden(oc);
     for (const [eqId, eqItems] of itemsPorEquipo.entries()) {
-      if (oc.tipo === 'servicio' && !ocUsadasEnMant.has(`${eqId}:${oc.id}`)) {
-        const soloServicio = eqItems.filter((it) => !esItemRepuesto(it, oc.tipo) || it.es_servicio === true);
+      if (ocTipo === 'servicio' && !ocUsadasEnMant.has(`${eqId}:${oc.id}`)) {
+        const soloServicio = eqItems.filter((it) => !esItemRepuesto(it, ocTipo) || it.es_servicio === true);
         const baseItems = soloServicio.length ? soloServicio : eqItems;
         const costoItems = baseItems.reduce((acc, it) => {
           const p = precioUnitarioDeItem(it, moneda);
@@ -1136,8 +1206,10 @@ export function recolectarRegistrosSincronizados(
           solicitadoPor,
           analistaSolicitud: analista,
           costoServicio: costo,
+          costoServicioBs: null,
           moneda,
           estadoCompra,
+          numeroFactura: null,
           numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
           datosPago,
           facturas,
@@ -1149,7 +1221,7 @@ export function recolectarRegistrosSincronizados(
         });
       }
 
-      const itemsRep = eqItems.filter((it) => esItemRepuesto(it, oc.tipo));
+      const itemsRep = eqItems.filter((it) => esItemRepuesto(it, ocTipo));
       if (itemsRep.length) {
         const lineas: ItemRepuestoLinea[] = itemsRep.map((it) => {
           const cant = num(it.cantidad) ?? 1;
@@ -1157,10 +1229,15 @@ export function recolectarRegistrosSincronizados(
           const sub = pUnit != null ? round2(pUnit * cant) : null;
           return {
             descripcion: limpiarEmojisTexto(it.insumo_nombre || it.nombre || it.descripcion || 'Repuesto'),
+            categoria: it.categoria_servicio ? limpiarEmojisTexto(it.categoria_servicio) : null,
+            marca: null,
+            numeroFactura: null,
             cantidad: cant,
             unidad: (it.unidad || 'UND').toUpperCase(),
             precioUnitario: pUnit != null && pUnit > 0 ? round2(pUnit) : null,
             subtotal: sub != null && sub > 0 ? sub : null,
+            precioUnitarioBs: null,
+            subtotalBs: null,
             moneda,
             origen: 'compra',
           };
@@ -1186,8 +1263,10 @@ export function recolectarRegistrosSincronizados(
           proveedor,
           items: lineas,
           total,
+          totalBs: null,
           moneda,
           datosPago,
+          numeroFactura: null,
           numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
           facturas,
           estadoCompra,
@@ -1249,8 +1328,10 @@ export function recolectarRegistrosSincronizados(
         solicitadoPor: solicitadoPor ?? analista,
         analistaSolicitud: analista,
         costoServicio: costoSd != null && costoSd > 0 ? costoSd : null,
+        costoServicioBs: null,
         moneda,
         estadoCompra,
+        numeroFactura: null,
         numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
         datosPago,
         facturas,
@@ -1293,8 +1374,10 @@ export function recolectarRegistrosSincronizados(
           proveedor,
           items: repLineas,
           total: totalRep > 0 ? totalRep : null,
+          totalBs: null,
           moneda,
           datosPago,
+          numeroFactura: null,
           numeroComprobantePago: datosPago?.comprobanteNumero ?? null,
           facturas,
           estadoCompra,
@@ -1334,8 +1417,10 @@ export function recolectarRegistrosSincronizados(
         origen: 'almacen',
       })),
       total: null,
+      totalBs: null,
       moneda: 'USD',
       datosPago: null,
+      numeroFactura: null,
       numeroComprobantePago: null,
       facturas: [],
       estadoCompra: 'Entregado de almacén',
@@ -1367,6 +1452,7 @@ export function recolectarRegistrosSincronizados(
 
     if (h.tipo_reporte === 'mantenimiento_servicio') {
       const costoRaw = num(h.costo);
+      const costoBsRaw = num(h.costo_bs);
       mantTodos.push({
         id: regId,
         codigo: h.codigo || '',
@@ -1383,15 +1469,18 @@ export function recolectarRegistrosSincronizados(
         servicioRealizado: (h.servicio_realizado ?? '').trim() || 'Servicio histórico',
         tallerOMecanico: (h.taller_o_mecanico ?? '').trim() || null,
         solicitadoPor: (h.solicitado_por ?? '').trim() || null,
+        autorizadoPor: (h.autorizado_por ?? '').trim() || null,
         analistaSolicitud: (h.analista_solicitud ?? '').trim() || null,
         costoServicio: costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null,
+        costoServicioBs: costoBsRaw != null && costoBsRaw > 0 ? round2(costoBsRaw) : null,
         moneda,
         estadoCompra: 'Histórico',
+        numeroFactura: (h.numero_factura ?? '').trim() || null,
         numeroComprobantePago: (h.numero_comprobante ?? '').trim() || null,
         datosPago,
         facturas,
-        horometro: null,
-        kilometraje: null,
+        horometro: num(h.horometro),
+        kilometraje: num(h.kilometraje),
         alertaKm: null,
         fechaProximoRegistro: diaIso(h.fecha_proximo_mantenimiento) || null,
         notas: (h.notas ?? '').trim() || null,
@@ -1405,19 +1494,30 @@ export function recolectarRegistrosSincronizados(
           const pUnit = num(it.precioUnitario);
           const subRaw = num(it.subtotal);
           const sub = subRaw != null ? round2(subRaw) : (pUnit != null ? round2(pUnit * cant) : null);
+          const pUnitBs = num(it.precioUnitarioBs);
+          const subBsRaw = num(it.subtotalBs);
+          const subBs = subBsRaw != null ? round2(subBsRaw) : (pUnitBs != null ? round2(pUnitBs * cant) : null);
           return {
             descripcion: limpiarEmojisTexto(it.descripcion || 'Repuesto'),
+            categoria: (it.categoria ?? '').trim() || null,
+            marca: (it.marca ?? '').trim() || null,
+            numeroFactura: (it.numeroFactura ?? '').trim() || null,
             cantidad: cant,
             unidad: (it.unidad || 'UND').toUpperCase(),
             precioUnitario: pUnit != null ? round2(pUnit) : null,
             subtotal: sub,
+            precioUnitarioBs: pUnitBs != null ? round2(pUnitBs) : null,
+            subtotalBs: subBs,
             moneda: normalizarMoneda(it.moneda || moneda),
             origen: 'historico',
           };
         });
       const sumaLineas = round2(lineas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0));
+      const sumaLineasBs = round2(lineas.reduce((acc, l) => acc + (l.subtotalBs ?? 0), 0));
       const costoRaw = num(h.costo);
+      const costoBsRaw = num(h.costo_bs);
       const total = sumaLineas > 0 ? sumaLineas : (costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null);
+      const totalBs = costoBsRaw != null && costoBsRaw > 0 ? round2(costoBsRaw) : (sumaLineasBs > 0 ? sumaLineasBs : null);
 
       repTodos.push({
         id: regId,
@@ -1431,12 +1531,15 @@ export function recolectarRegistrosSincronizados(
         historicoId: h.id,
         codigoReferencia: 'HISTÓRICO',
         solicitadoPor: (h.solicitado_por ?? '').trim() || null,
+        autorizadoPor: (h.autorizado_por ?? '').trim() || null,
         analistaSolicitud: (h.analista_solicitud ?? '').trim() || null,
         proveedor: (h.proveedor ?? '').trim() || null,
         items: lineas,
         total,
+        totalBs,
         moneda,
         datosPago,
+        numeroFactura: (h.numero_factura ?? '').trim() || null,
         numeroComprobantePago: (h.numero_comprobante ?? '').trim() || null,
         facturas,
         estadoCompra: 'Histórico',
@@ -1505,8 +1608,8 @@ export function ensamblarFichasReporteDinamico(
       .filter((r) => enRango(r.fecha))
       .filter((r) => !fTipo || norm(r.tipoMantenimiento).includes(fTipo))
       .filter((r) => !fProv || norm(r.tallerOMecanico ?? '').includes(fProv))
-      .filter((r) => !filtro.soloConCosto || (r.costoServicio != null && r.costoServicio > 0))
-      .filter((r) => !filtro.soloConFactura || r.facturas.length > 0)
+      .filter((r) => !filtro.soloConCosto || (r.costoServicio != null && r.costoServicio > 0) || (r.costoServicioBs != null && r.costoServicioBs > 0))
+      .filter((r) => !filtro.soloConFactura || r.facturas.length > 0 || Boolean(r.numeroFactura))
       .filter((r) => coincideBusquedaCompleta(filtro.busqueda, [
         eqTxt,
         r.codigo,
@@ -1518,11 +1621,16 @@ export function ensamblarFichasReporteDinamico(
         r.servicioRealizado,
         r.tallerOMecanico,
         r.solicitadoPor,
+        r.autorizadoPor,
         r.analistaSolicitud,
         r.costoServicio != null ? `${r.costoServicio} ${fmtMontoMoneda(r.costoServicio, r.moneda)}` : '',
+        r.costoServicioBs != null ? `${r.costoServicioBs} ${fmtMontoMoneda(r.costoServicioBs, 'Bs')}` : '',
         r.moneda,
         r.estadoCompra,
+        r.numeroFactura,
         r.numeroComprobantePago,
+        r.kilometraje != null ? `${r.kilometraje} km` : '',
+        r.horometro != null ? `${r.horometro} h` : '',
         r.datosPago?.metodoTexto,
         r.datosPago?.cajaNombre,
         r.datosPago?.cuenta,
@@ -1535,8 +1643,8 @@ export function ensamblarFichasReporteDinamico(
     const reps = (repPorEquipo.get(eq.id) ?? [])
       .filter((r) => enRango(r.fecha))
       .filter((r) => !fProv || norm(r.proveedor ?? '').includes(fProv))
-      .filter((r) => !filtro.soloConCosto || (r.total != null && r.total > 0))
-      .filter((r) => !filtro.soloConFactura || r.facturas.length > 0)
+      .filter((r) => !filtro.soloConCosto || (r.total != null && r.total > 0) || (r.totalBs != null && r.totalBs > 0))
+      .filter((r) => !filtro.soloConFactura || r.facturas.length > 0 || Boolean(r.numeroFactura) || r.items.some((i) => Boolean(i.numeroFactura)))
       .filter((r) => coincideBusquedaCompleta(filtro.busqueda, [
         eqTxt,
         r.codigo,
@@ -1548,8 +1656,10 @@ export function ensamblarFichasReporteDinamico(
         r.solicitadoPor,
         r.analistaSolicitud,
         r.total != null ? `${r.total} ${fmtMontoMoneda(r.total, r.moneda)}` : '',
+        r.totalBs != null ? `${r.totalBs} ${fmtMontoMoneda(r.totalBs, 'Bs')}` : '',
         r.moneda,
         r.estadoCompra,
+        r.numeroFactura,
         r.numeroComprobantePago,
         r.datosPago?.metodoTexto,
         r.datosPago?.cajaNombre,
@@ -1557,7 +1667,10 @@ export function ensamblarFichasReporteDinamico(
         r.notas,
         r.esHistorico ? 'historico viejo' : '',
         ...r.facturas.map((f) => f.nombre),
-        ...r.items.flatMap((i) => [i.descripcion, i.cantidad, i.unidad, i.precioUnitario, i.subtotal]),
+        ...r.items.flatMap((i) => [
+          i.descripcion, i.categoria, i.marca, i.numeroFactura,
+          i.cantidad, i.unidad, i.precioUnitario, i.subtotal, i.precioUnitarioBs, i.subtotalBs,
+        ]),
       ]))
       .sort((a, b) => b.correlativoNum - a.correlativoNum);
 
@@ -1571,12 +1684,38 @@ export function ensamblarFichasReporteDinamico(
       filtro.alcance === 'equipo' ? filtro.fechaProximoManual : null,
     );
 
+    const montosMant = mants.flatMap((m) => {
+      const arr: Array<{ monto: number | null; moneda: string }> = [];
+      if (m.costoServicio != null) arr.push({ monto: m.costoServicio, moneda: m.moneda });
+      if (m.costoServicioBs != null && normalizarMoneda(m.moneda) !== 'Bs') {
+        arr.push({ monto: m.costoServicioBs, moneda: 'Bs' });
+      } else if (m.costoServicioBs != null && m.costoServicio == null) {
+        arr.push({ monto: m.costoServicioBs, moneda: 'Bs' });
+      }
+      return arr;
+    });
+    const montosRep = reps.flatMap((r) => {
+      const arr: Array<{ monto: number | null; moneda: string }> = [];
+      if (r.total != null) arr.push({ monto: r.total, moneda: r.moneda });
+      if (r.totalBs != null && normalizarMoneda(r.moneda) !== 'Bs') {
+        arr.push({ monto: r.totalBs, moneda: 'Bs' });
+      } else if (r.totalBs != null && r.total == null) {
+        arr.push({ monto: r.totalBs, moneda: 'Bs' });
+      }
+      return arr;
+    });
+
+    const totalesMantPorMoneda = sumarTotalesPorMoneda(montosMant);
+    const totalesRepPorMoneda = sumarTotalesPorMoneda(montosRep);
+    const totalesConsolidadosPorMoneda = sumarTotalesPorMoneda([...montosMant, ...montosRep]);
+
     fichas.push({
       equipo: eq,
       mantenimientos: mants,
       repuestos: reps,
-      totalesMantPorMoneda: sumarTotalesPorMoneda(mants.map((m) => ({ monto: m.costoServicio, moneda: m.moneda }))),
-      totalesRepPorMoneda: sumarTotalesPorMoneda(reps.map((r) => ({ monto: r.total, moneda: r.moneda }))),
+      totalesMantPorMoneda,
+      totalesRepPorMoneda,
+      totalesConsolidadosPorMoneda,
       proximoMantenimiento: proximo,
     });
   }

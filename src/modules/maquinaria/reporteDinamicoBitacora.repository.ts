@@ -25,23 +25,6 @@ import {
   type TipoReporteBitacora,
 } from './reporteDinamicoBitacora';
 
-const COLS_ORDEN = [
-  'id', 'codigo', 'oc_codigo', 'tipo', 'estado',
-  'solicitante', 'solicitante_email', 'oc_creada_por', 'oc_emitida_por', 'aprobada_por',
-  'proveedor_id', 'total', 'total_moneda', 'created_at', 'pagada_en',
-  'caja_id', 'caja_mov_id', 'factura_path', 'factura_nombre',
-  'factura_recepcion_path', 'factura_recepcion_nombre', 'comprobantes_pago',
-  'metodo_pago', 'items', 'motivo', 'finalidad', 'numero_administracion',
-].join(', ');
-
-const COLS_SD = [
-  'id', 'codigo', 'descripcion', 'estado', 'gasto', 'moneda',
-  'proveedor_id', 'proveedor_nombre', 'equipo_id', 'equipo_nombre',
-  'solicitante', 'actor', 'actor_name', 'created_at', 'finalizada_at', 'pagada_at',
-  'caja_id', 'caja_mov_id', 'adjunto_path', 'adjunto_nombre',
-  'pago_legs', 'pago_externo', 'pago_externo_nombre', 'items',
-].join(', ');
-
 const BUCKET_FACTURAS_HISTORICO = 'maquinaria-bitacora-facturas';
 
 /**
@@ -87,12 +70,11 @@ export async function cargarContextoReporteDinamicoBitacora(): Promise<ContextoE
     (async () => {
       const { data, error } = await supabase
         .from('servicios_directos')
-        .select(COLS_SD)
-        .is('eliminado_en', null)
+        .select('*')
         .neq('estado', 'anulada')
         .order('created_at', { ascending: false });
       if (error) return [] as ServicioDirectoCrudo[];
-      return (data ?? []) as unknown as ServicioDirectoCrudo[];
+      return ((data ?? []) as unknown as ServicioDirectoCrudo[]).filter((sd) => !sd.eliminado_en);
     })(),
     (async () => {
       const { data, error } = await supabase
@@ -119,13 +101,13 @@ export async function cargarContextoReporteDinamicoBitacora(): Promise<ContextoE
     (async () => {
       const { data, error } = await supabase
         .from('ordenes')
-        .select(COLS_ORDEN)
-        .is('eliminado_en', null)
+        .select('*')
         .not('estado', 'in', '(cancelada,rechazada)')
         .order('created_at', { ascending: false })
         .limit(1200);
       if (error) return [];
       return ((data ?? []) as unknown as OrdenCrudaBitacora[]).filter((o) => {
+        if (o.eliminado_en) return false;
         if (ordenIdsDeOs.includes(o.id)) return true;
         const items = Array.isArray(o.items) ? o.items : [];
         return items.some((it) => !!it.equipo_id);
@@ -139,11 +121,10 @@ export async function cargarContextoReporteDinamicoBitacora(): Promise<ContextoE
       (async () => {
         const { data, error } = await supabase
           .from('ordenes')
-          .select(COLS_ORDEN)
-          .in('id', lote)
-          .is('eliminado_en', null);
+          .select('*')
+          .in('id', lote);
         if (error) return [];
-        return (data ?? []) as unknown as OrdenCrudaBitacora[];
+        return ((data ?? []) as unknown as OrdenCrudaBitacora[]).filter((o) => !o.eliminado_en);
       })(),
     );
   }
@@ -234,9 +215,13 @@ export interface GuardarHistoricoBitacoraInput {
   solicitado_por?: string | null;
   analista_solicitud?: string | null;
   costo?: number | null;
+  costo_bs?: number | null;
   moneda?: string;
   datos_pago?: string | null;
   numero_comprobante?: string | null;
+  numero_factura?: string | null;
+  kilometraje?: number | null;
+  horometro?: number | null;
   fecha_proximo_mantenimiento?: string | null;
   items?: HistoricoBitacoraItemCrudo[];
   factura_bucket?: string | null;
@@ -313,9 +298,13 @@ export async function guardarHistoricoBitacora(
     solicitado_por: input.solicitado_por?.trim() || null,
     analista_solicitud: input.analista_solicitud?.trim() || null,
     costo: input.costo != null && Number.isFinite(input.costo) ? input.costo : null,
+    costo_bs: input.costo_bs != null && Number.isFinite(input.costo_bs) ? input.costo_bs : null,
     moneda: input.moneda || 'USD',
     datos_pago: input.datos_pago?.trim() || null,
     numero_comprobante: input.numero_comprobante?.trim() || null,
+    numero_factura: input.numero_factura?.trim() || null,
+    kilometraje: input.kilometraje != null && Number.isFinite(input.kilometraje) ? input.kilometraje : null,
+    horometro: input.horometro != null && Number.isFinite(input.horometro) ? input.horometro : null,
     fecha_proximo_mantenimiento: input.fecha_proximo_mantenimiento?.trim() || null,
     items: input.items ?? [],
     factura_bucket: input.factura_bucket ?? null,

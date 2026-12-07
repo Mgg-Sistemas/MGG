@@ -67,14 +67,31 @@ function esPdfNombre(nombre: string): boolean {
   return /\.pdf$/i.test(nombre.trim());
 }
 
+function fmtMontoDual(monto: number | null | undefined, moneda: string, montoBs?: number | null): string {
+  const partes: string[] = [];
+  if (monto != null) partes.push(fmtMontoMoneda(monto, moneda));
+  if (montoBs != null && (monto == null || moneda !== 'Bs')) {
+    partes.push(fmtMontoMoneda(montoBs, 'Bs'));
+  }
+  return partes.length ? partes.join(' · ') : '—';
+}
+
 /** Placa metálica + matrícula visual en la vista previa, replicando el estilo del módulo. */
 function PlacaEquipoPreview({ equipo }: { equipo: MaquinariaEquipo }) {
+  const eqExt = equipo as MaquinariaEquipo & { motor_serial?: string | null; estado_operativo?: string | null };
   const placaVal = (equipo.placa && equipo.placa.trim() && !/^(n\/a|s\/n)$/i.test(equipo.placa.trim()))
     ? equipo.placa.trim().toUpperCase()
     : (equipo.serial?.trim().toUpperCase() || 'SIN PLACA');
   const etiqueta = (equipo.placa && equipo.placa.trim() && !/^(n\/a|s\/n)$/i.test(equipo.placa.trim()))
     ? 'PLACA'
     : (equipo.serial?.trim() ? 'SERIAL / PIN' : 'PLACA');
+
+  const serialesLinea = [
+    equipo.serial ? `NIV: ${equipo.serial}` : '',
+    eqExt.motor_serial ? `Motor: ${eqExt.motor_serial}` : '',
+    equipo.combustible ? `Comb.: ${equipo.combustible}` : '',
+    equipo.encargado_responsable ? `Resp.: ${equipo.encargado_responsable}` : '',
+  ].filter(Boolean).join(' · ');
 
   return (
     <div
@@ -109,6 +126,11 @@ function PlacaEquipoPreview({ equipo }: { equipo: MaquinariaEquipo }) {
         <div className="modelo" style={{ fontSize: '.86rem', marginTop: '.1rem' }}>
           {[equipo.modelo, equipo.anio, equipo.tipo, equipo.ubicacion].filter(Boolean).join(' · ') || '—'}
         </div>
+        {serialesLinea && (
+          <div className="mono" style={{ fontSize: '.72rem', opacity: 0.78, marginTop: '.15rem' }}>
+            {serialesLinea}
+          </div>
+        )}
       </div>
 
       {/* Matrícula visual tipo placa vehicular */}
@@ -333,12 +355,25 @@ function EditarCorrelativoModal({
 
 interface ItemFormRow {
   descripcion: string;
+  categoria: string;
+  marca: string;
+  numeroFactura: string;
   cantidad: string;
   unidad: string;
   precioUnitario: string;
+  precioUnitarioBs: string;
 }
 
-const ITEM_VACIO: ItemFormRow = { descripcion: '', cantidad: '1', unidad: 'UND', precioUnitario: '' };
+const ITEM_VACIO: ItemFormRow = {
+  descripcion: '',
+  categoria: '',
+  marca: '',
+  numeroFactura: '',
+  cantidad: '1',
+  unidad: 'UND',
+  precioUnitario: '',
+  precioUnitarioBs: '',
+};
 
 function CargarHistoricoBitacoraModal({
   tipoInicial,
@@ -378,6 +413,9 @@ function CargarHistoricoBitacoraModal({
   const [servicioRealizado, setServicioRealizado] = useState<string>(editando?.servicio_realizado ?? '');
   const [tallerOMecanico, setTallerOMecanico] = useState<string>(editando?.taller_o_mecanico ?? '');
   const [costo, setCosto] = useState<string>(editando?.costo != null ? String(editando.costo) : '');
+  const [costoBs, setCostoBs] = useState<string>(editando?.costo_bs != null ? String(editando.costo_bs) : '');
+  const [kilometraje, setKilometraje] = useState<string>(editando?.kilometraje != null ? String(editando.kilometraje) : '');
+  const [horometro, setHorometro] = useState<string>(editando?.horometro != null ? String(editando.horometro) : '');
   const [fechaProximo, setFechaProximo] = useState<string>(editando?.fecha_proximo_mantenimiento?.slice(0, 10) ?? '');
 
   // Campos de Repuestos e Insumos (COD)
@@ -387,9 +425,13 @@ function CargarHistoricoBitacoraModal({
     if (!crudos.length) return [{ ...ITEM_VACIO }];
     return crudos.map((it) => ({
       descripcion: it.descripcion ?? '',
+      categoria: it.categoria ?? '',
+      marca: it.marca ?? '',
+      numeroFactura: it.numeroFactura ?? '',
       cantidad: it.cantidad != null ? String(it.cantidad) : '1',
       unidad: it.unidad || 'UND',
       precioUnitario: it.precioUnitario != null ? String(it.precioUnitario) : '',
+      precioUnitarioBs: it.precioUnitarioBs != null ? String(it.precioUnitarioBs) : '',
     }));
   });
 
@@ -399,6 +441,7 @@ function CargarHistoricoBitacoraModal({
   const [analistaSolicitud, setAnalistaSolicitud] = useState<string>(editando?.analista_solicitud ?? '');
   const [datosPago, setDatosPago] = useState<string>(editando?.datos_pago ?? '');
   const [numeroComprobante, setNumeroComprobante] = useState<string>(editando?.numero_comprobante ?? '');
+  const [numeroFactura, setNumeroFactura] = useState<string>(editando?.numero_factura ?? '');
   const [notas, setNotas] = useState<string>(editando?.notas ?? '');
   const [archivoFactura, setArchivoFactura] = useState<File | null>(null);
   const [facturaExistente, setFacturaExistente] = useState<{ bucket: string; path: string; nombre: string } | null>(() =>
@@ -444,6 +487,16 @@ function CargarHistoricoBitacoraModal({
     return Math.round(acc * 100) / 100;
   }, [items]);
 
+  const totalItemsBsCalculado = useMemo(() => {
+    let acc = 0;
+    for (const it of items) {
+      const c = Number(it.cantidad);
+      const p = Number(it.precioUnitarioBs);
+      if (Number.isFinite(c) && c > 0 && Number.isFinite(p) && p > 0) acc += c * p;
+    }
+    return Math.round(acc * 100) / 100;
+  }, [items]);
+
   const actualizarItem = (idx: number, campo: keyof ItemFormRow, val: string) => {
     setItems((prev) => prev.map((row, i) => (i === idx ? { ...row, [campo]: val } : row)));
   };
@@ -472,12 +525,21 @@ function CargarHistoricoBitacoraModal({
               ? Math.round(Number(it.precioUnitario) * 100) / 100
               : null;
             const sub = pUnit != null ? Math.round(cant * pUnit * 100) / 100 : null;
+            const pUnitBs = it.precioUnitarioBs.trim() !== '' && Number.isFinite(Number(it.precioUnitarioBs))
+              ? Math.round(Number(it.precioUnitarioBs) * 100) / 100
+              : null;
+            const subBs = pUnitBs != null ? Math.round(cant * pUnitBs * 100) / 100 : null;
             return {
               descripcion: desc,
+              categoria: it.categoria.trim() || null,
+              marca: it.marca.trim() || null,
+              numeroFactura: it.numeroFactura.trim() || null,
               cantidad: cant,
               unidad: (it.unidad || 'UND').trim().toUpperCase(),
               precioUnitario: pUnit,
               subtotal: sub,
+              precioUnitarioBs: pUnitBs,
+              subtotalBs: subBs,
               moneda,
             };
           })
@@ -512,6 +574,15 @@ function CargarHistoricoBitacoraModal({
         ? (costo.trim() !== '' && Number.isFinite(Number(costo)) ? Math.round(Number(costo) * 100) / 100 : null)
         : (totalItemsCalculado > 0 ? totalItemsCalculado : (costo.trim() !== '' && Number.isFinite(Number(costo)) ? Math.round(Number(costo) * 100) / 100 : null));
 
+      const costoBsFinal = esMant
+        ? (costoBs.trim() !== '' && Number.isFinite(Number(costoBs)) ? Math.round(Number(costoBs) * 100) / 100 : null)
+        : (costoBs.trim() !== '' && Number.isFinite(Number(costoBs))
+          ? Math.round(Number(costoBs) * 100) / 100
+          : (totalItemsBsCalculado > 0 ? totalItemsBsCalculado : null));
+
+      const kmNum = kilometraje.trim() !== '' && Number.isFinite(Number(kilometraje)) ? Number(kilometraje) : null;
+      const hrNum = horometro.trim() !== '' && Number.isFinite(Number(horometro)) ? Number(horometro) : null;
+
       const nuevoCtx = await guardarHistoricoBitacora({
         id: editando?.id,
         tipo_reporte: tipoReporte,
@@ -526,9 +597,13 @@ function CargarHistoricoBitacoraModal({
         solicitado_por: solicitadoPor.trim() || null,
         analista_solicitud: analistaSolicitud.trim() || null,
         costo: costoFinal,
+        costo_bs: costoBsFinal,
         moneda,
         datos_pago: datosPago.trim() || null,
         numero_comprobante: numeroComprobante.trim() || null,
+        numero_factura: numeroFactura.trim() || null,
+        kilometraje: esMant ? kmNum : null,
+        horometro: esMant ? hrNum : null,
         fecha_proximo_mantenimiento: esMant ? (fechaProximo || null) : null,
         items: itemsLimpios,
         factura_bucket: facBucket,
@@ -697,9 +772,9 @@ function CargarHistoricoBitacoraModal({
               />
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px 1fr', gap: '.55rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 100px 1fr', gap: '.55rem' }}>
               <div className="form-row" style={{ margin: 0 }}>
-                <label>Costo del servicio</label>
+                <label>Costo ($ / principal)</label>
                 <input
                   className="input mono"
                   type="number"
@@ -707,6 +782,18 @@ function CargarHistoricoBitacoraModal({
                   step="0.01"
                   value={costo}
                   onChange={(e) => setCosto(e.target.value)}
+                  placeholder="0.00"
+                />
+              </div>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>Costo en Bs (opcional)</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={costoBs}
+                  onChange={(e) => setCostoBs(e.target.value)}
                   placeholder="0.00"
                 />
               </div>
@@ -720,14 +807,50 @@ function CargarHistoricoBitacoraModal({
                 </select>
               </div>
               <div className="form-row" style={{ margin: 0 }}>
-                <label>Próximo mantenimiento (opcional)</label>
+                <label>Próximo mant. (opcional)</label>
                 <input className="input" type="date" value={fechaProximo} onChange={(e) => setFechaProximo(e.target.value)} />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '.55rem' }}>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>Km al servicio (opcional)</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={kilometraje}
+                  onChange={(e) => setKilometraje(e.target.value)}
+                  placeholder="Ej. 7976.5"
+                />
+              </div>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>Horómetro (opcional)</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  step="0.1"
+                  value={horometro}
+                  onChange={(e) => setHorometro(e.target.value)}
+                  placeholder="Ej. 1250"
+                />
+              </div>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>N° de Factura</label>
+                <input
+                  className="input mono"
+                  value={numeroFactura}
+                  onChange={(e) => setNumeroFactura(e.target.value)}
+                  placeholder="Ej. 5751, 3374…"
+                />
               </div>
             </div>
           </>
         ) : (
           <>
-            <div style={{ display: 'grid', gridTemplateColumns: '2fr 120px', gap: '.55rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr 100px 1fr', gap: '.55rem' }}>
               <div className="form-row" style={{ margin: 0 }}>
                 <label>Proveedor</label>
                 <input
@@ -735,6 +858,15 @@ function CargarHistoricoBitacoraModal({
                   value={proveedor}
                   onChange={(e) => setProveedor(e.target.value)}
                   placeholder="Nombre del proveedor o casa de repuestos"
+                />
+              </div>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>N° de Factura</label>
+                <input
+                  className="input mono"
+                  value={numeroFactura}
+                  onChange={(e) => setNumeroFactura(e.target.value)}
+                  placeholder="Ej. 5768, 95…"
                 />
               </div>
               <div className="form-row" style={{ margin: 0 }}>
@@ -746,9 +878,21 @@ function CargarHistoricoBitacoraModal({
                   <option value="USDT">USDT</option>
                 </select>
               </div>
+              <div className="form-row" style={{ margin: 0 }}>
+                <label>Total Bs (opcional)</label>
+                <input
+                  className="input mono"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={costoBs}
+                  onChange={(e) => setCostoBs(e.target.value)}
+                  placeholder={totalItemsBsCalculado > 0 ? String(totalItemsBsCalculado) : '0.00'}
+                />
+              </div>
             </div>
 
-            {/* Tabla dinámica de ítems estilo factura */}
+            {/* Tabla dinámica de ítems estilo factura (soporta categoría, marca, N° fact., $ y Bs) */}
             <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '.55rem .65rem', background: 'var(--bg-1)', display: 'grid', gap: '.45rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <strong style={{ fontSize: '.82rem' }}>Descripción de los repuestos e insumos *</strong>
@@ -764,57 +908,98 @@ function CargarHistoricoBitacoraModal({
                 const sub = Number(it.cantidad) > 0 && it.precioUnitario !== '' && Number.isFinite(Number(it.precioUnitario))
                   ? Number(it.cantidad) * Number(it.precioUnitario)
                   : null;
+                const subBs = Number(it.cantidad) > 0 && it.precioUnitarioBs !== '' && Number.isFinite(Number(it.precioUnitarioBs))
+                  ? Number(it.cantidad) * Number(it.precioUnitarioBs)
+                  : null;
                 return (
-                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2.4fr .7fr .75fr 1fr .9fr auto', gap: '.35rem', alignItems: 'center' }}>
-                    <input
-                      className="input"
-                      value={it.descripcion}
-                      onChange={(e) => actualizarItem(idx, 'descripcion', e.target.value)}
-                      placeholder="Ej. GOMA, FILTRO DE ACEITE…"
-                    />
-                    <input
-                      className="input mono"
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={it.cantidad}
-                      onChange={(e) => actualizarItem(idx, 'cantidad', e.target.value)}
-                      placeholder="Cant."
-                    />
-                    <input
-                      className="input"
-                      value={it.unidad}
-                      onChange={(e) => actualizarItem(idx, 'unidad', e.target.value)}
-                      placeholder="UND"
-                    />
-                    <input
-                      className="input mono"
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={it.precioUnitario}
-                      onChange={(e) => actualizarItem(idx, 'precioUnitario', e.target.value)}
-                      placeholder="P. Unit."
-                    />
-                    <div className="mono" style={{ textAlign: 'right', fontSize: '.8rem', fontWeight: 700 }}>
-                      {sub != null ? fmtMontoMoneda(sub, moneda) : '—'}
+                  <div key={idx} style={{ display: 'grid', gap: '.28rem', paddingBottom: '.35rem', borderBottom: idx < items.length - 1 ? '1px dashed var(--border)' : undefined }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '2.2fr .65fr .65fr .9fr .9fr auto', gap: '.3rem', alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        value={it.descripcion}
+                        onChange={(e) => actualizarItem(idx, 'descripcion', e.target.value)}
+                        placeholder="Ej. GOMA, FILTRO DE ACEITE…"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.cantidad}
+                        onChange={(e) => actualizarItem(idx, 'cantidad', e.target.value)}
+                        placeholder="Cant."
+                      />
+                      <input
+                        className="input"
+                        value={it.unidad}
+                        onChange={(e) => actualizarItem(idx, 'unidad', e.target.value)}
+                        placeholder="UND"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.precioUnitario}
+                        onChange={(e) => actualizarItem(idx, 'precioUnitario', e.target.value)}
+                        placeholder="Unit. $"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.precioUnitarioBs}
+                        onChange={(e) => actualizarItem(idx, 'precioUnitarioBs', e.target.value)}
+                        placeholder="Unit. Bs"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        disabled={items.length <= 1}
+                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                        title="Quitar línea"
+                      >
+                        ✕
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      className="btn btn-sm btn-ghost"
-                      disabled={items.length <= 1}
-                      onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
-                      title="Quitar línea"
-                    >
-                      ✕
-                    </button>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr .9fr 1fr', gap: '.3rem', alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        value={it.categoria}
+                        onChange={(e) => actualizarItem(idx, 'categoria', e.target.value)}
+                        placeholder="Categoría (Frenos, Lubricantes…)"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <input
+                        className="input"
+                        value={it.marca}
+                        onChange={(e) => actualizarItem(idx, 'marca', e.target.value)}
+                        placeholder="Marca (Motul…)"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <input
+                        className="input mono"
+                        value={it.numeroFactura}
+                        onChange={(e) => actualizarItem(idx, 'numeroFactura', e.target.value)}
+                        placeholder="N° Fact. ítem"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <div className="mono" style={{ textAlign: 'right', fontSize: '.77rem', fontWeight: 700 }}>
+                        {fmtMontoDual(sub, moneda, subBs)}
+                      </div>
+                    </div>
                   </div>
                 );
               })}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.75rem', borderTop: '1px dashed var(--border)', paddingTop: '.35rem', fontSize: '.86rem' }}>
                 <span className="muted">Total calculado:</span>
                 <strong className="mono" style={{ color: 'var(--primary)' }}>
-                  {fmtMontoMoneda(totalItemsCalculado, moneda)}
+                  {fmtMontoDual(
+                    totalItemsCalculado > 0 ? totalItemsCalculado : null,
+                    moneda,
+                    costoBs.trim() !== '' && Number.isFinite(Number(costoBs)) ? Number(costoBs) : (totalItemsBsCalculado > 0 ? totalItemsBsCalculado : null),
+                  )}
                 </strong>
               </div>
             </div>
@@ -1005,13 +1190,25 @@ export function ReporteDinamicoBitacoraModal({
   const kpis = useMemo(() => {
     const registros = fichas.reduce((a, f) => a + (esMant ? f.mantenimientos.length : f.repuestos.length), 0);
     const conFactura = fichas.reduce(
-      (a, f) => a + (esMant ? f.mantenimientos.filter((x) => x.facturas.length > 0).length : f.repuestos.filter((x) => x.facturas.length > 0).length),
+      (a, f) => a + (esMant
+        ? f.mantenimientos.filter((x) => x.facturas.length > 0 || Boolean(x.numeroFactura)).length
+        : f.repuestos.filter((x) => x.facturas.length > 0 || Boolean(x.numeroFactura) || x.items.some((i) => Boolean(i.numeroFactura))).length),
       0,
     );
     const montos = fichas.flatMap((f) =>
       esMant
-        ? f.mantenimientos.map((m) => ({ monto: m.costoServicio, moneda: m.moneda }))
-        : f.repuestos.map((r) => ({ monto: r.total, moneda: r.moneda })),
+        ? f.mantenimientos.flatMap((m) => {
+            const arr: Array<{ monto: number | null; moneda: string }> = [];
+            if (m.costoServicio != null) arr.push({ monto: m.costoServicio, moneda: m.moneda });
+            if (m.costoServicioBs != null && (m.costoServicio == null || m.moneda !== 'Bs')) arr.push({ monto: m.costoServicioBs, moneda: 'Bs' });
+            return arr;
+          })
+        : f.repuestos.flatMap((r) => {
+            const arr: Array<{ monto: number | null; moneda: string }> = [];
+            if (r.total != null) arr.push({ monto: r.total, moneda: r.moneda });
+            if (r.totalBs != null && (r.total == null || r.moneda !== 'Bs')) arr.push({ monto: r.totalBs, moneda: 'Bs' });
+            return arr;
+          }),
     );
     return {
       equipos: fichas.length,
@@ -1302,6 +1499,31 @@ export function ReporteDinamicoBitacoraModal({
             >
               <PlacaEquipoPreview equipo={ficha.equipo} />
 
+              {/* Resumen consolidado por unidad (paridad con hoja de Control de Flota) */}
+              {(Object.keys(ficha.totalesMantPorMoneda).length > 0 || Object.keys(ficha.totalesRepPorMoneda).length > 0) && (
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                    gap: '.45rem',
+                    fontSize: '.76rem',
+                  }}
+                >
+                  <div style={{ padding: '.35rem .6rem', borderRadius: 6, background: 'var(--bg-1)', border: '1px solid var(--border)' }}>
+                    <span className="muted">Gasto Acum. Mantenimiento: </span>
+                    <strong className="mono">{formatearTotalesPorMoneda(ficha.totalesMantPorMoneda)}</strong>
+                  </div>
+                  <div style={{ padding: '.35rem .6rem', borderRadius: 6, background: 'var(--bg-1)', border: '1px solid var(--border)' }}>
+                    <span className="muted">Gasto Acum. Repuestos: </span>
+                    <strong className="mono">{formatearTotalesPorMoneda(ficha.totalesRepPorMoneda)}</strong>
+                  </div>
+                  <div style={{ padding: '.35rem .6rem', borderRadius: 6, background: 'color-mix(in srgb, var(--primary) 10%, var(--bg-1))', border: '1px solid color-mix(in srgb, var(--primary) 35%, var(--border))' }}>
+                    <span className="muted">Total Unidad: </span>
+                    <strong className="mono" style={{ color: 'var(--primary)' }}>{formatearTotalesPorMoneda(ficha.totalesConsolidadosPorMoneda)}</strong>
+                  </div>
+                </div>
+              )}
+
               {esMant ? (
                 <>
                   {!ficha.mantenimientos.length ? (
@@ -1362,8 +1584,10 @@ export function ReporteDinamicoBitacoraModal({
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}>
                             <span className="muted mono" style={{ fontSize: '.8rem' }}>{fmtFechaCorta(reg.fecha)}</span>
-                            <strong className="mono" style={{ color: reg.costoServicio != null ? 'var(--primary)' : 'var(--text-muted)', fontSize: '.95rem' }}>
-                              {reg.costoServicio != null ? fmtMontoMoneda(reg.costoServicio, reg.moneda) : 'Sin costo'}
+                            <strong className="mono" style={{ color: reg.costoServicio != null || reg.costoServicioBs != null ? 'var(--primary)' : 'var(--text-muted)', fontSize: '.92rem' }}>
+                              {reg.costoServicio != null || reg.costoServicioBs != null
+                                ? fmtMontoDual(reg.costoServicio, reg.moneda, reg.costoServicioBs)
+                                : 'Sin costo'}
                             </strong>
                             {canWrite && reg.esHistorico && reg.historicoId && (
                               <>
@@ -1399,8 +1623,25 @@ export function ReporteDinamicoBitacoraModal({
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.35rem .75rem', fontSize: '.79rem', borderTop: '1px dashed var(--border)', paddingTop: '.4rem' }}>
                           <div><span className="muted">Taller / mecánico:</span> <strong>{reg.tallerOMecanico || '—'}</strong></div>
                           <div><span className="muted">Solicitado por:</span> <strong>{reg.solicitadoPor || '—'}</strong></div>
+                          {reg.autorizadoPor && (
+                            <div><span className="muted">Autorizado por:</span> <strong>{reg.autorizadoPor}</strong></div>
+                          )}
                           <div><span className="muted">Analista solicitud:</span> <strong>{reg.analistaSolicitud || '—'}</strong></div>
                           <div><span className="muted">N° Comprobante (Tesorería):</span> <strong className="mono">{reg.numeroComprobantePago || '—'}</strong></div>
+                          {reg.numeroFactura && (
+                            <div><span className="muted">N° Factura:</span> <strong className="mono">{reg.numeroFactura}</strong></div>
+                          )}
+                          {(reg.kilometraje != null || reg.horometro != null) && (
+                            <div>
+                              <span className="muted">Lectura al servicio:</span>{' '}
+                              <strong className="mono">
+                                {[
+                                  reg.kilometraje != null ? `${reg.kilometraje.toLocaleString('es-VE')} km` : '',
+                                  reg.horometro != null ? `${reg.horometro.toLocaleString('es-VE')} h` : '',
+                                ].filter(Boolean).join(' · ')}
+                              </strong>
+                            </div>
+                          )}
                           {reg.datosPago?.metodoTexto && (
                             <div style={{ gridColumn: '1 / -1' }}>
                               <span className="muted">Datos del pago:</span> {reg.datosPago.metodoTexto}
@@ -1524,8 +1765,8 @@ export function ReporteDinamicoBitacoraModal({
                             )}
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem' }}>
-                            <strong className="mono" style={{ color: 'var(--primary)', fontSize: '.98rem' }}>
-                              {reg.total != null ? fmtMontoMoneda(reg.total, reg.moneda) : '—'}
+                            <strong className="mono" style={{ color: 'var(--primary)', fontSize: '.94rem' }}>
+                              {fmtMontoDual(reg.total, reg.moneda, reg.totalBs)}
                             </strong>
                             {canWrite && reg.esHistorico && reg.historicoId && (
                               <>
@@ -1558,6 +1799,9 @@ export function ReporteDinamicoBitacoraModal({
                           <div><span className="muted">Solicitado por:</span> <strong>{reg.solicitadoPor || '—'}</strong></div>
                           <div><span className="muted">Analista:</span> <strong>{reg.analistaSolicitud || '—'}</strong></div>
                           <div><span className="muted">N° Comprobante (Tesorería):</span> <strong className="mono">{reg.numeroComprobantePago || '—'}</strong></div>
+                          {reg.numeroFactura && (
+                            <div><span className="muted">N° Factura:</span> <strong className="mono">{reg.numeroFactura}</strong></div>
+                          )}
                           {reg.datosPago?.metodoTexto && (
                             <div style={{ gridColumn: '1 / -1' }}>
                               <span className="muted">Datos del pago:</span> {reg.datosPago.metodoTexto}
@@ -1580,17 +1824,28 @@ export function ReporteDinamicoBitacoraModal({
                             <tbody>
                               {reg.items.map((it, idx) => (
                                 <tr key={idx} title={formatearLineaFacturaRepuesto(it)}>
-                                  <td><strong>- {it.descripcion.toUpperCase()}</strong></td>
+                                  <td>
+                                    <strong>- {it.descripcion.toUpperCase()}</strong>
+                                    {(it.categoria || it.marca || it.numeroFactura) && (
+                                      <div className="muted" style={{ fontSize: '.71rem', marginTop: 1 }}>
+                                        {[
+                                          it.categoria || '',
+                                          it.marca ? `Marca: ${it.marca}` : '',
+                                          it.numeroFactura ? `Fact. #${it.numeroFactura}` : '',
+                                        ].filter(Boolean).join(' · ')}
+                                      </div>
+                                    )}
+                                  </td>
                                   <td className="mono" style={{ textAlign: 'right' }}>{it.cantidad.toLocaleString('es-VE', { maximumFractionDigits: 2 })}</td>
                                   <td style={{ textAlign: 'center' }}>{it.unidad}</td>
-                                  <td className="mono" style={{ textAlign: 'right' }}>{it.precioUnitario != null ? fmtMontoMoneda(it.precioUnitario, it.moneda) : '—'}</td>
-                                  <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{it.subtotal != null ? fmtMontoMoneda(it.subtotal, it.moneda) : '—'}</td>
+                                  <td className="mono" style={{ textAlign: 'right' }}>{fmtMontoDual(it.precioUnitario, it.moneda, it.precioUnitarioBs)}</td>
+                                  <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{fmtMontoDual(it.subtotal, it.moneda, it.subtotalBs)}</td>
                                 </tr>
                               ))}
                               <tr>
                                 <td colSpan={4} style={{ textAlign: 'right', fontWeight: 700 }}>TOTAL</td>
                                 <td className="mono" style={{ textAlign: 'right', fontWeight: 800, color: 'var(--primary)' }}>
-                                  {reg.total != null ? fmtMontoMoneda(reg.total, reg.moneda) : '—'}
+                                  {fmtMontoDual(reg.total, reg.moneda, reg.totalBs)}
                                 </td>
                               </tr>
                             </tbody>

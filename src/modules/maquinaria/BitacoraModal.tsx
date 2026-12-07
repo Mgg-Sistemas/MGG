@@ -66,6 +66,12 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
   const [consumibles, setConsumibles] = useState('');
   const [mecanico, setMecanico] = useState('');
   const [ubicacion, setUbicacion] = useState(equipo.ubicacion ?? '');
+  const [refPago, setRefPago] = useState('');
+  const [numeroFactura, setNumeroFactura] = useState('');
+  const [monto, setMonto] = useState('');
+  const [moneda, setMoneda] = useState('USD');
+  const [solicitadoPor, setSolicitadoPor] = useState('');
+  const [autorizadoPor, setAutorizadoPor] = useState('');
   // 12-11-2026: fotos del mantenimiento (se ven en la vista previa del registro). Necesitan
   // la columna nueva de la migración de entregas del almacén: sin ella no se ofrecen.
   const [fotos, setFotos] = useState<File[]>([]);
@@ -99,15 +105,18 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
 
   function limpiar() {
     setPieza(''); setHorometro(''); setKilometraje(''); setAlertaKm(''); setAceite(''); setRefrigerante(''); setGasoil(''); setTrabajo(''); setConsumibles(''); setMecanico('');
+    setRefPago(''); setNumeroFactura(''); setMonto(''); setMoneda('USD'); setSolicitadoPor(''); setAutorizadoPor('');
     setFecha(new Date().toISOString().slice(0, 10)); setTipo('cambio_aceite'); setUbicacion(equipo.ubicacion ?? ''); setFotos([]);
   }
 
   function abrirEdicion(r: MantenimientoCalc) {
-    const t = (v: number | null) => (v == null ? '' : String(v));
+    const t = (v: number | null | undefined) => (v == null ? '' : String(v));
     setFecha(String(r.fecha).slice(0, 10)); setTipo(r.tipo ?? 'otro'); setPieza(r.pieza ?? '');
     setHorometro(t(r.horometro)); setKilometraje(t(r.kilometraje)); setAlertaKm(t(r.alerta_km));
     setAceite(t(r.aceite_lts)); setRefrigerante(t(r.refrigerante_lts)); setGasoil(t(r.gasoil_lts));
     setTrabajo(r.trabajo ?? ''); setConsumibles(r.consumibles ?? ''); setMecanico(r.mecanico ?? ''); setUbicacion(r.ubicacion ?? '');
+    setRefPago(r.ref_pago ?? ''); setNumeroFactura(r.numero_factura ?? ''); setMonto(t(r.monto)); setMoneda(r.moneda || 'USD');
+    setSolicitadoPor(r.solicitado_por ?? ''); setAutorizadoPor(r.autorizado_por ?? '');
     setEditando(r); setShowForm(true); setFormKey((k) => k + 1);
   }
 
@@ -132,6 +141,12 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
         gasoil_lts: gasoil === '' ? null : Number(gasoil),
         trabajo: trabajo || null, consumibles: consumibles || null,
         mecanico: mecanico || null, ubicacion: ubicacion || null,
+        ref_pago: refPago || null,
+        numero_factura: numeroFactura || null,
+        monto: monto === '' ? null : Number(monto),
+        moneda: moneda || 'USD',
+        solicitado_por: solicitadoPor || null,
+        autorizado_por: autorizadoPor || null,
       };
       // Las fotos se suben primero; la columna solo se manda si hay fotos nuevas.
       const subidas = fotos.length ? await subirFotosMantenimiento(equipo.id, fotos) : [];
@@ -322,6 +337,41 @@ export function BitacoraModal({ equipo, canWrite, actor, actorName, onClose, reg
           <div className="form-grid">
             <div className="form-row"><label>Consumibles utilizados</label><input className="input" name="bit-consumibles" defaultValue={consumibles} onChange={(e) => setConsumibles(e.target.value)} /></div>
             <div className="form-row"><label>Ubicación</label><input className="input" name="bit-ubicacion" defaultValue={ubicacion} onChange={(e) => { e.target.value = e.target.value.toUpperCase(); setUbicacion(e.target.value); }} /></div>
+          </div>
+          <div style={{ borderTop: '1px dashed var(--border)', margin: '.45rem 0', paddingTop: '.45rem' }}>
+            <div className="muted" style={{ fontSize: '.74rem', fontWeight: 700, marginBottom: '.35rem' }}>💳 Pago, factura y autorización (opcional)</div>
+            <div className="form-grid">
+              <div className="form-row">
+                <label>N° de ref. de pago</label>
+                <input className="input mono" name="bit-ref-pago" defaultValue={refPago} onChange={(e) => setRefPago(e.target.value)} placeholder="Ej. 36690608 · Ref. Bs / ID Binance" />
+              </div>
+              <div className="form-row">
+                <label>N° de factura</label>
+                <input className="input mono" name="bit-num-factura" defaultValue={numeroFactura} onChange={(e) => setNumeroFactura(e.target.value)} placeholder="Ej. 5751, 3374…" />
+              </div>
+            </div>
+            <div className="form-grid">
+              <div className="form-row">
+                <label>Monto</label>
+                <div style={{ display: 'flex', gap: '.35rem' }}>
+                  <input className="input mono" style={{ flex: 1 }} name="bit-monto" type="number" min={0} step="0.01" defaultValue={monto} onChange={(e) => setMonto(e.target.value)} placeholder="0.00" />
+                  <select className="input" style={{ width: 92 }} value={moneda} onChange={(e) => setMoneda(e.target.value)}>
+                    <option value="USD">USD ($)</option>
+                    <option value="Bs">Bs</option>
+                    <option value="EUR">EUR (€)</option>
+                    <option value="USDT">USDT</option>
+                  </select>
+                </div>
+              </div>
+              <div className="form-row">
+                <label>Quién hizo la solicitud</label>
+                <input className="input" name="bit-solicitado-por" defaultValue={solicitadoPor} onChange={(e) => { e.target.value = e.target.value.toUpperCase(); setSolicitadoPor(e.target.value); }} placeholder="Nombre de quien solicitó el servicio" />
+              </div>
+            </div>
+            <div className="form-row">
+              <label>Quién autorizó</label>
+              <input className="input" name="bit-autorizado-por" defaultValue={autorizadoPor} onChange={(e) => { e.target.value = e.target.value.toUpperCase(); setAutorizadoPor(e.target.value); }} placeholder="Nombre de quien autorizó el servicio" />
+            </div>
           </div>
           {conFotos && (
             <div className="form-row">

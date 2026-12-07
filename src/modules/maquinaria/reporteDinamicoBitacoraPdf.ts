@@ -225,10 +225,13 @@ function dibujarPlacaEquipoPdf(doc: JsPDF, eq: MaquinariaEquipo, y: number): num
     doc.text(pdfSafe(doc.splitTextToSize(metaLinea, maxTxtW)[0] ?? ''), xTxt, y + 19.5);
   }
 
-  // Serial / Encargado abajo
+  // Serial NIV / Serial Motor / Combustible / Encargado abajo
+  const eqExt = eq as MaquinariaEquipo & { motor_serial?: string | null; estado_operativo?: string | null };
   const subMeta = [
-    eq.serial ? `Serial/PIN: ${eq.serial}` : '',
-    eq.encargado_responsable ? `Encargado: ${eq.encargado_responsable}` : '',
+    eq.serial ? `NIV: ${eq.serial}` : '',
+    eqExt.motor_serial ? `Motor: ${eqExt.motor_serial}` : '',
+    eq.combustible ? `Comb.: ${eq.combustible}` : '',
+    eq.encargado_responsable ? `Resp.: ${eq.encargado_responsable}` : '',
   ].filter(Boolean).join('  ·  ');
   if (subMeta) {
     doc.setFont('helvetica', 'normal');
@@ -255,13 +258,17 @@ function dibujarFichaMantenimiento(
     y = 18;
   }
 
-  const facturaTexto = reg.facturas.length
-    ? reg.facturas.map((f) => f.nombre).join(', ')
-    : 'Sin factura adjunta';
+  const facturaTexto = [
+    reg.numeroFactura ? `N° ${reg.numeroFactura}` : '',
+    reg.facturas.length ? reg.facturas.map((f) => f.nombre).join(', ') : '',
+  ].filter(Boolean).join(' · ') || 'Sin factura adjunta';
 
-  const costoTexto = reg.costoServicio != null
-    ? fmtMontoMoneda(reg.costoServicio, reg.moneda)
-    : 'Sin costo registrado';
+  const partesCosto: string[] = [];
+  if (reg.costoServicio != null) partesCosto.push(fmtMontoMoneda(reg.costoServicio, reg.moneda));
+  if (reg.costoServicioBs != null && (reg.costoServicio == null || reg.moneda !== 'Bs')) {
+    partesCosto.push(fmtMontoMoneda(reg.costoServicioBs, 'Bs'));
+  }
+  const costoTexto = partesCosto.length ? partesCosto.join(' / ') : 'Sin costo registrado';
 
   const comprobanteTexto = reg.numeroComprobantePago
     ? reg.numeroComprobantePago
@@ -292,8 +299,8 @@ function dibujarFichaMantenimiento(
     [
       { content: 'Solicitado por', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
       { content: pdfSafe(reg.solicitadoPor || '—') },
-      { content: 'Analista de solicitud', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
-      { content: pdfSafe(reg.analistaSolicitud || '—') },
+      { content: reg.autorizadoPor ? 'Autorizado / Analista' : 'Analista de solicitud', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
+      { content: pdfSafe([reg.autorizadoPor ? `Aut.: ${reg.autorizadoPor}` : '', reg.analistaSolicitud || ''].filter(Boolean).join(' · ') || '—') },
     ],
     [
       { content: 'N° Comprobante (Tesorería)', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
@@ -370,6 +377,11 @@ function dibujarFichaRepuestos(
     reg.proveedor ? `PROVEEDOR: ${reg.proveedor.toUpperCase()}` : '',
   ].filter(Boolean).join('   |   ');
 
+  const facturaCabTexto = [
+    reg.numeroFactura ? `N° ${reg.numeroFactura}` : '',
+    reg.facturas.length ? reg.facturas.map((f) => f.nombre).join(', ') : '',
+  ].filter(Boolean).join(' · ') || 'Sin factura adjunta';
+
   // Bloque de cabecera de la factura
   autoTable(doc, {
     startY: y,
@@ -391,8 +403,8 @@ function dibujarFichaRepuestos(
       [
         { content: 'Datos del pago', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
         { content: pdfSafe(reg.datosPago?.metodoTexto || '—') },
-        { content: 'Factura', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
-        { content: pdfSafe(reg.facturas.length ? reg.facturas.map((f) => f.nombre).join(', ') : 'Sin factura adjunta') },
+        { content: 'N° Factura / soporte', styles: { fontStyle: 'bold', fillColor: FONDO_ETIQ } },
+        { content: pdfSafe(facturaCabTexto) },
       ],
     ],
     theme: 'grid',
@@ -403,18 +415,46 @@ function dibujarFichaRepuestos(
 
   y = finalY(doc);
 
-  // Tabla estilo factura: DESCRIPCIÓN DE LOS REPUESTOS E INSUMOS
-  const cuerpoItems = reg.items.map((it) => [
-    pdfSafe(`- ${it.descripcion.toUpperCase()}`),
-    it.cantidad.toLocaleString('es-VE', { maximumFractionDigits: 2 }),
-    pdfSafe(it.unidad.toUpperCase()),
-    pdfSafe(it.precioUnitario != null ? fmtMontoMoneda(it.precioUnitario, it.moneda) : '—'),
-    pdfSafe(it.subtotal != null ? fmtMontoMoneda(it.subtotal, it.moneda) : '—'),
-  ]);
+  // Tabla estilo factura: DESCRIPCIÓN DE LOS REPUESTOS E INSUMOS (soporta doble moneda $ + Bs, categoría, marca y N° fact.)
+  const cuerpoItems = reg.items.map((it) => {
+    const metaExtra = [
+      it.categoria ? it.categoria : '',
+      it.marca ? `Marca: ${it.marca}` : '',
+      it.numeroFactura ? `Fact. #${it.numeroFactura}` : '',
+    ].filter(Boolean).join(' · ');
+    const descCompleta = metaExtra
+      ? `- ${it.descripcion.toUpperCase()}\n  (${metaExtra})`
+      : `- ${it.descripcion.toUpperCase()}`;
+
+    const pUnitPartes: string[] = [];
+    if (it.precioUnitario != null) pUnitPartes.push(fmtMontoMoneda(it.precioUnitario, it.moneda));
+    if (it.precioUnitarioBs != null && (it.precioUnitario == null || it.moneda !== 'Bs')) {
+      pUnitPartes.push(fmtMontoMoneda(it.precioUnitarioBs, 'Bs'));
+    }
+    const subPartes: string[] = [];
+    if (it.subtotal != null) subPartes.push(fmtMontoMoneda(it.subtotal, it.moneda));
+    if (it.subtotalBs != null && (it.subtotal == null || it.moneda !== 'Bs')) {
+      subPartes.push(fmtMontoMoneda(it.subtotalBs, 'Bs'));
+    }
+
+    return [
+      pdfSafe(descCompleta),
+      it.cantidad.toLocaleString('es-VE', { maximumFractionDigits: 2 }),
+      pdfSafe(it.unidad.toUpperCase()),
+      pdfSafe(pUnitPartes.length ? pUnitPartes.join('\n') : '—'),
+      pdfSafe(subPartes.length ? subPartes.join('\n') : '—'),
+    ];
+  });
+
+  const totPartes: string[] = [];
+  if (reg.total != null) totPartes.push(fmtMontoMoneda(reg.total, reg.moneda));
+  if (reg.totalBs != null && (reg.total == null || reg.moneda !== 'Bs')) {
+    totPartes.push(fmtMontoMoneda(reg.totalBs, 'Bs'));
+  }
 
   const filaTotal = [
     { content: 'TOTAL REPUESTOS E INSUMOS', colSpan: 4, styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: TINTA } },
-    { content: pdfSafe(reg.total != null ? fmtMontoMoneda(reg.total, reg.moneda) : '—'), styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: NARANJA } },
+    { content: pdfSafe(totPartes.length ? totPartes.join('\n') : '—'), styles: { fontStyle: 'bold', halign: 'right', fillColor: FONDO_TOTAL, textColor: NARANJA } },
   ];
 
   autoTable(doc, {
@@ -558,6 +598,9 @@ export async function generarReporteDinamicoBitacoraPdf(opts: OpcionesPdfReporte
         for (const reg of ficha.mantenimientos) {
           y = dibujarFichaMantenimiento(doc, autoTable, reg, y);
           montosGlobales.push({ monto: reg.costoServicio, moneda: reg.moneda });
+          if (reg.costoServicioBs != null && (reg.costoServicio == null || reg.moneda !== 'Bs')) {
+            montosGlobales.push({ monto: reg.costoServicioBs, moneda: 'Bs' });
+          }
           for (const fac of reg.facturas) {
             facturasParaAnexo.push({ equipo: ficha.equipo.equipo, ref: [reg.codigo, reg.codigoReferencia].filter(Boolean).join(' · ') || fmtFechaCorta(reg.fecha), adj: fac });
           }
@@ -588,6 +631,9 @@ export async function generarReporteDinamicoBitacoraPdf(opts: OpcionesPdfReporte
         for (const reg of ficha.repuestos) {
           y = dibujarFichaRepuestos(doc, autoTable, reg, y);
           montosGlobales.push({ monto: reg.total, moneda: reg.moneda });
+          if (reg.totalBs != null && (reg.total == null || reg.moneda !== 'Bs')) {
+            montosGlobales.push({ monto: reg.totalBs, moneda: 'Bs' });
+          }
           for (const fac of reg.facturas) {
             facturasParaAnexo.push({ equipo: ficha.equipo.equipo, ref: [reg.codigo, reg.codigoReferencia].filter(Boolean).join(' · ') || fmtFechaCorta(reg.fecha), adj: fac });
           }

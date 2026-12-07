@@ -448,4 +448,80 @@ describe('reporteDinamicoBitacora', () => {
     }
     expect(nombre).toContain('Repuestos e Insumos');
   });
+
+  it('soporta campos completos de Drive: doble moneda ($ y Bs), N° factura, Km al servicio, categoría/marca y totales consolidados', () => {
+    const ctx = crearContextoBase();
+    (ctx.equipos[0] as MaquinariaEquipo & { motor_serial?: string }).motor_serial = 'KW162FMJ*H5M84918*';
+    ctx.historicos = [
+      {
+        id: 'h-drv-1',
+        tipo_reporte: 'mantenimiento_servicio',
+        equipo_id: 'eq-1',
+        fecha: '2026-11-23',
+        tipo_mantenimiento: 'PREVENTIVO',
+        servicio_realizado: 'Cambio de aceite',
+        taller_o_mecanico: 'Motos Guayana RR, C.A',
+        costo: 25,
+        costo_bs: 22995.5,
+        moneda: 'USD',
+        kilometraje: 7976.5,
+        numero_factura: '3374',
+        numero_comprobante: '36690608',
+      },
+      {
+        id: 'h-drv-2',
+        tipo_reporte: 'repuestos_insumos',
+        equipo_id: 'eq-1',
+        fecha: '2026-11-02',
+        proveedor: 'Corporacion Motorie',
+        costo: 19,
+        costo_bs: 135153.05,
+        moneda: 'USD',
+        numero_factura: '95',
+        numero_comprobante: '37428372',
+        items: [
+          {
+            descripcion: 'Lubricante p/cadena c4 motul',
+            categoria: 'Lubricantes',
+            marca: 'Motul',
+            numeroFactura: '95',
+            cantidad: 1,
+            unidad: 'UND',
+            precioUnitario: 19,
+            subtotal: 19,
+            moneda: 'USD',
+          },
+        ],
+      },
+    ];
+
+    const fichasMant = ensamblarFichasReporteDinamico(ctx, {
+      ...FILTRO_REPORTE_DINAMICO_INICIAL,
+      tipoReporte: 'mantenimiento_servicio',
+      alcance: 'todos',
+      busqueda: '3374 KW162FMJ',
+    });
+    expect(fichasMant).toHaveLength(1);
+    const regMant = fichasMant[0].mantenimientos[0];
+    expect(regMant.numeroFactura).toBe('3374');
+    expect(regMant.kilometraje).toBe(7976.5);
+    expect(regMant.costoServicio).toBe(25);
+    expect(regMant.costoServicioBs).toBe(22995.5);
+    expect(fichasMant[0].totalesMantPorMoneda).toEqual({ USD: 25, Bs: 22995.5 });
+
+    const fichasRep = ensamblarFichasReporteDinamico(ctx, {
+      ...FILTRO_REPORTE_DINAMICO_INICIAL,
+      tipoReporte: 'repuestos_insumos',
+      alcance: 'todos',
+      busqueda: 'Motul Lubricantes 37428372',
+    });
+    expect(fichasRep).toHaveLength(1);
+    const regRep = fichasRep[0].repuestos[0];
+    expect(regRep.numeroFactura).toBe('95');
+    expect(regRep.total).toBe(19);
+    expect(regRep.totalBs).toBe(135153.05);
+    expect(regRep.items[0].categoria).toBe('Lubricantes');
+    expect(regRep.items[0].marca).toBe('Motul');
+    expect(fichasRep[0].totalesConsolidadosPorMoneda).toEqual({ USD: 19, Bs: 135153.05 });
+  });
 });

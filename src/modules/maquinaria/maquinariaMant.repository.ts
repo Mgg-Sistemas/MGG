@@ -69,6 +69,13 @@ export interface MantenimientoMaquinaria {
   fotos?: { path: string; filename: string }[] | null;
   /** 12-11-2026: la entrega del almacén de la que salió este registro. */
   entrega_id?: string | null;
+  /** 07-12-2026: datos administrativos de pago, factura y autorización desde Bitácora. */
+  ref_pago?: string | null;
+  numero_factura?: string | null;
+  monto?: number | null;
+  moneda?: string | null;
+  solicitado_por?: string | null;
+  autorizado_por?: string | null;
 }
 
 /** Registro con los campos derivados (horas trabajadas + consumo Lts/h). */
@@ -125,6 +132,12 @@ function sanitize(input: MantenimientoInput): Record<string, unknown> {
     gasoil_lts: num(input.gasoil_lts),
     trabajo: v(input.trabajo), consumibles: v(input.consumibles),
     mecanico: v(input.mecanico), ubicacion: v(input.ubicacion), observacion: v(input.observacion),
+    ...(input.ref_pago !== undefined ? { ref_pago: v(input.ref_pago) } : {}),
+    ...(input.numero_factura !== undefined ? { numero_factura: v(input.numero_factura) } : {}),
+    ...(input.monto !== undefined ? { monto: num(input.monto) } : {}),
+    ...(input.moneda !== undefined ? { moneda: v(input.moneda) || 'USD' } : {}),
+    ...(input.solicitado_por !== undefined ? { solicitado_por: v(input.solicitado_por) } : {}),
+    ...(input.autorizado_por !== undefined ? { autorizado_por: v(input.autorizado_por) } : {}),
     // Columnas nuevas (12-11-2026): solo se mandan si vienen, así la bitácora sigue
     // funcionando aunque la migración de entregas del almacén no esté aplicada.
     ...(input.tipos !== undefined ? { tipos: input.tipos?.length ? input.tipos : null } : {}),
