@@ -40,10 +40,40 @@ export function calcPesoPuroSn(prom: number | null | undefined, pesoCasiterita: 
   return prom == null ? null : round2((num(prom) * num(pesoCasiterita)) / 100);
 }
 
+export const SIN_RECEPCION = 'SIN RECEPCIÓN';
+
+/** Normaliza un N° de recepción: "78", "#78", "Recepción 78" → "#78". */
+export function normalizarRecepcion(v: string | null | undefined): string | null {
+  const s = (v ?? '').toString().trim();
+  if (!s) return null;
+  const soloNum = s.match(/^(?:recepci[oó]n\s*)?#?\s*(\d+)$/i);
+  if (soloNum) return `#${soloNum[1]}`;
+  return s.toUpperCase();
+}
+
+/** Devuelve el N° de recepción de una fila (columna `recepcion` o respaldo en `nota`). */
+export function recepcionDeFila(d: { recepcion?: string | null; nota?: string | null }): string {
+  const directa = normalizarRecepcion(d.recepcion);
+  if (directa) return directa;
+  const m = (d.nota ?? '').match(/recepci[oó]n\s*#?\s*(\d+)/i);
+  if (m) return `#${m[1]}`;
+  return SIN_RECEPCION;
+}
+
+/** Clave numérica para ordenar recepciones (#72 < #74 < ... < #100 < sin recepción). */
+export function ordenRecepcion(rec: string): number {
+  if (!rec || rec === SIN_RECEPCION) return Number.MAX_SAFE_INTEGER;
+  const m = rec.match(/(\d+)/);
+  return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER - 1;
+}
+
 export interface CasiteritaDetalle {
   id: string;
   grupo_id: string | null;
   cierre_id: string | null;
+  recepcion?: string | null;
+  item_orden?: number | null;
+  fecha_analisis?: string | null;
   procedencia: string;
   precinto: string | null;
   n_analisis: string | null;
@@ -67,12 +97,17 @@ export interface CasiteritaDetalle {
 export interface CasiteritaDetalleInput {
   grupo_id?: string | null;
   cierre_id?: string | null;
+  recepcion?: string | null;
+  item_orden?: number | null;
+  fecha_analisis?: string | null;
   procedencia: string;
   precinto?: string | null;
   n_analisis?: string | null;
   categoria: CasiteritaCategoria;
   cant?: number | null;
   peso_neto_kgs: number;
+  /** Permite conservar un peso casiterita exacto (ej. envase de 0,5 kg del repesaje Drive) si el usuario no cambió peso ni categoría. */
+  peso_casiterita_kgs_exacto?: number | null;
   prom_sn?: number | null;
   tasa?: number | null;
   almacen?: string | null;
@@ -83,11 +118,20 @@ function normalizar(input: CasiteritaDetalleInput) {
   const cant = num(input.cant) > 0 ? Math.floor(num(input.cant)) : 1;
   const categoria = input.categoria;
   const pesoNeto = round2(num(input.peso_neto_kgs));
-  const casiterita = calcPesoCasiterita(pesoNeto, categoria, cant);
+  const casiterita = input.peso_casiterita_kgs_exacto != null && Number.isFinite(Number(input.peso_casiterita_kgs_exacto))
+    ? round2(Number(input.peso_casiterita_kgs_exacto))
+    : calcPesoCasiterita(pesoNeto, categoria, cant);
   const prom = input.prom_sn == null || !Number.isFinite(Number(input.prom_sn)) ? null : round2(Number(input.prom_sn));
+  const itemOrden = input.item_orden != null && Number.isFinite(Number(input.item_orden)) && Number(input.item_orden) > 0
+    ? Math.floor(Number(input.item_orden))
+    : null;
+  const fechaAnalisis = input.fecha_analisis?.toString().trim() || null;
   return {
     grupo_id: input.grupo_id ?? null,
     cierre_id: input.cierre_id ?? null,
+    recepcion: normalizarRecepcion(input.recepcion),
+    item_orden: itemOrden,
+    fecha_analisis: fechaAnalisis,
     procedencia: (input.procedencia ?? '').trim().toUpperCase(),
     precinto: input.precinto?.toString().trim() || null,
     n_analisis: input.n_analisis?.toString().trim() || null,

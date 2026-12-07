@@ -149,4 +149,16 @@ describe('el filtro', () => {
       filas.filter((f) => filtrarCasiterita([f], '0').length).map((f) => f.id),
     );
   });
+
+  it('encuentra por número de recepción (#76, 76, recepcion 78 y combinado con procedencia)', () => {
+    const conRec = [
+      fila({ id: 'r1', recepcion: '#76', item_orden: 11, procedencia: 'P-MGG11-B LOS NEGRITOS AUTANA LOTE 2 SECO' }),
+      fila({ id: 'r2', recepcion: '#78', item_orden: 21, procedencia: 'SOBRANTE DE #MGG066 EXP-063' }),
+      fila({ id: 'r3', recepcion: null, nota: 'Repesaje físico · recepción #74', procedencia: 'P-MGG06- B JUAN BODEGA' }),
+    ];
+    expect(filtrarCasiterita(conRec, '#76').map((f) => f.id)).toEqual(['r1']);
+    expect(filtrarCasiterita(conRec, 'recepcion 78').map((f) => f.id)).toEqual(['r2']);
+    expect(filtrarCasiterita(conRec, '#76 autana').map((f) => f.id)).toEqual(['r1']);
+    expect(filtrarCasiterita(conRec, '#74').map((f) => f.id)).toEqual(['r3']);
+  });
 });

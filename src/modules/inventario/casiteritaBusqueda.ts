@@ -1,4 +1,4 @@
-import type { CasiteritaDetalle, CasiteritaCategoria } from './casiteritaDetalle.repository';
+import { recepcionDeFila, SIN_RECEPCION, type CasiteritaDetalle, type CasiteritaCategoria } from './casiteritaDetalle.repository';
 
 /* ============================================================
    MGG · Buscador del Inventario Detallado (SnO₂)
@@ -59,7 +59,13 @@ export function textoDeFila(d: CasiteritaDetalle, uso?: UsoDeFila): string {
     ? `usado ${usado <= total - 0.01 ? 'parcial' : 'agotado completo'}`
     : 'sin usar disponible entero';
   const coladas = (uso?.coladas ?? []).map((c) => `colada #${c.num} colada ${c.num}`).join(' ');
+  const rec = recepcionDeFila(d);
+  const recTexto = rec !== SIN_RECEPCION
+    ? `${rec} ${rec.replace(/^#/, '')} recepcion ${rec} recepcion ${rec.replace(/^#/, '')}`
+    : '';
+  const itemTexto = d.item_orden != null ? `item ${d.item_orden} #${d.item_orden}` : '';
   return normalizar([
+    recTexto, itemTexto, d.fecha_analisis,
     d.precinto, d.n_analisis, d.procedencia, d.almacen, d.nota,
     CAT_TEXTO[d.categoria] ?? d.categoria,
     d.cant,
