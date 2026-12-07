@@ -25,20 +25,20 @@ function orden(over: Partial<Orden>): Orden {
 }
 
 describe('grupoDeEstado', () => {
-  it('reparte los cuatro estados del reporte en sus renglones', () => {
-    expect(grupoDeEstado('oc_creada')).toBe('pendiente_aprobar');
+  it('incluye solo crédito y por pagar (excluye pendiente método de pago y por aprobar)', () => {
+    expect(grupoDeEstado('oc_creada')).toBeNull();
+    expect(grupoDeEstado('confirmada_metodo')).toBeNull();
     expect(grupoDeEstado('cuenta_abierta')).toBe('cuenta_abierta');
-    expect(grupoDeEstado('confirmada_metodo')).toBe('indicar_metodo');
     expect(grupoDeEstado('oc_aprobada')).toBe('por_pagar');
   });
 
   it('lo que ya no está pendiente no entra al reporte', () => {
-    for (const e of ['pendiente', 'aprobada', 'por_recibir', 'pagada', 'recibida', 'finalizada', 'anulada', 'cancelada', 'rechazada', 'desistida_proveedor']) {
+    for (const e of ['pendiente', 'aprobada', 'oc_creada', 'confirmada_metodo', 'por_recibir', 'pagada', 'recibida', 'finalizada', 'anulada', 'cancelada', 'rechazada', 'desistida_proveedor']) {
       expect(grupoDeEstado(e)).toBeNull();
     }
     expect(grupoDeEstado(null)).toBeNull();
     expect(grupoDeEstado(undefined)).toBeNull();
-    expect(grupoDeEstado(' oc_creada ')).toBe('pendiente_aprobar');
+    expect(grupoDeEstado(' oc_aprobada ')).toBe('por_pagar');
   });
 });
 
@@ -92,10 +92,10 @@ describe('montoDeOrden', () => {
 });
 
 describe('filaDeOrden', () => {
-  it('pendiente por aprobar: código de la OC, motivo y monto', () => {
-    const f = filaDeOrden(orden({ estado: 'oc_creada', codigo: 'SP-2026-0167', oc_codigo: 'OC-2026-0172', total: 8268, notas: 'COMPRA REALIZADA EN BRASIL' }), 'PROVEEDOR X');
+  it('por pagar: código de la OC, motivo y monto', () => {
+    const f = filaDeOrden(orden({ estado: 'oc_aprobada', codigo: 'SP-2026-0167', oc_codigo: 'OC-2026-0172', total: 8268, notas: 'COMPRA REALIZADA EN BRASIL' }), 'PROVEEDOR X');
     expect(f).toMatchObject({
-      grupo: 'pendiente_aprobar', tipo: 'OC', codigo: 'OC-2026-0172',
+      grupo: 'por_pagar', tipo: 'OC', codigo: 'OC-2026-0172',
       motivo: 'COMPRA REALIZADA EN BRASIL', proveedor: 'PROVEEDOR X', monto: 8268, moneda: 'USD', saldo: 8268, abonado: 0,
     });
   });
@@ -146,9 +146,9 @@ describe('filaDeDirecto', () => {
 });
 
 describe('agruparReporte', () => {
-  it('devuelve SIEMPRE los cuatro renglones, en el orden pedido, aunque estén vacíos', () => {
+  it('devuelve SIEMPRE los dos renglones permitidos (crédito y por pagar)', () => {
     const g = agruparReporte([]);
-    expect(g.map((x) => x.key)).toEqual(['pendiente_aprobar', 'cuenta_abierta', 'indicar_metodo', 'por_pagar']);
+    expect(g.map((x) => x.key)).toEqual(['cuenta_abierta', 'por_pagar']);
     expect(g.map((x) => x.titulo)).toEqual(GRUPOS_REPORTE.map((x) => x.titulo));
     expect(g.every((x) => x.filas.length === 0 && x.totalUsd === 0 && x.totalBs === 0)).toBe(true);
   });
@@ -159,6 +159,7 @@ describe('agruparReporte', () => {
       filaDeOrden(orden({ estado: 'cuenta_abierta', total: 1000, abonado_total: 0 })),
       filaDeOrden(orden({ estado: 'oc_aprobada', total: 55 })),
       filaDeOrden(orden({ estado: 'oc_aprobada', total: 9000, moneda: 'Bs' })),
+      filaDeOrden(orden({ estado: 'confirmada_metodo', total: 524 })),
       filaDeDirecto({ tipo: 'Compra directa', codigo: 'CD-1', motivo: 'X', proveedor: '—', total: 472.85, moneda: 'USD' }),
       filaDeOrden(orden({ estado: 'pagada' })),
     ].filter((f): f is NonNullable<typeof f> => f !== null);
@@ -169,12 +170,9 @@ describe('agruparReporte', () => {
     expect(credito.totalUsd).toBe(2000); // 1000 (saldo) + 1000 (sin abonos)
 
     const porPagar = g.find((x) => x.key === 'por_pagar')!;
-    expect(porPagar.filas).toHaveLength(3); // 2 OC + 1 compra directa
+    expect(porPagar.filas).toHaveLength(3); // 2 OC + 1 compra directa (confirmada_metodo excluida)
     expect(porPagar.totalUsd).toBe(527.85);
     expect(porPagar.totalBs).toBe(9000);
-
-    expect(g.find((x) => x.key === 'pendiente_aprobar')!.filas).toHaveLength(0);
-    expect(g.find((x) => x.key === 'indicar_metodo')!.filas).toHaveLength(0);
   });
 
   it('totalesPorMoneda separa $ de Bs y redondea a 2 decimales', () => {
@@ -200,7 +198,7 @@ describe('totalesTexto', () => {
   });
 
   it('un renglón vacío muestra $ 0,00 (nunca una celda en blanco)', () => {
-    expect(totalesTexto(agruparReporte([])[3])).toBe('$ 0,00');
+    expect(totalesTexto(agruparReporte([])[1])).toBe('$ 0,00');
   });
 });
 

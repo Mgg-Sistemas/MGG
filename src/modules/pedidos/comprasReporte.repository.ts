@@ -13,11 +13,12 @@ import type { Orden } from '@/shared/lib/types';
 import { listComprasPorPagar, type CompraDirecta } from './compras.repository';
 import { listServiciosPorPagar, type ServicioDirecto } from './serviciosDirectos.repository';
 import { filaDeDirecto, filaDeOrden, type DirectoReporte, type FilaReporteCompras } from './comprasReporte';
+import { tieneMetodoPagoCargado } from './ordenPagoUtils';
 
 const TABLE = 'ordenes';
 
-/** Los estados que entran al reporte (los demás ya no son una compra pendiente). */
-const ESTADOS: string[] = ['oc_creada', 'cuenta_abierta', 'confirmada_metodo', 'oc_aprobada'];
+/** Los estados que entran al reporte (solo cuentas a crédito y pendientes por pagar). */
+const ESTADOS: string[] = ['cuenta_abierta', 'oc_aprobada'];
 
 const texto = (v: unknown): string => String(v ?? '').trim();
 
@@ -42,6 +43,7 @@ export async function listReporteCompras(): Promise<FilaReporteCompras[]> {
 
   const proveedor = new Map((provs ?? []).map((p) => [String(p.id), String(p.razon_social ?? '')]));
   const deOrdenes = ordenes
+    .filter((o) => o.estado === 'cuenta_abierta' || (o.estado === 'oc_aprobada' && tieneMetodoPagoCargado({ orden: o })))
     .map((o) => filaDeOrden(o, proveedor.get(String(o.proveedor_id)) ?? '—'))
     .filter((f): f is FilaReporteCompras => f !== null);
 

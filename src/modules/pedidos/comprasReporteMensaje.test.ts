@@ -16,7 +16,7 @@ function orden(over: Partial<Orden>): Orden {
   } as Orden;
 }
 
-/** Un juego con los cuatro renglones llenos (uno de ellos en Bs). */
+/** Un juego con crédito y por pagar (y estados excluidos que deben filtrarse). */
 function reporteCompleto(): FilaReporteCompras[] {
   return [
     filaDeOrden(orden({ estado: 'oc_creada', oc_codigo: 'OC-2026-0172', total: 8268, notas: 'COMPRA EN BRASIL' })),
@@ -33,21 +33,23 @@ describe('mensajeReporteCompras', () => {
     const m = mensajeReporteCompras(reporteCompleto(), { fecha: '2026-10-19T17:32:00.000Z' });
     expect(m.startsWith('📊 *REPORTE DE COMPRAS POR RENGLÓN*')).toBe(true);
     expect(m).toContain('📅 19/10/2026');
-    expect(m).toContain('🧾 6 renglón(es) pendiente(s)');
+    expect(m).toContain('🧾 4 renglón(es) pendiente(s)');
   });
 
-  it('escribe los cuatro renglones con su emoji y su cantidad', () => {
+  it('escribe solo los renglones de crédito y por pagar con su emoji y su cantidad', () => {
     const m = mensajeReporteCompras(reporteCompleto(), { fecha: '2026-10-19T17:32:00.000Z' });
     for (const g of GRUPOS_REPORTE) expect(m).toContain(`${g.emoji} *${g.titulo}`);
-    expect(m).toContain('⏳ *PENDIENTE POR APROBAR · 1*');
+    expect(m).not.toContain('PENDIENTE POR APROBAR');
     expect(m).toContain('💳 *CUENTAS A CRÉDITO · 1*');
-    expect(m).toContain('🏦 *POR INDICAR MÉTODO DE PAGO · 1*');
+    expect(m).not.toContain('POR INDICAR MÉTODO DE PAGO');
     expect(m).toContain('💰 *POR PAGAR · 3*');
   });
 
   it('cada fila lleva su código, su motivo y su monto en su moneda', () => {
     const m = mensajeReporteCompras(reporteCompleto(), { fecha: '2026-10-19T17:32:00.000Z' });
-    expect(m).toContain('1. OC-2026-0172 · COMPRA EN BRASIL — $ 8.268,00');
+    expect(m).not.toContain('OC-2026-0172');
+    expect(m).not.toContain('OC-2026-0190');
+    expect(m).toContain('1. OC-2026-0150 · STICKERS — $ 55,00');
     expect(m).toContain('2. OC-2026-0140 · PINTURA — Bs 9.000,00');
     expect(m).toContain('3. CD-2026-0054 · CAFETERA — $ 472,85');
   });
@@ -61,7 +63,7 @@ describe('mensajeReporteCompras', () => {
   it('cierra con el TOTAL GENERAL por moneda (sin mezclar $ y Bs) y la firma', () => {
     const m = mensajeReporteCompras(reporteCompleto(), { fecha: '2026-10-19T17:32:00.000Z' });
     expect(m).toContain('💰 *TOTAL GENERAL*');
-    expect(m).toContain('$ 10.045,85  ·  Bs 9.000,00'); // 8268 + 1000 + 250 + 55 + 472,85 (el crédito suma el saldo)
+    expect(m).toContain('$ 1.527,85  ·  Bs 9.000,00'); // 1000 + 55 + 472,85 (el crédito suma el saldo)
     expect(m.trim().endsWith('🏢 *MINERAL GROUP GUAYANA C.A.*')).toBe(true);
   });
 
@@ -114,9 +116,11 @@ describe('emojis de WhatsApp', () => {
     expect(sinSelectores(mensajeReporteCompras(reporteCompleto()))).toBe(true);
   });
 
-  it('el mensaje lleva los cuatro emojis de los renglones', () => {
+  it('el mensaje lleva los emojis de los dos renglones permitidos (crédito y por pagar)', () => {
     const m = mensajeReporteCompras(reporteCompleto());
-    for (const e of ['⏳', '💳', '🏦', '💰']) expect(m).toContain(e);
+    for (const e of ['💳', '💰']) expect(m).toContain(e);
+    expect(m).not.toContain('🏦');
+    expect(m).not.toContain('⏳');
   });
 });
 

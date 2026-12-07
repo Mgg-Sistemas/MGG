@@ -69,9 +69,9 @@ export interface ContextoCompras {
 
 /** Órdenes finalizadas (compra cerrada): pagada/finalizada/recibida/por_recibir. */
 const ORDEN_FINALIZADA = new Set(['finalizada', 'pagada', 'recibida', 'por_recibir']);
-/** Órdenes pendientes (ciclo de compra abierto). */
-const ORDEN_PENDIENTE = new Set(['oc_creada', 'confirmada_metodo', 'oc_aprobada', 'cuenta_abierta', 'oc_emitida']);
-// Todo lo demás (cancelada, rechazada, revision_almacen, pendiente, aprobada…) → excluida.
+/** Órdenes pendientes (solo pendiente por pagar y cuentas a crédito; excluye pendiente método de pago y por aprobar). */
+const ORDEN_PENDIENTE = new Set(['oc_aprobada', 'cuenta_abierta']);
+// Todo lo demás (confirmada_metodo, oc_creada, cancelada, rechazada, revision_almacen, pendiente, aprobada…) → excluida.
 
 /** Clase de estado de una ORDEN (`EstadoOrden`). */
 export function clasificarEstadoOrden(estado: string): ClaseEstadoCompra {

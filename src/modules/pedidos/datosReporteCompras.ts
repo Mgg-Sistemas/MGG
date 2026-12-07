@@ -15,6 +15,7 @@ import { anticipoPendiente, METODOS_ANTICIPO, rotuloAnticipo, saldoTrasAnticipo,
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { listOrdenes } from './pedidos.repository';
+import { tieneMetodoPagoCargado } from './ordenPagoUtils';
 import type { CompraDirecta } from './compras.repository';
 import { listServiciosDirectos } from './serviciosDirectos.repository';
 import { list as listProveedores } from '@/modules/proveedores/proveedores.repository';
@@ -189,7 +190,7 @@ export async function cargarDatosReporteCompras(desde: string, hasta: string): P
     filasOrdenes,
     filasComprasPorPagar: [
       ...filasCreditosPendientes,
-      ...normalizarOrdenes(ordenesAll.filter((o) => !reportadas(o.id) && (o.estado === 'oc_aprobada' || o.estado === 'confirmada_metodo')), ctx),
+      ...normalizarOrdenes(ordenesAll.filter((o) => !reportadas(o.id) && o.estado === 'oc_aprobada' && tieneMetodoPagoCargado({ orden: o })), ctx),
       ...filasServiciosPorPagar,
     ],
     filasItems,

@@ -41,7 +41,7 @@ export function PendientesPorPagarModal({ onClose }: { onClose: () => void }) {
 
   const cargar = useCallback(async () => {
     const [r, d, c, t] = await Promise.all([
-      listOrdenesPorPagar().catch(() => [] as OrdenPorPagar[]),
+      listOrdenesPorPagar({ soloConMetodo: true }).catch(() => [] as OrdenPorPagar[]),
       cargarDirectosPorPagar().catch(() => [] as DirectoFila[]),
       listOrdenesEnCredito().catch(() => [] as OrdenPorPagar[]),
       getTasaHoy().catch(() => null),

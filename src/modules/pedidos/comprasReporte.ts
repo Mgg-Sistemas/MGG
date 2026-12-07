@@ -12,10 +12,10 @@
    ============================================================ */
 import type { Orden } from '@/shared/lib/types';
 
-/** Los cuatro renglones del reporte, en el orden en que se muestran. */
-export type GrupoReporte = 'pendiente_aprobar' | 'cuenta_abierta' | 'indicar_metodo' | 'por_pagar';
+/** Los renglones del reporte (solo crédito y por pagar). */
+export type GrupoReporte = 'cuenta_abierta' | 'por_pagar';
 
-/** Los cuatro renglones del reporte, en el orden en que se muestran. El emoji va sin
+/** Los renglones del reporte, en el orden en que se muestran. El emoji va sin
  *  el selector U+FE0F a propósito: en WhatsApp ese selector se pierde y llega un
  *  cuadrito (ver `comprasReporteMensaje.ts`).
  *
@@ -25,9 +25,7 @@ export type GrupoReporte = 'pendiente_aprobar' | 'cuenta_abierta' | 'indicar_met
  *  color (`colorTexto`), que es lo que se lee. `comprasReporte.test.ts` comprueba con
  *  la fórmula de contraste del W3C que cada par fondo/letra pasa de 4,5:1. */
 export const GRUPOS_REPORTE: { key: GrupoReporte; titulo: string; emoji: string; color: string; colorTexto: string }[] = [
-  { key: 'pendiente_aprobar', titulo: 'PENDIENTE POR APROBAR', emoji: '⏳', color: '#ffe0bd', colorTexto: '#8a4b00' },
   { key: 'cuenta_abierta', titulo: 'CUENTAS A CRÉDITO', emoji: '💳', color: '#ffd2d2', colorTexto: '#9b1c1c' },
-  { key: 'indicar_metodo', titulo: 'POR INDICAR MÉTODO DE PAGO', emoji: '🏦', color: '#e3dcff', colorTexto: '#4a37a8' },
   { key: 'por_pagar', titulo: 'POR PAGAR', emoji: '💰', color: '#d2e2ff', colorTexto: '#1e4696' },
 ];
 
@@ -41,9 +39,7 @@ export type TipoReporte = 'OC' | 'Servicio' | 'Compra directa' | 'Servicio direc
 /** Estado de una OC/servicio → renglón del reporte. `null` = no entra al reporte. */
 export function grupoDeEstado(estado: string | null | undefined): GrupoReporte | null {
   switch (String(estado ?? '').trim()) {
-    case 'oc_creada': return 'pendiente_aprobar';
     case 'cuenta_abierta': return 'cuenta_abierta';
-    case 'confirmada_metodo': return 'indicar_metodo';
     case 'oc_aprobada': return 'por_pagar';
     default: return null;
   }

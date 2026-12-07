@@ -84,9 +84,10 @@ describe('comprasMoldeable · fundamentos (T1)', () => {
     expect(clasificarEstadoOrden('pagada')).toBe('finalizada');
     expect(clasificarEstadoOrden('recibida')).toBe('finalizada');
     expect(clasificarEstadoOrden('por_recibir')).toBe('finalizada');
-    expect(clasificarEstadoOrden('oc_emitida')).toBe('pendiente');
+    expect(clasificarEstadoOrden('oc_aprobada')).toBe('pendiente');
     expect(clasificarEstadoOrden('cuenta_abierta')).toBe('pendiente');
-    expect(clasificarEstadoOrden('oc_creada')).toBe('pendiente');
+    expect(clasificarEstadoOrden('confirmada_metodo')).toBe('excluida');
+    expect(clasificarEstadoOrden('oc_creada')).toBe('excluida');
     expect(clasificarEstadoOrden('cancelada')).toBe('excluida');
     expect(clasificarEstadoOrden('rechazada')).toBe('excluida');
     expect(clasificarEstadoOrden('pendiente')).toBe('excluida'); // solicitud, no compra
