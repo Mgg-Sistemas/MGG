@@ -4,10 +4,14 @@ import { HashRouter } from 'react-router-dom';
 import { App } from './App';
 import { instalarSelectOnFocusMonto } from './shared/lib/selectOnFocus';
 import { instalarRecuperacionChunks } from './shared/lib/lazyReload';
+import { limpiarBustDeUrl } from './shared/lib/recargaDura';
 import { instalarMayusculaAutomatica } from './shared/lib/autoUpper';
 import { instalarPreviewPdf } from './shared/lib/reportPreview';
 import { registrarServiceWorkerPush } from './shared/lib/webpush';
 import './styles/index.css';
+
+// Limpia el parámetro técnico `?_v=...` tras una recarga por actualización para dejar la URL limpia.
+limpiarBustDeUrl();
 
 // Service worker de notificaciones push (solo lo REGISTRA; la suscripción, que pide
 // permiso, va tras una acción del usuario — ver shared/lib/webpush.ts / Ajustes).

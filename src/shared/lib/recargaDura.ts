@@ -39,6 +39,30 @@ export function urlConBust(href: string, ahora: number = Date.now()): string {
   }
 }
 
+/** Devuelve la URL limpia sin el parámetro `_v` (conservando otros parámetros y el hash). */
+export function urlSinBust(href: string): string {
+  try {
+    const url = new URL(href);
+    if (!url.searchParams.has(PARAM_RECARGA)) return href;
+    url.searchParams.delete(PARAM_RECARGA);
+    return url.toString();
+  } catch {
+    return href;
+  }
+}
+
+/** Limpia `_v` de la barra de direcciones tras cargar la versión nueva, sin recargar la página. */
+export function limpiarBustDeUrl(): void {
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has(PARAM_RECARGA)) return;
+    url.searchParams.delete(PARAM_RECARGA);
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  } catch {
+    /* entorno sin history */
+  }
+}
+
 /**
  * Recarga saltando la caché.
  *
