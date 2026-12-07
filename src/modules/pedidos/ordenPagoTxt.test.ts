@@ -36,7 +36,7 @@ describe('textoOrdenPago · retenciones por tipo (03-11-2026)', () => {
   it('las retenciones salen en el mensaje aunque el impuesto se pague en Bs, y con tasa muestran $ y Bs (13-11-2026)', () => {
     const rets = [{ tipo: 'IVA', modo: 'pct', valor: 75, monto: 12, moneda_pago: 'Bs' }, { tipo: 'ISLR', modo: 'monto', valor: 3, monto: 3 }];
     const l = textoOrdenPago({ ...base, total: 100, retenciones: rets, retencion_momento: 'antes' } as unknown as Orden, 'X', undefined, { tasaBs: 40 }).split('\n');
-    expect(l).toContain('💵 *Total:* $100,00 · Bs 4.000,00');
+    expect(l).toContain('💵 *Total:* $100,00');
     expect(l).toContain('🧾 *Retención IVA:* −$12,00 · Bs 480,00');
     expect(l).toContain('🧾 *Retención ISLR:* −$3,00 · Bs 120,00');
     expect(l).toContain('✅ *Neto a pagar:* $85,00 · Bs 3.400,00');
@@ -52,7 +52,7 @@ describe('textoOrdenPago · retenciones por tipo (03-11-2026)', () => {
       retencion_momento: 'antes',
     } as unknown as Orden;
     const txt = textoOrdenPago(oc, 'PROVEIND, C.A.', undefined, { tasaBs: 904.45 });
-    expect(txt).toContain('💵 *Total:* $168,78 · Bs 152.653,07');
+    expect(txt).toContain('💵 *Total:* $168,78');
     expect(txt).toContain('🧾 *Retención ISLR:* −$2,91 · Bs 2.631,95');
     expect(txt).toContain('✅ *Neto a pagar:* $165,87 · Bs 150.021,12');
     expect(txt).toContain('💱 *En Bs:* Bs 150.021,12 (tasa 904,45)');
@@ -93,10 +93,11 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
       '🏭 *Proveedor:* MAXI SHOES',
       '📝 *Detalle:* Dotación de calzado para motorizado (delivery). Para: Héctor Alagal.',
       '💵 *Total:* $79,00',
+      '',
       '💳 *Pago móvil:*',
-      '* Banco: Banco de Venezuela (0102)',
-      '* Pasaporte: P-1131881',
-      '* Tlf: 04249692172',
+      '* *Banco: Banco de Venezuela (0102)*',
+      '* *Pasaporte: P-1131881*',
+      '* *Tlf: 04249692172*',
       '🏢 *MINERAL GROUP GUAYANA C.A.*',
     ]);
   });
@@ -130,9 +131,9 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
     const t = txt({ metodo_pago: [{ metodo: 'transferencia', moneda: 'Bs', monto: 4500,
       datos: { nombre: 'JUAN PEREZ', ci: 'V-12345678', banco: '0134', cuenta: '01340123012301230123' } }] } as Partial<Orden>);
     expect(t).toContain('💳 *Transferencia:* Bs 4.500,00');
-    expect(t).toContain('* Titular: JUAN PEREZ');
-    expect(t).toContain('* Cuenta: 01340123012301230123');
-    expect(t).toContain('* Banco: Banesco (0134)');
+    expect(t).toContain('* *Titular: JUAN PEREZ*');
+    expect(t).toContain('* *Cuenta: 01340123012301230123*');
+    expect(t).toContain('* *Banco: Banesco (0134)*');
   });
 
   it('multipago: conserva los bolívares guardados y aclara su equivalente BCV', () => {
@@ -151,9 +152,9 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
       { metodo: 'binance_usdt', moneda: '$', monto: 39, datos: { email_o_id: '12345678' } },
     ] } as Partial<Orden>);
     expect(t).toContain('💳 *Zelle:* $40,00');
-    expect(t).toContain('* Correo: ana@x.com');
+    expect(t).toContain('* *Correo: ana@x.com*');
     expect(t).toContain('💳 *Binance / USDT:* $39,00');
-    expect(t).toContain('* Correo/ID: 12345678');
+    expect(t).toContain('* *Correo/ID: 12345678*');
   });
 
   it('un monto en cero no sale: Tesorería todavía no definió cuánto se paga', () => {
@@ -352,7 +353,7 @@ describe('quién solicita, quién autorizó y el analista de compras', () => {
     expect(/\uFE0F|\u200D/.test(textoOrdenPago(base, 'MAXI SHOES', personas))).toBe(false);
   });
 
-  it('versión corta incluye SP + OC, solicita, analista, nota, total y pago, omitiendo Autorizó, aprobación, entrega y cotizaciones', () => {
+  it('versión corta sale limpia (SP, OC, Requerimiento, Nota, Total, En Bs, espacio y datos de pago en negrita)', () => {
     const cots = [
       { proveedor: 'MAXI SHOES', monto: 79, elegida: true, elegidaPor: 'NAZARET SALAZAR' },
       { proveedor: 'OTRO', monto: 90, elegida: false },
@@ -368,12 +369,28 @@ describe('quién solicita, quién autorizó y el analista de compras', () => {
     expect(larga).toContain('📄 *Solicitud:* SP-2026-0126\n🔹 *ORDEN:* OC-2026-0130');
     expect(larga).toContain('👔 *Autorizó:* LEYDIS RENGEL');
     expect(larga).toContain('📊 *COTIZACIONES (2):*');
-    expect(corta).toContain('📄 *Solicitud:* SP-2026-0126\n🔹 *ORDEN:* OC-2026-0130');
-    expect(corta).toContain('🙋 *Solicita:* JAIME CAMPO');
-    expect(corta).toContain('🛒 *Analista de compras:* NAZARET SALAZAR');
-    expect(corta).toContain('📌 *Nota:* Nota D9R');
-    expect(corta).toContain('💵 *Total:* $79,00 · Bs 73.971,65');
-    expect(corta).not.toContain('Autorizó');
+    expect(corta).toBe([
+      '💸 *ORDEN PARA PAGAR*',
+      '',
+      '📄 *Solicitud:* SP-2026-0126',
+      '🔹 *ORDEN:* OC-2026-0130',
+      '👤 *Solicitado por:* JAIME CAMPO',
+      '✅ *Autorizado por:* LEYDIS RENGEL',
+      '🟢 *Requerimiento:* Normal',
+      '📌 *Nota:* Nota D9R',
+      '',
+      '💵 *Total:* $79,00',
+      '💱 *Monto en Bs:* Bs 73.971,65 (tasa BCV 936,35)',
+      '',
+      '💳 *Pago móvil:*',
+      '* *Banco: Banco de Venezuela (0102)*',
+      '* *Pasaporte: P-1131881*',
+      '* *Tlf: 04249692172*',
+      '',
+      '🏢 MINERAL GROUP GUAYANA C.A.',
+    ].join('\n'));
+    expect(corta).not.toContain('Proveedor:');
+    expect(corta).not.toContain('Analista de compras');
     expect(corta).not.toContain('Fecha de aprobación');
     expect(corta).not.toContain('COTIZACIONES');
     expect(corta).not.toContain('Entrega:');
@@ -470,7 +487,7 @@ describe('tipo de requerimiento y monto en Bs a la tasa del día (29-10-2026)', 
   it('con tasa, el total en dólares sale también en Bs con la tasa entre paréntesis', () => {
     const l = textoOrdenPago(base, 'MAXI SHOES', undefined, { tasaBs: 36.5 }).split('\n');
     const i = l.findIndex((x) => x.startsWith('💵 *Total:*'));
-    expect(l[i]).toBe('💵 *Total:* $79,00 · Bs 2.883,50');
+    expect(l[i]).toBe('💵 *Total:* $79,00');
     expect(l[i + 1]).toBe('💱 *En Bs:* Bs 2.883,50 (tasa 36,50)');
   });
 
@@ -567,5 +584,45 @@ describe('ciRifTxt · cédula y RIF con su letra (04-11-2026)', () => {
   it('lo que no se entiende sale tal cual', () => {
     expect(ciRifTxt('sin dato')).toEqual({ etiqueta: 'CI/RIF', valor: 'sin dato' });
     expect(ciRifTxt('')).toBeNull();
+  });
+});
+
+describe('versión corta de WhatsApp (07-12-2026)', () => {
+  it('incluye SP, OC, Solicitado por, Autorizado por, Requerimiento, Nota, Total sin Bs repetido, Monto en Bs, espacio y datos en negrita', () => {
+    const ordenCorta = {
+      ...base,
+      codigo: 'SP-2026-0755',
+      oc_codigo: 'OC-2026-0333',
+      urgente: false,
+      notas: 'SOLICITUD DE GRASA INDUSTRIAL',
+      total: 1421,
+      moneda: 'USD',
+      metodo_pago: [{
+        metodo: 'transferencia',
+        datos: {
+          nombre: 'AUTO RESPUESTOS Y ACCESORIOS FLORIDA',
+          ci: 'J-40778442-0',
+          banco: '0134',
+          cuenta: '01340348183481087331',
+        },
+      }],
+    } as unknown as Orden;
+
+    const msg = textoOrdenPago(
+      ordenCorta,
+      'AUTO RESPUESTOS Y ACCESORIOS FLORIDA',
+      { solicita: 'KEIMER VALERO', autorizo: 'WENDY LOZADA', analista: 'KELVIN PEÑA' },
+      { tasaBs: 936.35, version: 'corta' },
+    );
+
+    expect(msg).toContain('💸 *ORDEN PARA PAGAR*');
+    expect(msg).toContain('📄 *Solicitud:* SP-2026-0755\n🔹 *ORDEN:* OC-2026-0333');
+    expect(msg).toContain('👤 *Solicitado por:* KEIMER VALERO\n✅ *Autorizado por:* WENDY LOZADA');
+    expect(msg).toContain('💵 *Total:* $1.421,00\n💱 *Monto en Bs:* Bs 1.330.553,35 (tasa BCV 936,35)\n\n💳 *Transferencia:*');
+    expect(msg).toContain('* *Titular: AUTO RESPUESTOS Y ACCESORIOS FLORIDA*');
+    expect(msg).toContain('* *RIF: J-40778442-0*');
+    expect(msg).toContain('* *Banco: Banesco (0134)*');
+    expect(msg).toContain('* *Cuenta: 01340348183481087331*');
+    expect(msg).toContain('🏢 MINERAL GROUP GUAYANA C.A.');
   });
 });

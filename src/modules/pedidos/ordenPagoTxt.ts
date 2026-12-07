@@ -70,11 +70,11 @@ export function ciRifTxt(v: string | null | undefined): { etiqueta: 'CI' | 'RIF'
   return { etiqueta: 'RIF', valor: `${letra}-${digitos}` };
 }
 
-/** Los datos del beneficiario, uno por renglón: el archivo se lee para TIPEAR el pago. */
+/** Los datos del beneficiario, uno por renglón, en negrita: el archivo se lee para TIPEAR el pago. */
 function datosPago(metodo: string, d: Record<string, string> = {}): string[] {
   const out: string[] = [];
-  const add = (k: string, v?: string | null) => { if (v && String(v).trim()) out.push(`* ${k}: ${String(v).trim()}`); };
-  const addCi = (v?: string | null) => { const c = ciRifTxt(v); if (c) out.push(`* ${c.etiqueta}: ${c.valor}`); };
+  const add = (k: string, v?: string | null) => { if (v && String(v).trim()) out.push(`* *${k}: ${String(v).trim()}*`); };
+  const addCi = (v?: string | null) => { const c = ciRifTxt(v); if (c) out.push(`* *${c.etiqueta}: ${c.valor}*`); };
   if (metodo === 'pago_movil') {
     add('Banco', bancoTxt(d.banco)); addCi(d.ci_rif); add('Tlf', d.telefono);
   } else if (metodo === 'transferencia') {
@@ -230,22 +230,34 @@ export function textoOrdenPago(
   const solCodigo = String(opts?.solicitudCodigo ?? orden.codigo ?? '').trim();
 
   const L: string[] = [];
+  if (esCorta) {
+    L.push(esCuentaCredito(orden) ? '🧾 *COMPRA A CRÉDITO*' : '💸 *ORDEN PARA PAGAR*', '');
+  }
   // Indicar SP/SS con su respectiva OC/CS cuando ambos códigos están presentes y difieren.
   if (solCodigo && orden.oc_codigo && solCodigo !== ordenCodigo) {
     L.push(`📄 *Solicitud:* ${solCodigo}`);
   }
   L.push(`🔹 *ORDEN:* ${ordenCodigo}`);
+  if (esCorta) {
+    const sol = (personas?.solicita ?? '').trim();
+    const aut = (personas?.autorizo ?? '').trim();
+    if (sol) L.push(`👤 *Solicitado por:* ${sol}`);
+    if (aut) L.push(`✅ *Autorizado por:* ${aut}`);
+  }
   L.push(lineaRequerimiento(orden));
-  L.push(`🏭 *Proveedor:* ${proveedorNombre || '—'}`);
-  if (detalle) L.push(`📝 *Detalle:* ${detalle}`);
+  if (!esCorta) L.push(`🏭 *Proveedor:* ${proveedorNombre || '—'}`);
+  if (detalle && (!esCorta || !nota)) L.push(`📝 *Detalle:* ${detalle}`);
   if (nota) L.push(`📌 *Nota:* ${nota.replace(/\s*\r?\n\s*/g, ' ')}`);
-  L.push(...lineasPersonas(esCorta ? { solicita: personas?.solicita, analista: personas?.analista } : personas));
-  // Cuándo la aprobó el Gerente (03-11-2026, solo en versión larga).
-  if (!esCorta && orden.oc_aprobada_en) L.push(`📅 *Fecha de aprobación:* ${dateTime(orden.oc_aprobada_en)}`);
+  if (!esCorta) {
+    L.push(...lineasPersonas(personas));
+    // Cuándo la aprobó el Gerente (03-11-2026, solo en versión larga).
+    if (orden.oc_aprobada_en) L.push(`📅 *Fecha de aprobación:* ${dateTime(orden.oc_aprobada_en)}`);
+  }
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
   // Las cotizaciones y cuál escogió el analista (solo en versión larga).
   if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, opts?.tasaBs));
+  else L.push('');
 
   const tNum = Number(opts?.tasaBs) || 0;
   const conBs = (valUsd: number) => {
@@ -255,7 +267,7 @@ export function textoOrdenPago(
     return '';
   };
 
-  L.push(`💵 *Total:* ${montoTxt(orden.total, mon)}${conBs(Number(orden.total) || 0)}`);
+  L.push(`💵 *Total:* ${montoTxt(orden.total, mon)}`);
   // En una cuenta abierta lo que se va a pagar hoy NO es el total: es el saldo.
   // Mandar solo el total invita a pagar de más, así que el abonado y lo que
   // resta van en su propio renglón. En una orden sin abonos no aparecen.
@@ -274,19 +286,25 @@ export function textoOrdenPago(
       ? `✅ *Neto a pagar:* ${montoTxt(neto, mon)}${conBs(neto)}`
       : `📌 *Se paga completo y luego se retiene* (neto tras retenciones: ${montoTxt(neto, mon)}${conBs(neto)})`);
   }
-  const enBs = lineaMontoBs(orden, opts?.tasaBs);
+  const enBsRaw = lineaMontoBs(orden, opts?.tasaBs);
+  const enBs = esCorta && enBsRaw
+    ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV ')
+    : enBsRaw;
   if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
   // Quién entrega (04-11-2026): solo en versión larga.
   if (!esCorta && orden.entrega_modalidad) L.push(`🚚 *Entrega:* ${etiquetaEntregaTxt(orden.entrega_modalidad)}`);
   // En cuentas a crédito el método es opcional (se paga por abonos en Tesorería): sale solo
   // si Compras lo indicó (09-11-2026), sin «todavía sin método de pago indicado».
   if (!esCuentaCredito(orden)) {
+    L.push('');
     L.push(...bloquePago(orden.metodo_pago, Number(orden.total) || 0, mon, opts?.tasaBs));
   } else if ((orden.metodo_pago ?? []).length) {
+    L.push('');
     L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, opts?.tasaBs));
   }
   L.push(...lineasAnticipoWhatsapp(orden.anticipo_por_pagar, abonado, saldoPendiente(orden)));
-  L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
+  if (esCorta) L.push('', '🏢 MINERAL GROUP GUAYANA C.A.');
+  else L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n'); // saltos simples: WhatsApp los respeta
 }
 

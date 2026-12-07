@@ -5,6 +5,12 @@ import {
   resumenOc,
   textoWhatsappResumenOc,
 } from './resumenOcPdf';
+import {
+  cargarDatosPendientesBloques,
+  descargarPendientesBloquesCsv,
+  descargarPendientesBloquesExcel,
+  mostrarPendientesBloquesPdf,
+} from './reportePendientesBloques';
 /* ============================================================
    Golden Touch · Compras · Diálogo del Reporte Moldeable
    (10/11/2026)
@@ -63,7 +69,7 @@ const CLAVE_AMBITO = 'compras.reporte.ambito.v1';
 const CLAVE_AGRUPACION = 'compras.reporte.agrupacion.v1';
 const CLAVE_FORMATO = 'compras.reporte.formato.v1';
 
-type Formato = 'resumen' | 'detallado' | 'hibrido' | 'resumen_oc';
+type Formato = 'resumen' | 'detallado' | 'hibrido' | 'resumen_oc' | 'pendientes_bloques';
 
 const AMBITOS: { id: AmbitoCompras; icon: string; label: string }[] = [
   { id: 'ordenes', icon: '🧾', label: 'Órdenes de Compra' },
@@ -88,6 +94,7 @@ const FORMATOS: { id: Formato; icon: string; label: string; hint: string }[] = [
   { id: 'detallado', icon: '📋', label: 'DETALLADO + COTIZACIONES', hint: 'Listado completo y ficha por compra o servicio estilo WhatsApp con sus cotizaciones e ítems por proveedor (PDF, Excel, CSV y WhatsApp).' },
   { id: 'hibrido', icon: '🧩', label: 'Consolidado', hint: 'Resumen ejecutivo + compras pendientes (PDF, Excel, CSV y WhatsApp).' },
   { id: 'resumen_oc', icon: '📄', label: 'Resumen de OC y servicios', hint: 'Órdenes de compra, servicios y cuentas a crédito pendientes por pagar (descargable en PDF, Excel, CSV y WhatsApp).' },
+  { id: 'pendientes_bloques', icon: '📑', label: 'Pendientes por pagar (3 bloques)', hint: 'Formato en 3 bloques (1. Compras Directas, 2. Órdenes de Compra, 3. Cuentas por Pagar y Servicios) con fecha de solicitud, días de deuda, datos de cuenta, moneda y subtotales (Excel, PDF y CSV).' },
 ];
 
 const TIPOS: { id: TipoCompra; label: string }[] = [
@@ -159,11 +166,12 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const [soloOrdenesIds, setSoloOrdenesIds] = useState<Set<string> | null>(null);
   const [busquedaOrdenes, setBusquedaOrdenes] = useState('');
   const [filtrarPendientesPorFecha, setFiltrarPendientesPorFecha] = useState(false);
+  const [filtroTipoDetallado, setFiltroTipoDetallado] = useState<'todas' | 'orden' | 'servicio'>('todas');
 
-  // Al cambiar el rango de fechas o el modo de filtro de fecha, se restablece la selección manual de órdenes
+  // Al cambiar el rango de fechas, tipo (OC/OS) o el modo de filtro de fecha, se restablece la selección manual
   useEffect(() => {
     setSoloOrdenesIds(null);
-  }, [desde, hasta, filtrarPendientesPorFecha]);
+  }, [desde, hasta, filtrarPendientesPorFecha, filtroTipoDetallado]);
 
   // Carga de datos (une las tres fuentes) por rango
   useEffect(() => {
@@ -200,6 +208,13 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const periodoResumenOc = `Pendientes por pagar al ${hoyVE().split('-').reverse().join('/')}`;
   const hayDatosResumenOc = resumenPendientes.ordenes.length > 0 || resumenPendientes.servicios.length > 0;
 
+  const filasPendientesBloques = useMemo(() => {
+    const directasPend = filasOrdenes.filter((f) => f.tipo_compra === 'directa' && f.clase_estado === 'pendiente');
+    const todas = [...(datos?.filasComprasPorPagar ?? []), ...directasPend];
+    return [...new Map(todas.map((f) => [f.id, f])).values()];
+  }, [datos?.filasComprasPorPagar, filasOrdenes]);
+  const hayDatosPendientesBloques = filasPendientesBloques.length > 0 || creditosCompras.length > 0;
+
   const creditosActivos = ambito === 'creditos' || incluirCreditos;
 
   // Listado base (en DETALLADO + COTIZACIONES: todas las OC y CS pendientes por pagar, o solo las del rango si se activa)
@@ -214,7 +229,19 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
       (!hasta || !f.fecha || f.fecha <= hasta),
     ),
   [filasPendientesPorPagarTodas, desde, hasta]);
-  const filasPendientesDetallado = filtrarPendientesPorFecha ? filasPendientesPorPagarRango : filasPendientesPorPagarTodas;
+  const filasPendientesDetalladoBase = filtrarPendientesPorFecha ? filasPendientesPorPagarRango : filasPendientesPorPagarTodas;
+  const filasPendientesOcCount = useMemo(
+    () => filasPendientesDetalladoBase.filter((f) => f.tipo_compra === 'orden').length,
+    [filasPendientesDetalladoBase],
+  );
+  const filasPendientesOsCount = useMemo(
+    () => filasPendientesDetalladoBase.filter((f) => f.tipo_compra === 'servicio').length,
+    [filasPendientesDetalladoBase],
+  );
+  const filasPendientesDetallado = useMemo(() => {
+    if (filtroTipoDetallado === 'todas') return filasPendientesDetalladoBase;
+    return filasPendientesDetalladoBase.filter((f) => f.tipo_compra === filtroTipoDetallado);
+  }, [filasPendientesDetalladoBase, filtroTipoDetallado]);
   const filasDetalle = formato === 'detallado'
     ? filasPendientesDetallado
     : ambito === 'creditos'
@@ -357,27 +384,56 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
 
   const subtituloFiltros = useMemo(() => {
     const partes: string[] = [];
+    if (formato === 'detallado' && filtroTipoDetallado !== 'todas') {
+      partes.push(filtroTipoDetallado === 'orden' ? 'Solo Órdenes de Compra' : 'Solo Órdenes de Servicio');
+    }
     if (departamentosSel.length) partes.push(departamentosSel.length === 1 ? departamentosSel[0] : `${departamentosSel.length} departamentos`);
     if (proveedoresSel.length) partes.push(proveedoresSel.length === 1 ? proveedoresSel[0] : `${proveedoresSel.length} proveedores`);
     if (categoriasSel.length) partes.push(categoriasSel.length === 1 ? categoriasSel[0] : `${categoriasSel.length} categorías`);
     if (estadosSel.length) partes.push(estadosSel.map((e) => ESTADOS.find((x) => x.id === e)?.label ?? e).join('/'));
     if (tiposSel.length) partes.push(tiposSel.map((t) => ETIQUETA_TIPO_COMPRA[t]).join('/'));
     return partes.length ? `Filtros: ${partes.join(' · ')}` : undefined;
-  }, [departamentosSel, proveedoresSel, categoriasSel, estadosSel, tiposSel]);
+  }, [formato, filtroTipoDetallado, departamentosSel, proveedoresSel, categoriasSel, estadosSel, tiposSel]);
 
   const dinero = (usd: number, bs: number) => (mostrarUsd && mostrarBs ? `${fmtUsd(usd)} · ${fmtBs(bs)}` : mostrarUsd ? fmtUsd(usd) : fmtBs(bs));
   const sinDatosExportar = formato === 'resumen_oc'
     ? !hayDatosResumenOc
-    : (ambito === 'creditos' ? false : (resumen.totalCompras === 0 && resumen.creditosCount === 0));
-  const sinDatosCsv = formato === 'resumen_oc' ? !hayDatosResumenOc : (filas.length === 0 && filtradas.length === 0);
+    : formato === 'pendientes_bloques'
+      ? !hayDatosPendientesBloques
+      : (ambito === 'creditos' ? false : (resumen.totalCompras === 0 && resumen.creditosCount === 0));
+  const sinDatosCsv = formato === 'resumen_oc'
+    ? !hayDatosResumenOc
+    : formato === 'pendientes_bloques'
+      ? !hayDatosPendientesBloques
+      : (filas.length === 0 && filtradas.length === 0);
 
   const metaDe = (): MetadatosExportacionCompras => ({
     desde, hasta, ambito, agrupacion,
-    formato: formato === 'resumen_oc' ? 'resumen' : formato,
+    formato: formato === 'resumen_oc' || formato === 'pendientes_bloques' ? 'resumen' : formato,
     subtituloFiltros, mostrarUsd, mostrarBs, tasaBcv, orientacion, incluirCreditos: creditosActivos,
   });
 
   const descargar = async (fmt: 'pdf' | 'xlsx' | 'csv') => {
+    if (formato === 'pendientes_bloques') {
+      if (!hayDatosPendientesBloques) {
+        toast('No hay compras ni cuentas pendientes por pagar.', 'warning');
+        return;
+      }
+      setOcupado(fmt);
+      try { localStorage.setItem(CLAVE_FORMATO, formato); } catch { /* no crítico */ }
+      try {
+        const bloques = await cargarDatosPendientesBloques(filasPendientesBloques, creditosCompras, tasaBcv);
+        if (fmt === 'pdf') await mostrarPendientesBloquesPdf(bloques);
+        else if (fmt === 'xlsx') await descargarPendientesBloquesExcel(bloques);
+        else descargarPendientesBloquesCsv(bloques);
+      } catch (e) {
+        toast(mensajeError(e, 'No se pudo generar el reporte de pendientes por pagar (3 bloques)'), 'error');
+      } finally {
+        setOcupado(null);
+      }
+      return;
+    }
+
     if (formato === 'resumen_oc') {
       const filasOc = datos?.filasComprasPorPagar ?? [];
       if (!hayDatosResumenOc) {
@@ -496,7 +552,9 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
               ? 'Cargando datos...'
               : formato === 'resumen_oc'
                 ? `${resumenPendientes.ordenes.length} OC · ${resumenPendientes.servicios.length} servicio(s) pendientes`
-                : `${resumen.totalCompras} compra(s) · ${filas.length} fila(s)${incluirCreditos && resumen.creditosCount > 0 ? ` · ${resumen.creditosCount} a crédito (OC/OS)` : ''}`}
+                : formato === 'pendientes_bloques'
+                  ? `${filasPendientesBloques.filter((f) => f.tipo_compra === 'directa').length} directas · ${resumenPendientes.ordenes.length} OC · ${resumenPendientes.servicios.length} servicios · ${creditosCompras.length} crédito(s)`
+                  : `${resumen.totalCompras} compra(s) · ${filas.length} fila(s)${incluirCreditos && resumen.creditosCount > 0 ? ` · ${resumen.creditosCount} a crédito (OC/OS)` : ''}`}
           </div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
             {onReporteRenglon && <button className="btn btn-ghost" onClick={onReporteRenglon}>📊 Reporte por renglón</button>}
@@ -610,6 +668,30 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(new Set())}>Ninguna</button>
               </div>
             </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap', marginBottom: '.55rem' }}>
+              <span className="muted" style={{ fontSize: '.74rem', fontWeight: 600 }}>Separar por:</span>
+              <button
+                type="button"
+                className={`btn btn-xs ${filtroTipoDetallado === 'todas' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setFiltroTipoDetallado('todas')}
+              >
+                📋 Todas ({filasPendientesDetalladoBase.length})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${filtroTipoDetallado === 'orden' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setFiltroTipoDetallado('orden')}
+              >
+                🧾 Órdenes de Compra ({filasPendientesOcCount})
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${filtroTipoDetallado === 'servicio' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setFiltroTipoDetallado('servicio')}
+              >
+                🛠️ Órdenes de Servicio ({filasPendientesOsCount})
+              </button>
+            </div>
             <div style={{ position: 'relative', margin: '.65rem 0' }}>
               <svg
                 aria-hidden="true" width="18" height="18" viewBox="0 0 24 24"
@@ -656,7 +738,18 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                           onChange={() => toggleOrdenSeleccionada(ord.key)}
                           style={{ margin: 0, accentColor: 'var(--primary, #f97316)' }}
                         />
-                        <strong style={{ whiteSpace: 'nowrap', color: '#fb923c' }}>{ord.codigo}</strong>
+                        <span
+                          className="badge"
+                          style={{
+                            fontSize: '.64rem',
+                            padding: '1px 5px',
+                            background: ord.tipo === 'servicio' ? 'rgba(167, 139, 250, 0.2)' : 'rgba(249, 115, 22, 0.2)',
+                            color: ord.tipo === 'servicio' ? '#c4b5fd' : '#fb923c',
+                          }}
+                        >
+                          {ord.tipo === 'servicio' ? 'OS' : 'OC'}
+                        </span>
+                        <strong style={{ whiteSpace: 'nowrap', color: ord.tipo === 'servicio' ? '#c4b5fd' : '#fb923c' }}>{ord.codigo}</strong>
                         <span className="muted" style={{ whiteSpace: 'nowrap' }}>{ord.fecha || '—'}</span>
                         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--text, #f1f5f9)' }}>
                           {ord.proveedor}
