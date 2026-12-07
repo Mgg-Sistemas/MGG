@@ -54,6 +54,7 @@ import { CasiteritaResumen, CasiteritaDetalleView } from './CasiteritaDetalleVie
 import { CasiteritaPmpView, AvisoCierresPorPasar } from './CasiteritaPmpView';
 import { ExportInventarioModal } from './ExportInventarioModal';
 import { ReporteInventarioMatanzasModal } from './ReporteInventarioMatanzasModal';
+import { ReporteDinamicoCasiteritaModal } from './ReporteDinamicoCasiteritaModal';
 import type { AmbitoInventarioMatanzas } from './reporteInventarioMatanzasDinamico';
 import { ResumenInventarioModal } from './ResumenInventarioModal';
 import { ProductosInactivosModal } from './ProductosInactivosModal';
@@ -165,6 +166,7 @@ type ModalState =
   | { kind: 'sinCosto' }
   | { kind: 'inactivos' }
   | { kind: 'reporteDinamicoMatanzas'; ambito?: AmbitoInventarioMatanzas; subalmacen?: string | null }
+  | { kind: 'reporteDinamicoCasiterita' }
   | { kind: 'presalidas' };
 
 /**
@@ -882,17 +884,19 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
             onClick={() => {
               // Reporte CONTEXTUAL: en un centro/Matanzas, vista previa directa del PDF de esos
               // productos; en el inventario general (Depósito), abre el selector por almacén.
-              if (sedeScope === 'CENTRO DE FUNDICION - MATANZAS') {
-                setModal({ kind: 'reporteDinamicoMatanzas', ambito: subVista === 'casiterita' ? 'casiterita' : 'stock', subalmacen: ui.filterAlmacen || null });
+              if (subVista === 'casiterita') {
+                setModal({ kind: 'reporteDinamicoCasiterita' });
+              } else if (sedeScope === 'CENTRO DE FUNDICION - MATANZAS') {
+                setModal({ kind: 'reporteDinamicoMatanzas', ambito: 'stock', subalmacen: ui.filterAlmacen || null });
               } else if (sedeScope) {
                 import('./almacenExport').then(({ descargarAlmacenPdf }) => descargarAlmacenPdf(tituloInventario, filtered)).catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'));
               } else {
                 setReporteFiltroSel(''); setModal({ kind: 'reporteFiltro' });
               }
             }}
-            title={sedeScope === 'CENTRO DE FUNDICION - MATANZAS' ? 'Reporte Dinámico configurable de Matanzas (stock, kárdex, casiterita, alertas)' : (sedeScope ? `Vista previa del PDF de ${tituloInventario}` : 'Reporte de productos por almacén (filtro) con vista previa PDF')}
+            title={subVista === 'casiterita' ? 'Reporte Dinámico de Casiterita (inventario, exportaciones, recepciones y traslados en PDF, Excel, CSV, TXT y WhatsApp)' : (sedeScope === 'CENTRO DE FUNDICION - MATANZAS' ? 'Reporte Dinámico configurable de Matanzas (stock, kárdex, casiterita, alertas)' : (sedeScope ? `Vista previa del PDF de ${tituloInventario}` : 'Reporte de productos por almacén (filtro) con vista previa PDF'))}
           >
-            {sedeScope === 'CENTRO DE FUNDICION - MATANZAS' ? '📊 Reporte Dinámico' : `📄 Reporte ${sedeScope ? `· ${subVista === 'casiterita' ? 'Casiterita' : tituloInventario}` : 'por almacén'}`}
+            {subVista === 'casiterita' ? '📄 Reporte · Casiterita' : (sedeScope === 'CENTRO DE FUNDICION - MATANZAS' ? '📊 Reporte Dinámico' : `📄 Reporte ${sedeScope ? `· ${tituloInventario}` : 'por almacén'}`)}
           </button>
           {!esDeposito && !centroMode && (
           <button
@@ -1493,6 +1497,9 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
           subalmacenInicial={modal.subalmacen ?? null}
           onClose={() => setModal({ kind: 'none' })}
         />
+      )}
+      {modal.kind === 'reporteDinamicoCasiterita' && (
+        <ReporteDinamicoCasiteritaModal onClose={() => setModal({ kind: 'none' })} />
       )}
       {modal.kind === 'export' && (
         <ExportInventarioModal
