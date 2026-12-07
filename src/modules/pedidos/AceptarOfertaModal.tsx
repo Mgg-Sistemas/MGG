@@ -3,6 +3,7 @@ import { Modal } from '@/shared/ui/Modal';
 import { money, moneyUnit } from '@/shared/lib/format';
 import { montoFinalOferta } from './score';
 import { recortarOfertaAHija } from './subOc';
+import { normalizarMotivoEleccionOferta, validarMotivoEleccionOferta } from './motivoEleccionOferta';
 import type { ItemOrden, OfertaProveedor } from '@/shared/lib/types';
 
 /**
@@ -157,11 +158,13 @@ export function AceptarOfertaModal({ oferta, proveedorNombre, moneda, skusBloque
   const diferenciaAhorro = tieneBcv && tieneUsd ? Math.round((conBcv.final - conUsd.final) * 100) / 100 : 0;
   const pctAhorro = tieneBcv && tieneUsd && conBcv.final > 0 ? Math.round((diferenciaAhorro / conBcv.final) * 10000) / 100 : 0;
 
+  const errorMotivo = validarMotivoEleccionOferta(motivo);
+
   async function confirmar() {
-    if (sinPrecio || sinSeleccion || saving || !destino) return;
+    if (sinPrecio || sinSeleccion || saving || !destino || errorMotivo) return;
     setSaving(true);
     try {
-      await onConfirm(elegidos, bcvTotal, usdTotal > 0 ? usdTotal : 0, motivo.trim(), adjuntos, modalidadEfectiva, destino);
+      await onConfirm(elegidos, bcvTotal, usdTotal > 0 ? usdTotal : 0, normalizarMotivoEleccionOferta(motivo), adjuntos, modalidadEfectiva, destino);
     } finally {
       setSaving(false);
     }
@@ -170,8 +173,8 @@ export function AceptarOfertaModal({ oferta, proveedorNombre, moneda, skusBloque
   const footer = (
     <>
       <button className="btn btn-ghost" onClick={onCancel} disabled={saving}>Cancelar</button>
-      <button className="btn btn-primary" onClick={confirmar} disabled={saving || sinPrecio || sinSeleccion || !destino}
-        title={sinSeleccion ? 'Tildá al menos un producto para comprarle a este proveedor' : undefined}>
+      <button className="btn btn-primary" onClick={confirmar} disabled={saving || sinPrecio || sinSeleccion || !destino || Boolean(errorMotivo)}
+        title={sinSeleccion ? 'Tildá al menos un producto para comprarle a este proveedor' : (errorMotivo ?? undefined)}>
         {saving ? 'Eligiendo…' : `Elegir oferta${elegidos.length ? ` · ${elegidos.length} producto(s)` : ''} · Pagar ${modalidadEfectiva === 'usd' ? money(totalFinalElegido, 'USD') : money(totalFinalElegido, mo)}`}
       </button>
     </>
@@ -385,12 +388,35 @@ export function AceptarOfertaModal({ oferta, proveedorNombre, moneda, skusBloque
         </div>
       </div>
 
-      {/* Observación del analista: por qué elige esta oferta (la ven Gerente y Tesorería). */}
-      <div className="card" style={{ padding: '.7rem .8rem', marginTop: '.8rem', borderLeft: '3px solid var(--primary)' }}>
+      {/* Motivo obligatorio del analista: por qué elige esta cotización (lo ven Gerente y Tesorería). */}
+      <div
+        className="card"
+        style={{
+          padding: '.7rem .8rem',
+          marginTop: '.8rem',
+          borderLeft: `3px solid ${errorMotivo ? 'var(--danger, #ef4444)' : 'var(--brand, #ff8a00)'}`,
+        }}
+      >
         <div className="form-row" style={{ margin: 0 }}>
-          <label>📝 Observación · ¿por qué elegís esta oferta? <span className="muted" style={{ fontWeight: 400 }}>(opcional)</span></label>
-          <textarea className="textarea" rows={3} value={motivo} onChange={(e) => setMotivo(e.target.value)}
-            placeholder="Ej.: mejor precio en efectivo, entrega inmediata, único con stock, calidad comprobada…" />
+          <label>
+            📝 Motivo · ¿por qué elegís esta cotización? *{' '}
+            <span style={{ color: errorMotivo ? 'var(--danger, #ef4444)' : 'var(--muted)', fontWeight: 500 }}>
+              (obligatorio)
+            </span>
+          </label>
+          <textarea
+            className="textarea"
+            rows={3}
+            required
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Ej.: mejor precio en efectivo, entrega inmediata, único con stock, calidad comprobada…"
+          />
+          {errorMotivo && (
+            <small style={{ color: 'var(--danger, #ef4444)', display: 'block', marginTop: '.2rem' }}>
+              {errorMotivo}
+            </small>
+          )}
           <small className="hint muted">Lo verán el <strong>Gerente General</strong> (al aprobar) y <strong>Tesorería</strong> (al pagar).</small>
         </div>
         <div className="form-row" style={{ margin: '.5rem 0 0' }}>

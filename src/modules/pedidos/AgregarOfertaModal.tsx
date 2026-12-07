@@ -28,7 +28,13 @@ import { insert as crearProveedor } from '@/modules/proveedores/proveedores.repo
 import { cantidadCompraPara, cantidadEnUso, costoPorUnidadDeUso, factorDe, normalizarUnidad, pideFactor, usaUnidadCompra } from './unidadCompra';
 import { contextoPresentaciones, recordarPresentaciones, sugerirPara } from './presentaciones.repository';
 import { bsDesdeUsdBcv, factorEuroAUsdBcv, monedaDesdeUsdBcv, usdBcvDesdeMoneda } from './cotizacionMoneda';
-import { getTasaHoy } from '@/modules/tesoreria/tasas.repository';
+import { getBinance3, getTasaHoy, getTasasMercado } from '@/modules/tesoreria/tasas.repository';
+import { SelectorTasaCotizacion } from './SelectorTasaCotizacion';
+import {
+  calcularMontoBs, configTipoTasa, formatearBs, formatearNumeroEs, monedaBaseDeTipoTasa,
+  normalizarTipoTasa, tasaSugeridaPorTipo,
+  type TasasReferenciaCotizacion, type TipoTasaCotizacion,
+} from './tasaCotizacion';
 
 /** Estrellas ★ según un promedio 1–5. */
 function estrellas(avg: number): string {
@@ -235,22 +241,58 @@ export function AgregarOfertaModal({
   }, [opcionesProveedor]);
   const statSel = !nuevoProveedor ? stats.get(proveedorId) : undefined;
 
-  // Moneda ORIGINAL de la cotización. El valor de cálculo/persistencia sigue
-  // siendo USD a BCV; EUR solo cambia lo que se escribe y lo que se muestra.
+  // Tasa de trabajo de la cotización (Dólar BCV · Euro BCV · USDT / Paralelo · Tasa acordada).
+  // El valor de cálculo/persistencia sigue siendo USD a BCV; EUR convierte lo que se escribe
+  // y toda la cotización muestra siempre su conversión en Bolívares según la tasa elegida.
   const cotizacionGuardada = ofertaEdit?.detalle?.cotizacion ?? null;
-  const [monedaCot, setMonedaCot] = useState<MonedaCotizacion>(cotizacionGuardada?.moneda === 'EUR' ? 'EUR' : 'USD');
+  const [tipoTasa, setTipoTasa] = useState<TipoTasaCotizacion>(() =>
+    normalizarTipoTasa(cotizacionGuardada?.tipo_tasa, cotizacionGuardada?.moneda),
+  );
+  const monedaCot: MonedaCotizacion = monedaBaseDeTipoTasa(tipoTasa);
+  const cfgTasa = configTipoTasa(tipoTasa);
   const [tasasCot, setTasasCot] = useState({
     tasa_usd_bcv: cotizacionGuardada?.tasa_usd_bcv ?? null,
     tasa_eur_bcv: cotizacionGuardada?.tasa_eur_bcv ?? null,
   });
+  const [tasaUsdtRef, setTasaUsdtRef] = useState<number>(Number(cotizacionGuardada?.tasa_usdt) || 0);
+  const [tasaAplicada, setTasaAplicada] = useState<number>(() => {
+    const guardada = Number(cotizacionGuardada?.tasa_aplicada) || 0;
+    if (guardada > 0) return guardada;
+    if (cotizacionGuardada?.moneda === 'EUR') return Number(cotizacionGuardada?.tasa_eur_bcv) || 0;
+    return Number(cotizacionGuardada?.tasa_usd_bcv) || 0;
+  });
+  const [tasaAcordadaManual, setTasaAcordadaManual] = useState<number>(
+    cotizacionGuardada?.tipo_tasa === 'acordada' ? (Number(cotizacionGuardada.tasa_aplicada) || 0) : 0,
+  );
   useEffect(() => {
-    if (cotizacionGuardada) return; // una oferta vieja conserva SU tasa, no la de hoy
     let vivo = true;
-    getTasaHoy().then((t) => {
-      if (vivo) setTasasCot({ tasa_usd_bcv: t.usd, tasa_eur_bcv: t.eur });
-    }).catch(() => { /* se puede seguir en USD; EUR exige la tasa al guardar */ });
+    Promise.all([
+      getTasaHoy().catch(() => null),
+      getBinance3().catch(() => null),
+      getTasasMercado().catch(() => null),
+    ]).then(([t, bin, merc]) => {
+      if (!vivo) return;
+      const usdVal = Number(t?.usd ?? merc?.bcvUsd) || 0;
+      const eurVal = Number(t?.eur) || 0;
+      const usdtVal = Number(bin?.promedio ?? merc?.usdtVes ?? bin?.sell ?? bin?.buy) || 0;
+      setTasasCot((prev) => ({
+        tasa_usd_bcv: (Number(prev.tasa_usd_bcv) || 0) > 0 ? prev.tasa_usd_bcv : (usdVal > 0 ? usdVal : null),
+        tasa_eur_bcv: (Number(prev.tasa_eur_bcv) || 0) > 0 ? prev.tasa_eur_bcv : (eurVal > 0 ? eurVal : null),
+      }));
+      setTasaUsdtRef((prev) => (prev > 0 ? prev : usdtVal));
+      setTasaAplicada((prev) => {
+        if (prev > 0) return prev;
+        return tasaSugeridaPorTipo(tipoTasa, { usdBcv: usdVal, eurBcv: eurVal, usdt: usdtVal }, tasaAcordadaManual);
+      });
+    });
     return () => { vivo = false; };
-  }, [cotizacionGuardada]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const tasasRef: TasasReferenciaCotizacion = {
+    usdBcv: Number(tasasCot.tasa_usd_bcv) || 0,
+    eurBcv: Number(tasasCot.tasa_eur_bcv) || 0,
+    usdt: tasaUsdtRef,
+  };
 
   // Solo se cotizan los ítems marcados "comprar" en la OP (los desmarcados no se compran).
   // En edición, se traen los ítems con el precio que ya tenía la oferta.
@@ -513,21 +555,69 @@ export function AgregarOfertaModal({
     const str = sanitizeDecimal(raw);
     setItems((prev) => prev.map((it, k) => (k === idx ? { ...it, precioStr: str, precio: usdBcvDesdeMoneda(parseDecimal(str), monedaCot, tasasCot) } : it)));
   }
-  function cambiarMonedaCotizacion(nueva: MonedaCotizacion) {
-    if (nueva === monedaCot) return;
-    if (nueva === 'EUR' && factorEuroAUsdBcv(tasasCot) <= 0) {
-      toast('No hay tasa EUR a BCV disponible para convertir la cotización.', 'error');
-      return;
+  function seleccionarTipoTasa(nuevo: TipoTasaCotizacion) {
+    if (nuevo === tipoTasa) return;
+    const prevMoneda = monedaBaseDeTipoTasa(tipoTasa);
+    const nextMoneda = monedaBaseDeTipoTasa(nuevo);
+    const nextTasaAplicada = tasaSugeridaPorTipo(nuevo, tasasRef, tasaAcordadaManual);
+    if (nextMoneda === 'EUR' && prevMoneda !== 'EUR') {
+      const tasasNext = {
+        tasa_usd_bcv: tasasCot.tasa_usd_bcv,
+        tasa_eur_bcv: nextTasaAplicada > 0 ? nextTasaAplicada : tasasCot.tasa_eur_bcv,
+      };
+      const f = factorEuroAUsdBcv(tasasNext);
+      if (f <= 0) {
+        toast('No hay tasa EUR a BCV disponible para convertir la cotización.', 'error');
+        return;
+      }
+      setItems((prev) => prev.map((it) => {
+        const visible = parseDecimal(it.precioStr);
+        if (visible <= 0) return it;
+        return { ...it, precioStr: numToStr(visible / f) };
+      }));
+    } else if (prevMoneda === 'EUR' && nextMoneda !== 'EUR') {
+      const f = factorEuroAUsdBcv(tasasCot);
+      if (f > 0) {
+        setItems((prev) => prev.map((it) => {
+          const visible = parseDecimal(it.precioStr);
+          if (visible <= 0) return it;
+          return { ...it, precioStr: numToStr(visible * f) };
+        }));
+      }
     }
-    // Convierte lo escrito, pero no toca `precio`: el valor USD a BCV de la oferta
-    // queda igual. Solo cambia la moneda en que el usuario lo está viendo.
-    setItems((prev) => prev.map((it) => {
-      const visible = parseDecimal(it.precioStr);
-      if (visible <= 0) return it;
-      const convertido = nueva === 'EUR' ? visible / factorEuroAUsdBcv(tasasCot) : visible * factorEuroAUsdBcv(tasasCot);
-      return { ...it, precioStr: numToStr(convertido) };
-    }));
-    setMonedaCot(nueva);
+    setTipoTasa(nuevo);
+    setTasaAplicada(nextTasaAplicada);
+  }
+
+  function actualizarTasaAplicada(valor: number) {
+    const limpio = Math.max(0, Number(valor) || 0);
+    setTasaAplicada(limpio);
+    if (tipoTasa === 'usd_bcv') {
+      setTasasCot((prev) => ({ ...prev, tasa_usd_bcv: limpio > 0 ? limpio : null }));
+    } else if (tipoTasa === 'eur_bcv') {
+      const nextTasas = { ...tasasCot, tasa_eur_bcv: limpio > 0 ? limpio : null };
+      setTasasCot(nextTasas);
+      setItems((prev) => prev.map((it) => {
+        const visible = parseDecimal(it.precioStr);
+        if (visible <= 0) return it;
+        return { ...it, precio: usdBcvDesdeMoneda(visible, 'EUR', nextTasas) };
+      }));
+    } else if (tipoTasa === 'acordada') {
+      setTasaAcordadaManual(limpio);
+    }
+  }
+
+  function actualizarTasaUsdBcvRef(valor: number) {
+    const limpio = Math.max(0, Number(valor) || 0);
+    const nextTasas = { ...tasasCot, tasa_usd_bcv: limpio > 0 ? limpio : null };
+    setTasasCot(nextTasas);
+    if (tipoTasa === 'eur_bcv') {
+      setItems((prev) => prev.map((it) => {
+        const visible = parseDecimal(it.precioStr);
+        if (visible <= 0) return it;
+        return { ...it, precio: usdBcvDesdeMoneda(visible, 'EUR', nextTasas) };
+      }));
+    }
   }
   function updateItemPrecioUsd(idx: number, raw: string) {
     const str = sanitizeDecimal(raw);
@@ -612,6 +702,10 @@ export function AgregarOfertaModal({
       toast('No se puede guardar en EUR sin una tasa EUR a BCV válida.', 'error');
       return;
     }
+    if (tipoTasa === 'acordada' && !(tasaAplicada > 0)) {
+      toast('Definí el valor de la tasa acordada (Bs/$) para esta cotización.', 'error');
+      return;
+    }
     if (precioTotal <= 0 && precioEfectivo <= 0) {
       toast('Ingresá el precio en Bs (BCV) y/o en USD efectivo: al menos uno.', 'error');
       return;
@@ -660,6 +754,9 @@ export function AgregarOfertaModal({
         moneda: monedaCot,
         tasa_usd_bcv: tasasCot.tasa_usd_bcv,
         tasa_eur_bcv: tasasCot.tasa_eur_bcv,
+        tipo_tasa: tipoTasa,
+        tasa_aplicada: tasaAplicada > 0 ? tasaAplicada : (Number(tasasCot.tasa_usd_bcv) || null),
+        tasa_usdt: tasaUsdtRef > 0 ? tasaUsdtRef : null,
       };
       if (condiciones.trim() === 'credito') {
         return { ...detalle, cotizacion, credito: normalizarCreditoDetalle(detalle.credito, baseFechaCredito) };
@@ -1058,26 +1155,18 @@ export function AgregarOfertaModal({
         </div>
       )}
 
-      <div className="form-row">
-        <label>Moneda de la cotización a tasa BCV</label>
-        <div className="card" style={{ padding: '.65rem .8rem', margin: 0 }}>
-          <div className="view-switch" role="group" aria-label="Moneda de la cotización">
-            <button type="button" className={`view-switch-tab${monedaCot === 'USD' ? ' active' : ''}`} aria-pressed={monedaCot === 'USD'} onClick={() => cambiarMonedaCotizacion('USD')}>
-              $ a BCV
-            </button>
-            <button type="button" className={`view-switch-tab${monedaCot === 'EUR' ? ' active' : ''}`} aria-pressed={monedaCot === 'EUR'} onClick={() => cambiarMonedaCotizacion('EUR')}>
-              € EURO a BCV
-            </button>
-          </div>
-          <small className="hint muted" style={{ display: 'block', marginTop: '.45rem' }}>
-            {monedaCot === 'EUR'
-              ? <>Cotización en <strong>euros a tasa BCV</strong>. Se convierte con Bs/USD ÷ Bs/EUR y también se muestra en bolívares.</>
-              : <>Cotización en <strong>dólares a tasa BCV</strong>. Los precios y totales siguen siendo los de siempre.</>}
-            {tasasCot.tasa_usd_bcv ? <> · USD BCV {tasasCot.tasa_usd_bcv}</> : null}
-            {tasasCot.tasa_eur_bcv ? <> · EUR BCV {tasasCot.tasa_eur_bcv}</> : null}
-          </small>
-        </div>
-      </div>
+      <SelectorTasaCotizacion
+        tipo={tipoTasa}
+        tasaAplicada={tasaAplicada}
+        referencias={tasasRef}
+        onSelectTipo={seleccionarTipoTasa}
+        onChangeTasaAplicada={actualizarTasaAplicada}
+        tasaUsdBcv={Number(tasasCot.tasa_usd_bcv) || 0}
+        onChangeTasaUsdBcv={actualizarTasaUsdBcvRef}
+        totalEnMoneda={monedaCot === 'EUR' ? totalMonedaOriginal : bcvSubtotal}
+        totalUsdBcv={monedaCot === 'EUR' ? bcvSubtotal : null}
+        notaConversion={monedaCot === 'EUR' && factorEuroAUsdBcv(tasasCot) > 0 ? `USD BCV ${formatearNumeroEs(Number(tasasCot.tasa_usd_bcv) || 0)}` : null}
+      />
 
       {/* Conversor Bs ⇄ $ (tasa BCV) como ayuda para pasar precios de la cotización. */}
       <div className="form-row">
@@ -1086,7 +1175,7 @@ export function AgregarOfertaModal({
       </div>
 
       <div className="form-row">
-        <label>Cotización por ítem <span className="muted" style={{ fontWeight: 400 }}>(precio {monedaCot === 'EUR' ? 'en EUR a BCV' : 'en USD a BCV'} y/o en USD efectivo — completá al menos una columna)</span></label>
+        <label>Cotización por ítem <span className="muted" style={{ fontWeight: 400 }}>(precio en {cfgTasa.titulo} y/o en USD efectivo — completá al menos una columna)</span></label>
         <p className="hint muted" style={{ fontSize: '.76rem', marginTop: 0, marginBottom: '.4rem' }}>
           💡 Si el proveedor ofrece el mismo producto en <strong>varias marcas/modelos</strong>, usá <strong>＋ marca</strong> para agregar otra variante con su propio precio.
         </p>
@@ -1108,7 +1197,7 @@ export function AgregarOfertaModal({
                 <th rowSpan={2}>Marca / modelo</th>
                 {!esServicio && <th rowSpan={2} title="La medida en que vende este proveedor. El inventario entra en la unidad de uso.">Se compra en</th>}
                 <th className="num" rowSpan={2}>Cant.</th>
-                <th className="num" colSpan={2} style={{ textAlign: 'center', background: 'rgba(80,140,255,.10)' }}>{monedaCot === 'EUR' ? 'Cotización EUR a BCV' : 'Cotización USD a BCV'}</th>
+                <th className="num" colSpan={2} style={{ textAlign: 'center', background: 'rgba(80,140,255,.10)' }}>{cfgTasa.emoji} {cfgTasa.titulo}</th>
                 <th className="num" colSpan={2} style={{ textAlign: 'center', background: 'rgba(255,120,120,.10)' }}>Pago en USD</th>
                 <th className="num" rowSpan={2}>Diferencia</th>
                 <th className="num" rowSpan={2}>Var. %</th>
@@ -1198,13 +1287,24 @@ export function AgregarOfertaModal({
                     <td className="num">
                       <input type="text" inputMode="decimal" className="input mono" style={{ width: 95, textAlign: 'right' }}
                         value={it.precioStr} placeholder="0,00" onChange={(e) => updateItemPrecio(idx, e.target.value)} />
+                      {tasaAplicada > 0 && parseDecimal(it.precioStr) > 0 && (
+                        <div className="muted mono" style={{ fontSize: '.66rem', whiteSpace: 'nowrap' }}>
+                          ≈ {formatearBs(calcularMontoBs(parseDecimal(it.precioStr), tasaAplicada))}
+                        </div>
+                      )}
                     </td>
                     <td className="num mono">
-                      {money(totOriginal, monedaCot)}
-                      {monedaCot === 'EUR' && totBcv > 0 && (
+                      {tipoTasa === 'usdt' ? `USDT ${formatearNumeroEs(totOriginal)}` : money(totOriginal, monedaCot)}
+                      {monedaCot === 'EUR' && totBcv > 0 ? (
                         <div className="muted" style={{ fontSize: '.68rem', whiteSpace: 'nowrap' }}>
-                          {money(totBcv, 'USD')} a BCV · {money(totBs, 'Bs')}
+                          {money(totBcv, 'USD')} a BCV · {tasaAplicada > 0 ? formatearBs(calcularMontoBs(totOriginal, tasaAplicada)) : money(totBs, 'Bs')}
                         </div>
+                      ) : (
+                        tasaAplicada > 0 && totOriginal > 0 && (
+                          <div className="muted" style={{ fontSize: '.68rem', whiteSpace: 'nowrap' }}>
+                            {formatearBs(calcularMontoBs(totOriginal, tasaAplicada))}
+                          </div>
+                        )
                       )}
                     </td>
                     <td className="num">
@@ -1230,9 +1330,17 @@ export function AgregarOfertaModal({
               <tr>
                 <td colSpan={(esServicio ? 8 : 7) + (conNombreInv ? 1 : 0)} className="num" style={{ fontWeight: 700 }}>SUBTOTAL</td>
                 <td className="num mono" style={{ fontWeight: 700 }}>
-                  {money(totalMonedaOriginal, monedaCot)}
-                  {monedaCot === 'EUR' && bcvSubtotal > 0 && (
-                    <div className="muted" style={{ fontSize: '.68rem', whiteSpace: 'nowrap' }}>{money(bcvSubtotal, 'USD')} a BCV · {money(totalBsBcv, 'Bs')}</div>
+                  {tipoTasa === 'usdt' ? `USDT ${formatearNumeroEs(totalMonedaOriginal)}` : money(totalMonedaOriginal, monedaCot)}
+                  {monedaCot === 'EUR' && bcvSubtotal > 0 ? (
+                    <div className="muted" style={{ fontSize: '.68rem', whiteSpace: 'nowrap' }}>
+                      {money(bcvSubtotal, 'USD')} a BCV · {tasaAplicada > 0 ? formatearBs(calcularMontoBs(totalMonedaOriginal, tasaAplicada)) : money(totalBsBcv, 'Bs')}
+                    </div>
+                  ) : (
+                    tasaAplicada > 0 && totalMonedaOriginal > 0 && (
+                      <div className="muted" style={{ fontSize: '.68rem', whiteSpace: 'nowrap' }}>
+                        {formatearBs(calcularMontoBs(totalMonedaOriginal, tasaAplicada))}
+                      </div>
+                    )
                   )}
                 </td>
                 <td></td>
@@ -1269,8 +1377,13 @@ export function AgregarOfertaModal({
         <div className="card-title" style={{ marginBottom: '.5rem' }}><span>💵 Totales</span></div>
         <div className="mono" style={{ fontSize: '.9rem', lineHeight: 1.7 }}>
           {monedaCot === 'EUR' && <div>Total cotización en EUR a BCV: <strong>{bcvSubtotal > 0 ? money(totalMonedaOriginal, 'EUR') : '—'}</strong></div>}
-          <div>Total USD a BCV: <strong>{precioTotal > 0 ? money(precioTotal, 'USD') : '—'}</strong></div>
-          {monedaCot === 'EUR' && <div>Conversión a bolívares BCV: <strong>{bcvSubtotal > 0 ? money(totalBsBcv, 'Bs') : '—'}</strong></div>}
+          <div>Total ({cfgTasa.titulo}): <strong>{precioTotal > 0 ? (tipoTasa === 'usdt' ? `USDT ${formatearNumeroEs(precioTotal)}` : money(precioTotal, 'USD')) : '—'}</strong></div>
+          {tasaAplicada > 0 && (monedaCot === 'EUR' ? totalMonedaOriginal : precioTotal) > 0 && (
+            <div style={{ color: '#f59e0b' }}>
+              Conversión a Bolívares ({cfgTasa.badgeCorto} · {formatearBs(tasaAplicada)}):{' '}
+              <strong>{formatearBs(calcularMontoBs(monedaCot === 'EUR' ? totalMonedaOriginal : precioTotal, tasaAplicada))}</strong>
+            </div>
+          )}
           {montoExento > 0 && (
             <div style={{ color: 'var(--text-muted)' }}>
               Monto exento (0% IVA): <strong className="mono">{money(montoExento)}</strong>
@@ -1372,6 +1485,9 @@ export function AgregarOfertaModal({
 
         <div className="mono" style={{ fontSize: '.95rem', borderTop: '1px solid var(--border)', paddingTop: '.5rem' }}>
           Total a pagar (con impuestos): <strong style={{ color: 'var(--primary-3)' }}>{money(totalConImpuestos)}</strong>
+          {tasaAplicada > 0 && totalConImpuestos > 0 && (
+            <> · <strong style={{ color: '#f59e0b' }}>{formatearBs(calcularMontoBs(monedaCot === 'EUR' ? monedaDesdeUsdBcv(totalConImpuestos, 'EUR', tasasCot) : totalConImpuestos, tasaAplicada))}</strong></>
+          )}
           {(ivaMonto > 0 || igtfMonto > 0 || ajusteMonto !== 0) && (
             <span className="muted" style={{ fontSize: '.78rem' }}> {' '}= {money(facturaNeta)}{ivaMonto > 0 ? (ivaAdentro ? ` (con IVA ${money(ivaMonto)} adentro)` : ` + IVA ${money(ivaMonto)}`) : ''}{igtfMonto > 0 ? ` + IGTF ${money(igtfMonto)}` : ''}{ajusteMonto !== 0 ? ` ${ajusteMonto > 0 ? '+' : '−'} ajuste ${money(Math.abs(ajusteMonto))}` : ''}</span>
           )}

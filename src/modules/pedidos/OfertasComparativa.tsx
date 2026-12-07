@@ -23,6 +23,7 @@ import { AceptarOfertaModal } from './AceptarOfertaModal';
 import { ImagenesSolicitud } from './ImagenesSolicitud';
 import type { ItemOrden } from '@/shared/lib/types';
 import { bsDesdeUsdBcv, monedaDesdeUsdBcv } from './cotizacionMoneda';
+import { calcularMontoBs, formatearBs, resumenTasaGuardada } from './tasaCotizacion';
 
 interface Props {
   orden: Orden;
@@ -535,15 +536,41 @@ export function OfertasComparativa({
                         const esEur = cotizacion?.moneda === 'EUR';
                         const totalEur = esEur ? monedaDesdeUsdBcv(final, 'EUR', cotizacion!) : 0;
                         const totalBs = esEur ? bsDesdeUsdBcv(final, cotizacion!) : 0;
+                        const resumenTasa = resumenTasaGuardada({
+                          metadata: cotizacion?.tipo_tasa ? {
+                            tipo: cotizacion.tipo_tasa,
+                            tasa_aplicada: Number(cotizacion.tasa_aplicada) || 0,
+                            tasa_usd_bcv: cotizacion.tasa_usd_bcv,
+                            tasa_eur_bcv: cotizacion.tasa_eur_bcv,
+                            tasa_usdt: cotizacion.tasa_usdt,
+                          } : null,
+                          monedaLegado: cotizacion?.moneda,
+                          tasaUsdBcv: cotizacion?.tasa_usd_bcv,
+                          tasaEurBcv: cotizacion?.tasa_eur_bcv,
+                        });
+                        const totalBsTasa = !esEur && resumenTasa && resumenTasa.tasaAplicada > 0 && final > 0
+                          ? calcularMontoBs(final, resumenTasa.tasaAplicada)
+                          : 0;
                         const desglose = (impuestos > 0 || descuento > 0 || incl || ajuste !== 0);
                         return (
                           <>
                             <strong>{money(final, mo)}</strong>
-                            {esEur && (
+                            {esEur ? (
                               <div className="muted" style={{ fontSize: '.72rem', marginTop: '.1rem', whiteSpace: 'nowrap' }}>
-                                Cotización <strong>EUR a BCV</strong>: {money(totalEur, 'EUR')} · bolívares {money(totalBs, 'Bs')}
+                                Cotización <strong>💶 EUR BCV</strong>: {money(totalEur, 'EUR')} ·{' '}
+                                <span style={{ color: '#f59e0b' }}>
+                                  {resumenTasa && resumenTasa.tasaAplicada > 0
+                                    ? formatearBs(calcularMontoBs(totalEur, resumenTasa.tasaAplicada))
+                                    : money(totalBs, 'Bs')}
+                                </span>
                               </div>
-                            )}
+                            ) : resumenTasa ? (
+                              <div className="muted" style={{ fontSize: '.72rem', marginTop: '.1rem', whiteSpace: 'nowrap' }}>
+                                {resumenTasa.emoji} <strong>{resumenTasa.badgeCorto}</strong>
+                                {resumenTasa.tasaAplicada > 0 && <> ({formatearBs(resumenTasa.tasaAplicada)})</>}
+                                {totalBsTasa > 0 && <> · <span style={{ color: '#f59e0b', fontWeight: 600 }}>≈ {formatearBs(totalBsTasa)}</span></>}
+                              </div>
+                            ) : null}
                             {desglose && (
                               <div className="muted" style={{ fontSize: '.7rem', marginTop: '.1rem', whiteSpace: 'nowrap' }}>
                                 base {money(base, mo)}{descuento > 0 ? ` · desc. ${money(descuento, mo)}` : ''}{iva > 0 ? (incl ? ` · IVA incl. ${money(iva, mo)}` : ` · IVA ${money(iva, mo)}`) : ''}{igtf > 0 ? ` · IGTF ${money(igtf, mo)}` : ''}{ajuste !== 0 ? ` · ajuste ${money(ajuste)}` : ''}

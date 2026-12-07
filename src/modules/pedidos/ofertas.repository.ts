@@ -66,6 +66,9 @@ export function limpiarDetalleOferta(d?: OfertaDetalle | null): OfertaDetalle | 
       moneda: d.cotizacion.moneda === 'EUR' ? 'EUR' : 'USD',
       tasa_usd_bcv: d.cotizacion.tasa_usd_bcv != null ? Number(d.cotizacion.tasa_usd_bcv) : null,
       tasa_eur_bcv: d.cotizacion.tasa_eur_bcv != null ? Number(d.cotizacion.tasa_eur_bcv) : null,
+      ...(d.cotizacion.tipo_tasa ? { tipo_tasa: d.cotizacion.tipo_tasa } : {}),
+      ...(d.cotizacion.tasa_aplicada != null ? { tasa_aplicada: Number(d.cotizacion.tasa_aplicada) } : {}),
+      ...(d.cotizacion.tasa_usdt != null ? { tasa_usdt: Number(d.cotizacion.tasa_usdt) } : {}),
     } : undefined,
   };
   return Object.values(out).some((v) => v) ? out : null;

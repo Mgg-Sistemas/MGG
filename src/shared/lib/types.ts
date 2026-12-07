@@ -1606,6 +1606,12 @@ export interface CotizacionMoneda {
   tasa_usd_bcv?: number | null;
   /** Bolívares por 1 EUR. */
   tasa_eur_bcv?: number | null;
+  /** Tipo de tasa elegida: Dólar BCV, Euro BCV, USDT / Paralelo o Tasa acordada. */
+  tipo_tasa?: 'usd_bcv' | 'eur_bcv' | 'usdt' | 'acordada' | null;
+  /** Tasa aplicada a la cotización (Bs por unidad de la moneda elegida). */
+  tasa_aplicada?: number | null;
+  /** Referencia USDT/VES (Binance P2P) al momento de cotizar. */
+  tasa_usdt?: number | null;
 }
 
 /** Datos técnicos y logísticos opcionales que el proveedor declara en su oferta. */
