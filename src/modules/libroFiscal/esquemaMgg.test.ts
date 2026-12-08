@@ -6,6 +6,7 @@ const tablasFaltantes = new Set<string>([
   'retencion_documentos',
   'retencion_agente_condiciones',
   'retencion_impuesto_versiones',
+  'retencion_parametros',
   'retencion_documento_origenes',
   'retencion_documentos_por_origen',
 ]);
@@ -15,6 +16,7 @@ const columnasFaltantes = new Set<string>([
   'retenciones.comprobante_periodo',
   'retenciones.empresa_id',
   'retenciones.declarada_at',
+  'retenciones.valor_ut',
 ]);
 
 type Resp = { data: unknown; error: unknown };
@@ -63,20 +65,24 @@ function consulta(tabla: string) {
   return q;
 }
 
+const rpcMock = vi.fn();
+
 vi.mock('@/shared/lib/supabase', () => ({
   supabase: {
     from: (tabla: string) => consulta(tabla),
-    rpc: vi.fn(),
+    rpc: (...args: unknown[]) => rpcMock(...args),
     storage: { from: () => ({ upload: async () => ({ error: null }), createSignedUrl: async () => ({ data: { signedUrl: 'x' }, error: null }) }) },
   },
 }));
 
 import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './disponibilidad';
-import { aRetencion, getConfigRetencion, listConceptos, listRetenciones } from './retencionesFiscal.repository';
+import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
+import { aRetencion, getConfigRetencion, listConceptos, listRetenciones, registrarRetencion } from './retencionesFiscal.repository';
 
 beforeEach(() => {
   colasPorTabla.clear();
   llamadas.length = 0;
+  rpcMock.mockReset();
   olvidarDisponibilidad();
 });
 
@@ -163,5 +169,51 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     const r = aRetencion({ id: 'r', tipo: 'islr', direccion: 'practicada', base_imponible: 100, monto_retenido: 5 });
     expect(r.direccion).toBe('practicada');
     expect(r.contraparteDireccion).toBeNull();
+  });
+
+  it('registrarRetencion en MGG omite valor_ut cuando retenciones no tiene esa columna', async () => {
+    encolar('retenciones', { data: [], error: null }); // verificación de doble registro
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        id: 'ret-mgg-1',
+        tipo: 'iva',
+        direccion: 'practicada',
+        estado: 'registrada',
+        anulada: false,
+        periodo: '202612',
+        numero_comprobante: '20261200000001',
+        factura_numero: '000456',
+        base_imponible: 1000,
+        monto_retenido: 120,
+        moneda: 'Bs',
+        contraparte_nombre: 'Suplidor Prueba',
+        contraparte_rif: 'J-00000001-0',
+      },
+      error: null,
+    });
+    const res = await registrarRetencion(
+      {
+        tipo: 'iva',
+        direccion: 'practicada',
+        docKind: 'manual',
+        contraparteRif: 'J-50221930-7',
+        contraparteNombre: 'Suplidor Prueba',
+        facturaNumero: '000456',
+        facturaFecha: '2026-12-04',
+        periodo: '202612',
+        moneda: 'Bs',
+        baseImponible: 1000,
+        alicuota: 16,
+        impuesto: 160,
+        porcentaje: 75,
+        montoRetenido: 120,
+        actor: 'admin@mgg.com',
+      },
+      { ...CONFIG_RETENCION_DEFECTO, esAgenteRetencionIva: true, valorUt: 43 },
+    );
+    expect(res.id).toBe('ret-mgg-1');
+    const [fn, params] = rpcMock.mock.calls[0] as [string, { p_datos: Record<string, unknown> }];
+    expect(fn).toBe('retencion_registrar');
+    expect('valor_ut' in params.p_datos).toBe(false);
   });
 });

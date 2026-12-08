@@ -1194,6 +1194,8 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
 
   const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
   const tieneEmpresaId = input.empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
+  const tieneValorUt = await hayColumna(T_RETENCIONES, 'valor_ut');
+  const campoValorUt: Record<string, unknown> = tieneValorUt ? { valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null } : {};
   let numero: { entero: number | null; texto: string | null } = { entero: null, texto: input.numeroComprobante?.trim() || null };
 
   if (!tieneRol) {
@@ -1208,15 +1210,23 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
       actor_name: _actorName,
       ...pDatosRpc
     } = pDatosFull;
+    const llamarRpc = (pDatos: Record<string, unknown>) => supabase.rpc('retencion_registrar', {
+      p_datos: pDatos,
+      p_actor: input.actor,
+      p_actor_name: input.actorName ?? '',
+      p_numero: numero.texto,
+      p_editar_numero: false,
+      p_sin_numero: false,
+    });
+    const payloadRpc: Record<string, unknown> = { ...pDatosRpc, ...campoValorUt };
     try {
-      const { data: rpcData, error: rpcErr } = await supabase.rpc('retencion_registrar', {
-        p_datos: { ...pDatosRpc, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null },
-        p_actor: input.actor,
-        p_actor_name: input.actorName ?? '',
-        p_numero: numero.texto,
-        p_editar_numero: false,
-        p_sin_numero: false,
-      });
+      let { data: rpcData, error: rpcErr } = await llamarRpc(payloadRpc);
+      // Si el RPC aún no permite `empresa_id` en p_datos, reintenta sin él y lo actualiza tras insertar.
+      if (rpcErr && 'empresa_id' in payloadRpc && /RET_REGISTRO_CAMPO/i.test(String(rpcErr.message ?? ''))) {
+        const sinEmpresa = { ...payloadRpc };
+        delete sinEmpresa.empresa_id;
+        ({ data: rpcData, error: rpcErr } = await llamarRpc(sinEmpresa));
+      }
       if (!rpcErr && rpcData) {
         const ret = aRetencion(rpcData as Record<string, unknown>);
         if (tieneEmpresaId && input.empresaId && !ret.empresaId) {
@@ -1246,7 +1256,7 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
         if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
       } catch { /* fallback */ }
     }
-    const filaMgg = { ...filaMggDeNueva(input, numero, tieneEmpresaId), valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null };
+    const filaMgg = { ...filaMggDeNueva(input, numero, tieneEmpresaId), ...campoValorUt };
     const { data: dMgg, error: errMgg } = await supabase.from(T_RETENCIONES).insert(filaMgg).select('*').single();
     if (errMgg) throw errorLegible(errMgg);
     return aRetencion(dMgg as Record<string, unknown>);
@@ -1266,7 +1276,7 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
   }
   const conRegla = input.regla && (await hayTabla('retencion_reglas')) ? input.regla : null;
   const baseFila = filaGtDeNueva(tieneEmpresaId ? input : { ...input, empresaId: undefined }, numero);
-  const fila = { ...baseFila, valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null, ...(conRegla ?? {}) };
+  const fila = { ...baseFila, ...campoValorUt, ...(conRegla ?? {}) };
   const { data, error } = await supabase.from(T_RETENCIONES).insert(fila).select('*').single();
   if (error) throw errorLegible(error);
   return aRetencion(data as Record<string, unknown>);
