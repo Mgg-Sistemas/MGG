@@ -103,12 +103,11 @@ export function AppShell() {
   const tienePantalla = (key: 'surtidor' | 'comidas') => !isAdmin && vistasTelefono.some((v) => v.key === key);
   const navigate = useNavigate();
   const showOperacion = !soloTelefono && (can('dashboard') || can('pedidos') || can('solicitud_pedido') || can('proveedores') || can('inventario') || can('produccion') || can('refinacion') || can('salidas') || can('cocina') || can('combustible') || can('maquinaria') || can('choferes') || can('acopio') || can('ventas') || can('tesoreria') || can('administracion') || can('retenciones') || can('conciliacion') || can('delivery') || can('carga_pesada'));
-  // El "Menú del Sistema" (manual HTML) está disponible para todos, así que la
+  // El "Manual del Sistema" está disponible para todos, así que la
   // sección Sistema siempre se muestra.
   const showSistema = true;
   // Manual de Sistema (PDF con capturas): oculto por ahora (se retomará más adelante).
   const MOSTRAR_MANUAL = false;
-  const manualSistemaUrl = `${import.meta.env.BASE_URL}manual-sistema.html`;
   const [notifOpen, setNotifOpen] = useState(false);
   const [descargandoManual, setDescargandoManual] = useState(false);
   const mostrarRespaldo = can('respaldo');
@@ -475,14 +474,7 @@ export function AppShell() {
           )}
           {can('auditoria') && <NavItem to="/app/auditoria" icon="🕵" label="Auditoría de Usuarios" />}
           {can('ajustes') && <NavItem to="/app/ajustes" icon="⚙" label="Ajustes" />}
-          {coincideMenu('Menú del Sistema manual', busquedaMenu) && <a
-            href={manualSistemaUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Abrir el manual del sistema"
-          >
-            <span className="icn">📘</span> <span>Menú del Sistema</span>
-          </a>}
+          <NavItem to="/app/manual" icon="📘" label="Manual del Sistema" />
           {mostrarRespaldo && coincideMenu('Respaldo de Data', busquedaMenu) && (
             <a
               href="#"

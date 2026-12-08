@@ -67,6 +67,7 @@ const SurtidorMovilView = lazyReload(() => import('./modules/combustible/Surtido
 const UsuariosPage = lazyReload(() => import('./modules/usuarios/UsuariosPage').then((m) => ({ default: m.UsuariosPage })));
 const AuditoriaPage = lazyReload(() => import('./modules/auditoria/AuditoriaPage').then((m) => ({ default: m.AuditoriaPage })));
 const AjustesPage = lazyReload(() => import('./modules/ajustes/AjustesPage').then((m) => ({ default: m.AjustesPage })));
+const ManualPage = lazyReload(() => import('./modules/manual/ManualPage').then((m) => ({ default: m.ManualPage })));
 
 function PageLoader() {
   return <div className="p-8 muted">Cargando…</div>;
@@ -215,6 +216,7 @@ export function App() {
           <Route path="usuarios" element={<RequireModule module="usuarios"><Suspense fallback={<PageLoader />}><UsuariosPage /></Suspense></RequireModule>} />
           <Route path="auditoria" element={<RequireModule module="auditoria"><Suspense fallback={<PageLoader />}><AuditoriaPage /></Suspense></RequireModule>} />
           <Route path="ajustes" element={<RequireModule module="ajustes"><Suspense fallback={<PageLoader />}><AjustesPage /></Suspense></RequireModule>} />
+          <Route path="manual" element={<Suspense fallback={<PageLoader />}><ManualPage /></Suspense>} />
           <Route path="sin-acceso" element={<SinAccesoPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
