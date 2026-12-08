@@ -63,6 +63,8 @@ import { FILTRO_SIN_UBICACION, sinUbicacion } from './ubicacionProducto';
 import { SinCostoModal } from './SinCostoModal';
 import { contarSinCosto } from './sinCosto.repository';
 import { ImportarExcelModal } from './ImportarExcelModal';
+import { PaginacionBarra } from './PaginacionBarra';
+import { paginarLista } from './paginacionLista';
 import { analizarExcel, descargarPlantillaExcel, type AnalisisImport } from './inventarioBulk';
 import { InventarioFilterbar, type FilterValues } from './InventarioFilterbar';
 import { pasaFiltroCategorias } from './filtroCategorias';
@@ -133,15 +135,14 @@ function coincideFiltros(p: ProductoDecorado, ui: UiState): boolean {
   if (q) {
     // Búsqueda por PALABRAS sobre el nombre + todos los datos del «Detalle del producto»
     // (alias, marca, modelo, fabricante, color, serial, N°, código, presentación,
-    // descripción, ubicación, categoría, unidad). Cada palabra debe aparecer en algún
-    // dato, en cualquier orden: así "clavo media pulgada" cruza el nombre con la medida
-    // anotada en el detalle/alias/descripción.
+    // descripción, ubicación, categoría, unidad), ignorando acentos y mayúsculas.
+    const normTxt = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const haystack = [
       p.sku, p.nombre, p.nombre_busqueda, p.marca, p.modelo, p.fabricante,
       p.color, p.codigo, p.serial, p.numero, p.presentacion, p.descripcion,
       p.ubicacion_fisica, p.categoria, p.unidad,
-    ].filter(Boolean).map((s) => String(s).toLowerCase()).join(' ');
-    const tokens = q.split(/\s+/).filter(Boolean);
+    ].filter(Boolean).map((s) => normTxt(String(s))).join(' ');
+    const tokens = normTxt(q).split(/\s+/).filter(Boolean);
     if (!tokens.every((t) => haystack.includes(t))) return false;
   }
   return true;
@@ -415,7 +416,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
     // y al entrar a un subalmacén, los del subalmacén (cada nivel por separado).
     const nombres = incluirSub ? new Set(descendientesDe(nombre)) : new Set([nombre]);
     const agg = agregarExistencias(existencias, (a) => nombres.has(a));
-    const virtuales = [...agg.entries()]
+    const virtuales: Producto[] = [...agg.entries()]
       .map(([pid, v]) => {
         const p = prodMap.get(pid);
         if (!p) return null;
@@ -424,12 +425,27 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
         return ({ ...p, stock: v.stock, precio: costo, almacen: nombre } as Producto);
       })
       .filter((p): p is Producto => p !== null);
+    // Incluir también productos activos cuyo almacén hogar pertenece a este conjunto
+    // aunque todavía no tengan fila en `existencias` (igual que hace la vista móvil).
+    for (const p of productos) {
+      if (p.estado === 'activo' && !agg.has(p.id) && nombres.has((p.almacen ?? '').trim())) {
+        virtuales.push({ ...p, stock: 0, precio: Number(p.precio) || 0, almacen: nombre } as Producto);
+      }
+    }
     return decorate(virtuales, DEFAULT_POLICY);
   }, [productos, existencias, descendientesDe]);
 
   const almacenRows = useMemo<ProductoDecorado[]>(
     () => (almacenSel ? rollupAlmacen(almacenSel, false).filter((p) => coincideFiltros(p, ui)) : []),
     [almacenSel, rollupAlmacen, ui],
+  );
+  const [paginaAlmacen, setPaginaAlmacen] = useState(1);
+  useEffect(() => {
+    setPaginaAlmacen(1);
+  }, [ui, almacenSel]);
+  const paginacionAlmacen = useMemo(
+    () => paginarLista(almacenRows, paginaAlmacen),
+    [almacenRows, paginaAlmacen],
   );
 
   // ── Vista "inventario por almacén": cada centro (y Matanzas en Inventario) se ve
@@ -440,7 +456,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
     const prodMap = new Map(productos.map((p) => [p.id, p]));
     const set = new Set(nombres);
     const agg = agregarExistencias(existencias, (a) => set.has(a));
-    const virtuales = [...agg.entries()]
+    const virtuales: Producto[] = [...agg.entries()]
       .map(([pid, v]) => {
         const p = prodMap.get(pid);
         if (!p) return null;
@@ -449,6 +465,13 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
         return ({ ...p, stock: v.stock, precio: costo } as Producto);
       })
       .filter((p): p is Producto => p !== null);
+    // Incluir también productos activos cuyo almacén hogar está en la sede/subalmacén
+    // aunque todavía no tengan fila en `existencias` (evita que falten ítems en PC).
+    for (const p of productos) {
+      if (p.estado === 'activo' && !agg.has(p.id) && set.has((p.almacen ?? '').trim())) {
+        virtuales.push({ ...p, stock: 0, precio: Number(p.precio) || 0 } as Producto);
+      }
+    }
     return decorate(virtuales, DEFAULT_POLICY);
   }, [productos, existencias]);
 
@@ -551,6 +574,14 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
       : (ui.filterAlmacen ? rollupAlmacen(ui.filterAlmacen) : decorated);
     return base.filter((p) => coincideFiltros(p, ui));
   }, [decorated, decoratedScope, almacenesDeScope, almacenesScopeActual, productosDeAlmacenes, rollupAlmacen, ui]);
+  const [paginaProductos, setPaginaProductos] = useState(1);
+  useEffect(() => {
+    setPaginaProductos(1);
+  }, [ui, sedeSel, subVista, espacio]);
+  const paginacionProductos = useMemo(
+    () => paginarLista(filtered, paginaProductos),
+    [filtered, paginaProductos],
+  );
   // Ámbito REAL de la columna de stock (lo que suman las filas de `filtered`): subalmacén
   // filtrado > sub-vista > sede > Depósito. La etiqueta debe decir lo mismo que el número.
   const filtroAlmEnScope = ui.filterAlmacen && ui.filterAlmacen !== FILTRO_SIN_UBICACION
@@ -1151,18 +1182,28 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
             ) : detalleLayout === 'kanban' ? (
               <AlmacenKanban rows={almacenRows} consumo={consumo} onView={openVer} />
             ) : (
-              <ProductosTable
-                rows={almacenRows}
-                onView={openVer}
-                onEdit={openEditar}
-                onMovimiento={openMovimiento}
-                onToggleEstado={askToggleEstado}
-                canWrite={canWrite}
-                movStats={movStats}
-                onMover={canWrite ? setMoverProd : undefined}
-                onPresencia={canWrite ? setPresenciaProd : undefined}
-                stockLabel={`Stock en ${almacenSel ?? 'almacén'}`}
-              />
+              <>
+                <ProductosTable
+                  rows={paginacionAlmacen.items}
+                  onView={openVer}
+                  onEdit={openEditar}
+                  onMovimiento={openMovimiento}
+                  onToggleEstado={askToggleEstado}
+                  canWrite={canWrite}
+                  movStats={movStats}
+                  onMover={canWrite ? setMoverProd : undefined}
+                  onPresencia={canWrite ? setPresenciaProd : undefined}
+                  stockLabel={`Stock en ${almacenSel ?? 'almacén'}`}
+                />
+                <PaginacionBarra
+                  pagina={paginacionAlmacen.pagina}
+                  totalPaginas={paginacionAlmacen.totalPaginas}
+                  totalItems={paginacionAlmacen.totalItems}
+                  desde={paginacionAlmacen.desde}
+                  hasta={paginacionAlmacen.hasta}
+                  onCambiarPagina={setPaginaAlmacen}
+                />
+              </>
             )}
           </>
         ) : !sedeSel ? (
@@ -1280,15 +1321,25 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
           {loading ? (
             <EmptyState message="Cargando productos…" icon="◔" />
           ) : (
-            <ProductosTable
-              rows={filtered}
-              onView={openVer}
-              onEdit={openEditar}
-              onMovimiento={openMovimiento}
-              onToggleEstado={askToggleEstado}
-              canWrite={canWrite}
-              stockLabel={etiquetaStock}
-            />
+            <>
+              <ProductosTable
+                rows={paginacionProductos.items}
+                onView={openVer}
+                onEdit={openEditar}
+                onMovimiento={openMovimiento}
+                onToggleEstado={askToggleEstado}
+                canWrite={canWrite}
+                stockLabel={etiquetaStock}
+              />
+              <PaginacionBarra
+                pagina={paginacionProductos.pagina}
+                totalPaginas={paginacionProductos.totalPaginas}
+                totalItems={paginacionProductos.totalItems}
+                desde={paginacionProductos.desde}
+                hasta={paginacionProductos.hasta}
+                onCambiarPagina={setPaginaProductos}
+              />
+            </>
           )}
         </>
       )}

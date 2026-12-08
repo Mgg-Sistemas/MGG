@@ -71,10 +71,11 @@ import { AvisoEnvioMaquinaria, CampoParaMantenimiento, enviarSalidaAMaquinaria, 
 import { PreSalidasView } from './PreSalidasView';
 import { listPreSalidas, guardarPreSalida } from './presalidas.repository';
 import { mensajePreSalidaWhatsapp, type PreSalida } from './presalidas';
+import { PaginacionBarra } from './PaginacionBarra';
+import { ITEMS_POR_PAGINA_INVENTARIO, paginarLista } from './paginacionLista';
 
 export const RUTA_INVENTARIO_TELEFONO = '/app/inventario/telefono';
-/** Cuántos productos se listan sin buscar: en el teléfono no se recorre el almacén entero. */
-const SIN_BUSCAR = 15;
+/** Paginación de productos en vista móvil: 15 ítems por página (ver paginacionLista.ts). */
 const CLAVE_ALMACEN = 'mgg.inventarioMovil.almacen';
 const MENSAJE_COSTO = 'Una entrada necesita el costo unitario (USD). Sin costo el producto entra valorado en $0 y descuadra el valor del almacén. Si de verdad no hay costo, regístralo desde la PC como «Ajuste» explicando el motivo.';
 
@@ -198,9 +199,17 @@ export function InventarioMovilView() {
 
   const lista = useMemo(() => {
     const q = sinAcentos(busca.trim());
-    if (!q) return productos.slice(0, SIN_BUSCAR);
+    if (!q) return productos;
     return productos.filter((p) => sinAcentos(`${p.nombre} ${p.sku} ${p.categoria}`).includes(q));
   }, [productos, busca]);
+  const [paginaLista, setPaginaLista] = useState(1);
+  useEffect(() => {
+    setPaginaLista(1);
+  }, [busca, sel]);
+  const paginacion = useMemo(
+    () => paginarLista(lista, paginaLista, ITEMS_POR_PAGINA_INVENTARIO),
+    [lista, paginaLista],
+  );
 
   // El producto elegido, con su stock al día (el realtime puede cambiarlo mientras se llena el formulario).
   const prodActual = elegido ? productos.find((p) => p.id === elegido.id) ?? elegido : null;
@@ -450,12 +459,12 @@ export function InventarioMovilView() {
           <h2>
             {busca.trim()
               ? `${lista.length} encontrado(s)`
-              : `Productos de ${nombreAlm} (${productos.length})${productos.length > SIN_BUSCAR ? ` · se ven ${SIN_BUSCAR}, busca para ver el resto` : ''}`}
+              : `Productos de ${nombreAlm} (${productos.length})${productos.length > ITEMS_POR_PAGINA_INVENTARIO ? ` · página ${paginacion.pagina} de ${paginacion.totalPaginas}` : ''}`}
           </h2>
           {!loading && !productos.length && (
             <p className="muted">{nombreAlm} no tiene productos todavía.{puedeMoverAqui ? ' Carga el primero con «Producto nuevo».' : ''}</p>
           )}
-          {lista.map((p) => (
+          {paginacion.items.map((p) => (
             <button key={p.id} type="button" className="surt-mov"
               onClick={() => { if (puedeMoverAqui) { setElegido(p); if (paso === 'inicio') setPaso('entrada'); } }}
               disabled={!puedeMoverAqui || (pideStock && !(p.stock_almacen > 0))}>
@@ -467,6 +476,15 @@ export function InventarioMovilView() {
               <span className="litros">{num(p.stock_almacen)} <small style={{ fontWeight: 600 }}>{p.unidad}</small></span>
             </button>
           ))}
+          <PaginacionBarra
+            pagina={paginacion.pagina}
+            totalPaginas={paginacion.totalPaginas}
+            totalItems={paginacion.totalItems}
+            desde={paginacion.desde}
+            hasta={paginacion.hasta}
+            onCambiarPagina={setPaginaLista}
+            compacto
+          />
         </section>
       )}
     </div>
