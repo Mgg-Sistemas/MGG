@@ -162,7 +162,7 @@ export function aImpuesto(r: Record<string, unknown>): Impuesto {
     admitePracticada: r.admite_practicada !== false,
     admiteSufrida: r.admite_sufrida !== false && r.admite_recibida !== false,
     numera: r.numera !== false,
-    serieFormato: prefijo === 'AAAAMM' ? 'AAAAMM8' : prefijo === '' ? 'N10' : (texto(r.serie_formato) as FormatoSerie | null),
+    serieFormato: (texto(r.serie_formato) as FormatoSerie | null) ?? (prefijo === 'AAAAMM' ? 'AAAAMM8' : prefijo === '' ? 'N10' : null),
     serieModo: r.serie_modo === 'manual' ? 'manual' : 'automatica',
     serieInicial: num(r.serie_inicial) ?? 1, serieUltimoOtroSistema: num(r.serie_ultimo_otro_sistema),
     numeraOperacion: r.numera_operacion === true, agrupa: r.agrupa === true,
@@ -315,11 +315,16 @@ export async function serieDeImpuesto(clave: string): Promise<{ numera: boolean;
     return { numera: r.numera !== false, formato: (r.serie_formato as FormatoSerie | null) ?? null };
   }
   const claveMgg = clave.toUpperCase() === 'ESTADAL' ? 'regional' : clave.toLowerCase();
-  const { data, error } = await supabase.from(T_IMPUESTOS).select('numera, serie_prefijo').eq('clave', claveMgg).maybeSingle();
+  const { data, error } = await supabase.from(T_IMPUESTOS).select('*').eq('clave', claveMgg).maybeSingle();
   if (error) throw errorRetencion(error, 'No se pudo leer la serie del impuesto.');
   if (!data) return null;
-  const r = data as { numera: boolean; serie_prefijo: string | null };
-  return { numera: r.numera !== false, formato: r.serie_prefijo === 'AAAAMM' ? 'AAAAMM8' : 'N10' };
+  const r = data as Record<string, unknown>;
+  const fmtCol = texto(r.serie_formato) as FormatoSerie | null;
+  const prefijo = texto(r.serie_prefijo);
+  return {
+    numera: r.numera !== false,
+    formato: fmtCol ?? (prefijo === 'AAAAMM' ? 'AAAAMM8' : 'N10'),
+  };
 }
 
 /** El plazo de entrega que calcula la base para una fecha. */
@@ -345,13 +350,51 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
     if (!data?.length) throw new Error('No se guardó el impuesto: sin permiso de escritura en Retenciones, o el impuesto ya no existe.');
     return;
   }
+  const [
+    conNombre,
+    conSerieFmt,
+    conSerieModo,
+    conSerieInicial,
+    conUltimoOtro,
+    conNumOp,
+    conAgrupa,
+    conExporta,
+    conPrefijo,
+    conLargo,
+  ] = await Promise.all([
+    columnaDisponible(T_IMPUESTOS, 'nombre'),
+    columnaDisponible(T_IMPUESTOS, 'serie_formato'),
+    columnaDisponible(T_IMPUESTOS, 'serie_modo'),
+    columnaDisponible(T_IMPUESTOS, 'serie_inicial'),
+    columnaDisponible(T_IMPUESTOS, 'serie_ultimo_otro_sistema'),
+    columnaDisponible(T_IMPUESTOS, 'numera_operacion'),
+    columnaDisponible(T_IMPUESTOS, 'agrupa'),
+    columnaDisponible(T_IMPUESTOS, 'exporta'),
+    columnaDisponible(T_IMPUESTOS, 'serie_prefijo'),
+    columnaDisponible(T_IMPUESTOS, 'serie_largo'),
+  ]);
   const patch: Record<string, unknown> = {};
+  if (conNombre && cambios.nombre !== undefined) patch.nombre = cambios.nombre.trim();
   if (cambios.enteId !== undefined) patch.ente = cambios.enteId || null;
   if (cambios.admitePracticada !== undefined) patch.admite_practicada = cambios.admitePracticada;
   if (cambios.admiteSufrida !== undefined) patch.admite_recibida = cambios.admiteSufrida;
   if (cambios.numera !== undefined) patch.numera = cambios.numera;
+  if (conSerieFmt && cambios.serieFormato !== undefined) patch.serie_formato = cambios.serieFormato;
+  if (cambios.serieFormato !== undefined) {
+    if (conPrefijo) patch.serie_prefijo = cambios.serieFormato === 'AAAAMM8' ? 'AAAAMM' : '';
+    if (conLargo) patch.serie_largo = cambios.serieFormato === 'AAAAMM8' ? 8 : 10;
+  }
+  if (conSerieModo && cambios.serieModo !== undefined) patch.serie_modo = cambios.serieModo;
+  if (conSerieInicial && cambios.serieInicial !== undefined) patch.serie_inicial = cambios.serieInicial;
+  if (conUltimoOtro && cambios.serieUltimoOtroSistema !== undefined) patch.serie_ultimo_otro_sistema = cambios.serieUltimoOtroSistema;
+  if (conNumOp && cambios.numeraOperacion !== undefined) patch.numera_operacion = cambios.numeraOperacion;
+  if (conAgrupa && cambios.agrupa !== undefined) patch.agrupa = cambios.agrupa;
+  if (conExporta && cambios.exporta !== undefined) patch.exporta = cambios.exporta;
   if (cambios.orden !== undefined) patch.orden = cambios.orden;
   if (cambios.activo !== undefined) patch.activo = cambios.activo;
+  if (Object.keys(patch).length === 0) {
+    throw new Error('Faltan columnas de serie en retencion_impuestos. Ejecuta configurar-correlativos-iniciales-mgg.sql en Supabase.');
+  }
   const claveMgg = clave.toUpperCase() === 'ESTADAL' ? 'regional' : clave.toLowerCase();
   const { data, error } = await supabase.from(T_IMPUESTOS).update(patch).eq('clave', claveMgg).select('clave');
   if (error) throw errorRetencion(error, 'No se pudo guardar el impuesto.', TEXTOS_FICHA);

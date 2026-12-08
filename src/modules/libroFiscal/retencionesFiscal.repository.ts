@@ -1481,12 +1481,40 @@ export async function consultarCorrelativoEstimado(
   }
 
   const tipoGt = tipoAGt(tipo);
-  // El formato sale de la ficha (R2) si el front lo pasa; si no, el mapeo fijo del tipo.
-  const fmt = formatoFicha !== undefined ? formatoFicha : formatoSerie(tipo);
+  // El formato sale de la ficha (R2) si el front lo pasa; si no, se consulta en retencion_impuestos o mapeo fijo.
+  let fmt = formatoFicha !== undefined ? formatoFicha : formatoSerie(tipo);
   // Con formato AAAAMM8 el número lleva el período adelante (lo pueden usar varios impuestos).
-  const conPeriodo = fmt === 'AAAAMM8';
+  let conPeriodo = fmt === 'AAAAMM8';
 
   try {
+    let serieInicialCfg = 1;
+    let serieUltimoOtroCfg = 0;
+    if (await hayTabla('retencion_impuestos')) {
+      try {
+        const claveMgg = tipo === 'regional' ? 'regional' : tipo.toLowerCase();
+        const { data: impRow } = await supabase
+          .from('retencion_impuestos')
+          .select('*')
+          .or(`clave.eq.${claveMgg},clave.eq.${tipoGt}`)
+          .limit(1)
+          .maybeSingle();
+        if (impRow) {
+          const r = impRow as Record<string, unknown>;
+          if (formatoFicha === undefined) {
+            const fmtBd = texto(r.serie_formato);
+            const prefijo = texto(r.serie_prefijo);
+            if (fmtBd === 'AAAAMM8' || prefijo === 'AAAAMM') fmt = 'AAAAMM8';
+            else if (fmtBd === 'N10') fmt = 'N10';
+            conPeriodo = fmt === 'AAAAMM8';
+          }
+          if (r.serie_inicial != null) serieInicialCfg = Math.max(1, n(r.serie_inicial));
+          if (r.serie_ultimo_otro_sistema != null) serieUltimoOtroCfg = Math.max(0, n(r.serie_ultimo_otro_sistema));
+        }
+      } catch {
+        /* fallback a máximo existente en retenciones */
+      }
+    }
+
     const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
     const tienePeriodoGt = await hayColumna(T_RETENCIONES, 'comprobante_periodo');
     const tieneEmpresaId = empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
@@ -1535,7 +1563,8 @@ export async function consultarCorrelativoEstimado(
       }
     }
 
-    const siguienteNumero = maxNum + 1;
+    const pisoConfigurado = Math.max(serieInicialCfg, serieUltimoOtroCfg + 1);
+    const siguienteNumero = Math.max(maxNum + 1, pisoConfigurado);
     const compTexto = formatoComprobante(periodo, siguienteNumero, tipo, fmt);
 
     return {

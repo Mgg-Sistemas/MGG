@@ -21,6 +21,7 @@ const columnasFaltantes = new Set<string>([
   'retencion_config.retiene_municipal',
   'retencion_config.retiene_estadal',
   'retencion_config.alicuota_municipal',
+  'retencion_impuestos.ente_id',
 ]);
 
 type Resp = { data: unknown; error: unknown };
@@ -81,9 +82,11 @@ vi.mock('@/shared/lib/supabase', () => ({
 
 import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './disponibilidad';
 import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
+import { guardarImpuesto } from './impuestos.repository';
 import {
   aRetencion,
   adjuntarComprobante,
+  consultarCorrelativoEstimado,
   corregirBaseRetencion,
   getConfigRetencion,
   guardarConfigRetencion,
@@ -265,5 +268,49 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     expect('retiene_municipal' in filaMgg).toBe(false);
     expect('retiene_estadal' in filaMgg).toBe(false);
     expect('alicuota_municipal' in filaMgg).toBe(false);
+  });
+
+  it('guardarImpuesto en MGG persiste serieInicial, serieUltimoOtroSistema y formato AAAAMM8', async () => {
+    encolar('retencion_impuestos', { data: [{ clave: 'iva' }], error: null });
+    await guardarImpuesto(
+      'IVA',
+      { serieFormato: 'AAAAMM8', serieInicial: 315, serieUltimoOtroSistema: 314 },
+      'Continuidad IVA desde 315',
+    );
+    const up = llamadas.find((l) => l.tabla === 'retencion_impuestos' && l.metodos.some((m) => m[0] === 'update'));
+    const patch = up?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(patch).toMatchObject({
+      serie_formato: 'AAAAMM8',
+      serie_prefijo: 'AAAAMM',
+      serie_largo: 8,
+      serie_inicial: 315,
+      serie_ultimo_otro_sistema: 314,
+    });
+  });
+
+  it('consultarCorrelativoEstimado respeta serie_inicial y serie_ultimo_otro_sistema en MGG sin comprobantes previos', async () => {
+    encolar('retencion_impuestos', {
+      data: { clave: 'iva', serie_formato: 'AAAAMM8', serie_prefijo: 'AAAAMM', serie_inicial: 315, serie_ultimo_otro_sistema: 314 },
+      error: null,
+    });
+    encolar('retenciones', { data: [], error: null });
+    const iva = await consultarCorrelativoEstimado('iva', '202612');
+    expect(iva).toMatchObject({ numero: 315, comprobante: '20261200000315', formato: 'AAAAMM8' });
+
+    encolar('retencion_impuestos', {
+      data: { clave: 'islr', serie_formato: 'AAAAMM8', serie_prefijo: 'AAAAMM', serie_inicial: 217, serie_ultimo_otro_sistema: 216 },
+      error: null,
+    });
+    encolar('retenciones', { data: [], error: null });
+    const islr = await consultarCorrelativoEstimado('islr', '202612');
+    expect(islr).toMatchObject({ numero: 217, comprobante: '20261200000217', formato: 'AAAAMM8' });
+
+    encolar('retencion_impuestos', {
+      data: { clave: 'municipal', serie_formato: 'AAAAMM8', serie_prefijo: 'AAAAMM', serie_inicial: 169, serie_ultimo_otro_sistema: 168 },
+      error: null,
+    });
+    encolar('retenciones', { data: [], error: null });
+    const isae = await consultarCorrelativoEstimado('municipal', '202612');
+    expect(isae).toMatchObject({ numero: 169, comprobante: '20261200000169', formato: 'AAAAMM8' });
   });
 });
