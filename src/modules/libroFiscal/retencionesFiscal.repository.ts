@@ -1425,24 +1425,34 @@ export async function corregirBaseRetencion(id: string, datos: DatosCorreccionRe
 
 /** Adjunta el comprobante: el que firma el proveedor, o el que entregó el cliente. */
 /** `tipo` dice qué documento es (factura, comprobante firmado…): queda delante del nombre, sin cambiar la base. */
-export async function adjuntarComprobante(id: string, file: File, tipo?: string): Promise<void> {
+export async function adjuntarComprobante(id: string, file: File, tipo?: string): Promise<{ path: string; nombre: string }> {
   if (file.type && file.type !== 'application/pdf' && !file.type.startsWith('image/')) {
     throw new Error('El comprobante debe ser PDF o imagen.');
   }
   const safe = file.name.replace(/[^\w.-]+/g, '_');
   const path = `retenciones/${id}/${safe}`;
+  const nombre = tipo ? `${tipo} · ${file.name}` : file.name;
   const { error: upErr } = await supabase.storage.from(BUCKET)
     .upload(path, file, { upsert: true, contentType: file.type || 'application/pdf' });
   if (upErr) throw upErr;
+  await vincularComprobanteExistente([id], path, nombre);
+  return { path, nombre };
+}
+
+/** Enlaza un soporte ya subido en Storage a una o varias retenciones sin duplicar el archivo. */
+export async function vincularComprobanteExistente(ids: readonly string[], path: string, nombre: string): Promise<void> {
+  const unicos = ids.filter(Boolean);
+  if (!unicos.length || !path) return;
   const tieneUpdatedAt = await hayColumna(T_RETENCIONES, 'updated_at');
   const patch: Record<string, unknown> = {
     comprobante_path: path,
-    comprobante_nombre: tipo ? `${tipo} · ${file.name}` : file.name,
+    comprobante_nombre: nombre,
     ...(tieneUpdatedAt ? { updated_at: new Date().toISOString() } : {}),
   };
   const { data, error } = await supabase.from(T_RETENCIONES)
     .update(patch)
-    .eq('id', id).select('id');
+    .in('id', unicos)
+    .select('id');
   if (error) throw error;
   exigirFilas(data);
 }

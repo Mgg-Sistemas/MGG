@@ -28,7 +28,7 @@ import {
   type FichaFiscalEmpresa, type SujetoRetenido, type TipoImpuesto,
 } from './retencionesCalculo';
 import {
-  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, listRetenciones, sujetoAGt, tipoAGt,
+  adjuntarComprobante, consultarCorrelativoEstimado, getConfigRetencion, listConceptos, listRetenciones, sujetoAGt, tipoAGt, vincularComprobanteExistente,
   type CorrelativoEstimado, type DocKind,
 } from './retencionesFiscal.repository';
 import { configDeFecha } from './parametros.repository';
@@ -1474,15 +1474,15 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         ? await retenerDespues(documento, lineasNuevas, { periodo, actorName, valorUt: configEfectiva.valorUt })
         : await registrarFactura(facturaNueva, lineasNuevas);
       if (respaldo && res.lineas?.length) {
-        let falloAdjunto = false;
-        for (const l of res.lineas) {
-          try {
-            await adjuntarComprobante(l.id, respaldo, 'Factura');
-          } catch {
-            falloAdjunto = true;
+        try {
+          const { path, nombre } = await adjuntarComprobante(res.lineas[0].id, respaldo, 'Factura');
+          const restantes = res.lineas.slice(1).map((l) => l.id);
+          if (restantes.length > 0) {
+            await vincularComprobanteExistente(restantes, path, nombre);
           }
+        } catch {
+          toast('La retención se guardó, pero no se pudo adjuntar la factura a todos los impuestos. El original sigue en el buzón; adjúntalo desde Control de Retenciones.', 'error');
         }
-        if (falloAdjunto) toast('La retención se guardó, pero no se pudo adjuntar la factura a todos los impuestos. El original sigue en el buzón; adjúntalo desde Control de Retenciones.', 'error');
       }
       notify(`${etiquetaDoc} · ${res.lineas.length} línea(s) retenida(s) · ${money(totalRetenido, moneda)}`, 'success', { link: '#/app/retenciones' });
       if (finalDocKind === 'oc' && finalDocId) {

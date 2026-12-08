@@ -69,7 +69,7 @@ import {
 import {
   activarConcepto, adjuntarComprobante, anularRetencion, getAlicuotasLocales, getConfigRetencion, guardarConcepto,
   guardarConfigRetencion, guardarTiposLicencia, listConceptos, listRetenciones, listTiposLicencia, registrarRetencion, sujetoAGt, tipoAGt, tipoDeGt,
-  urlComprobante,
+  urlComprobante, vincularComprobanteExistente,
   PORCENTAJES_IVA,
   consultarCorrelativoEstimado,
   type AlicuotasLocales, type CorrelativoEstimado, type DocKind, type NuevaRetencion, type RetencionPracticada, type TipoLicencia,
@@ -2334,7 +2334,11 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       const tipoArchivoFinal = esManual
         ? 'Comprobante de retención recibido'
         : etiquetaDocumentoRespaldo(tipoArchivo, otroDetalle);
-      if (archivo) await adjuntarComprobante(r.id, archivo, tipoArchivoFinal).catch(() => toast('La retención quedó registrada, pero el adjunto no subió: se puede adjuntar después', 'error'));
+      if (archivo) {
+        await adjuntarComprobante(r.id, archivo, tipoArchivoFinal).catch(() => toast('La retención quedó registrada, pero el adjunto no subió: se puede adjuntar después', 'error'));
+      } else if (semilla.adjunto?.path) {
+        await vincularComprobanteExistente([r.id], semilla.adjunto.path, semilla.adjunto.nombre).catch(() => {});
+      }
       notify(
         `${labelDireccion(direccion)} · ${labelImpuesto(tipo)} · ${monto(r.montoRetenido, r.moneda)}${r.numeroComprobante ? ` · ${r.numeroComprobante}` : ''}`,
         'success', { link: '#/app/retenciones' },
@@ -2707,6 +2711,32 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <label>Comprobante de retención recibido (PDF o imagen, si lo tienes)</label>
             <small className="hint muted">El comprobante que entregó quien practicó la retención.</small>
           </>
+        ) : semilla.adjunto?.path ? (
+          <>
+            <label>Documento de respaldo</label>
+            <div style={{ padding: '.45rem .65rem', borderRadius: '6px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.35)', fontSize: '.82rem', marginBottom: '.35rem' }}>
+              ✓ Factura ya cargada en esta operación: <strong>{semilla.adjunto.nombre}</strong> (se vincula automáticamente sin volver a subirla).
+            </div>
+            <details style={{ fontSize: '.8rem' }}>
+              <summary className="muted" style={{ cursor: 'pointer' }}>¿Quieres reemplazar o adjuntar otro archivo diferente?</summary>
+              <div style={{ marginTop: '.4rem', display: 'grid', gap: '.35rem' }}>
+                <select
+                  className="select"
+                  value={tipoArchivo}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setTipoArchivo(val);
+                    if (val !== 'Otro documento') setOtroDetalle('');
+                  }}
+                >
+                  <option value="">— ¿Qué documento es? —</option>
+                  {TIPOS_RESPALDO.map((t) => <option key={t} value={t}>{t}</option>)}
+                </select>
+                <input className="input" type="file" accept="application/pdf,image/*" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
+                {archivo && <small className="muted">{archivo.name}</small>}
+              </div>
+            </details>
+          </>
         ) : (
           <>
             <label style={{ color: archivo || semilla.adjunto || precarga ? 'var(--text-normal)' : 'var(--danger, #ef4444)' }}>
@@ -2746,8 +2776,12 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <small className="hint muted">El comprobante de retención lo genera el sistema al registrar. Aquí se adjunta la factura u otro respaldo.</small>
           </>
         )}
-        <input className="input" type="file" accept="application/pdf,image/*" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
-        {archivo && <small className="muted">{archivo.name}</small>}
+        {(esManual || !semilla.adjunto?.path) && (
+          <>
+            <input className="input" type="file" accept="application/pdf,image/*" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
+            {archivo && <small className="muted">{archivo.name}</small>}
+          </>
+        )}
       </div>
 
       {esCero ? (
