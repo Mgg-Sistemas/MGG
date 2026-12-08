@@ -94,7 +94,18 @@ funcs_def AS (
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public'
-    AND p.proname IN ('retencion_registrar', 'retencion_insertar_fila', 'retencion_agente_valido', 'retencion_empresa_practica')
+    AND (
+      p.proname IN ('retencion_registrar', 'retencion_insertar_fila', 'retencion_agente_valido', 'retencion_empresa_practica')
+      OR p.oid IN (
+        SELECT t.tgfoid
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace tn ON tn.oid = c.relnamespace
+        WHERE tn.nspname = 'public'
+          AND c.relname = 'retenciones'
+          AND NOT t.tgisinternal
+      )
+    )
 )
 SELECT seccion, elemento, estado, detalle FROM (
   SELECT * FROM constraints_ret
