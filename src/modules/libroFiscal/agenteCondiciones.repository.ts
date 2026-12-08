@@ -18,8 +18,31 @@ import { normalizarRif } from '@/shared/lib/rif';
 
 const tablaDisponible = (t: string) =>
   Object.keys(disp).includes('tablaDisponible') ? disp.tablaDisponible(t) : Promise.resolve(false);
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 const regimenPorEmpresaDisponible = () =>
   Object.keys(disp).includes('regimenPorEmpresaDisponible') ? disp.regimenPorEmpresaDisponible() : Promise.resolve(false);
+
+async function sincronizarRetencionConfigMgg(campos: {
+  esEspecial?: boolean;
+  retieneMun?: boolean;
+  retieneEst?: boolean;
+}): Promise<void> {
+  const realCheck = Object.keys(disp).includes('columnaDisponible');
+  if (realCheck && !(await tablaDisponible('retencion_config'))) return;
+  const [conMun, conEst] = await Promise.all([
+    columnaDisponible('retencion_config', 'retiene_municipal'),
+    columnaDisponible('retencion_config', 'retiene_estadal'),
+  ]);
+  const patch: Record<string, unknown> = {
+    ...(campos.esEspecial !== undefined ? { es_contribuyente_especial: campos.esEspecial } : {}),
+    ...(conMun && campos.retieneMun !== undefined ? { retiene_municipal: campos.retieneMun } : {}),
+    ...(conEst && campos.retieneEst !== undefined ? { retiene_estadal: campos.retieneEst } : {}),
+  };
+  if (Object.keys(patch).length > 0) {
+    await supabase.from('retencion_config').update(patch).eq('id', true);
+  }
+}
 
 const T_CONDICIONES = 'retencion_agente_condiciones';
 
@@ -385,13 +408,7 @@ export async function aplicarRegimenMaestro({
       /* sincronización accesoria */
     }
     try {
-      if (!Object.keys(disp).includes('columnaDisponible') || (await tablaDisponible('retencion_config'))) {
-        await supabase.from('retencion_config').update({
-          es_contribuyente_especial: esEspecial,
-          retiene_municipal: retieneMun,
-          retiene_estadal: retieneEst,
-        }).eq('id', true);
-      }
+      await sincronizarRetencionConfigMgg({ esEspecial, retieneMun, retieneEst });
     } catch {
       /* sincronización accesoria */
     }
@@ -450,12 +467,7 @@ export async function guardarImpuestosEmpresa({
       /* sincronización accesoria */
     }
     try {
-      if (!realCheck || (await tablaDisponible('retencion_config'))) {
-        await supabase.from('retencion_config').update({
-          retiene_municipal: impuestos.MUNICIPAL,
-          retiene_estadal: impuestos.ESTADAL,
-        }).eq('id', true);
-      }
+      await sincronizarRetencionConfigMgg({ retieneMun: impuestos.MUNICIPAL, retieneEst: impuestos.ESTADAL });
     } catch {
       /* sincronización accesoria */
     }

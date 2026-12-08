@@ -17,6 +17,10 @@ const columnasFaltantes = new Set<string>([
   'retenciones.empresa_id',
   'retenciones.declarada_at',
   'retenciones.valor_ut',
+  'retenciones.updated_at',
+  'retencion_config.retiene_municipal',
+  'retencion_config.retiene_estadal',
+  'retencion_config.alicuota_municipal',
 ]);
 
 type Resp = { data: unknown; error: unknown };
@@ -77,7 +81,16 @@ vi.mock('@/shared/lib/supabase', () => ({
 
 import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './disponibilidad';
 import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
-import { aRetencion, getConfigRetencion, listConceptos, listRetenciones, registrarRetencion } from './retencionesFiscal.repository';
+import {
+  aRetencion,
+  adjuntarComprobante,
+  corregirBaseRetencion,
+  getConfigRetencion,
+  guardarConfigRetencion,
+  listConceptos,
+  listRetenciones,
+  registrarRetencion,
+} from './retencionesFiscal.repository';
 
 beforeEach(() => {
   colasPorTabla.clear();
@@ -215,5 +228,42 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     const [fn, params] = rpcMock.mock.calls[0] as [string, { p_datos: Record<string, unknown> }];
     expect(fn).toBe('retencion_registrar');
     expect('valor_ut' in params.p_datos).toBe(false);
+  });
+
+  it('adjuntarComprobante en MGG omite updated_at cuando retenciones no tiene esa columna', async () => {
+    encolar('retenciones', { data: [{ id: 'ret-1' }], error: null });
+    const file = new File(['%PDF-1.4'], 'factura.pdf', { type: 'application/pdf' });
+    await adjuntarComprobante('ret-1', file, 'Factura');
+    const up = llamadas.find((l) => l.tabla === 'retenciones' && l.metodos.some((m) => m[0] === 'update'));
+    const patch = up?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(patch.comprobante_nombre).toBe('Factura · factura.pdf');
+    expect('updated_at' in patch).toBe(false);
+  });
+
+  it('corregirBaseRetencion en MGG actualiza base_imponible y monto_retenido sin columnas de GT', async () => {
+    encolar('retenciones', { data: [{ id: 'ret-1' }], error: null });
+    await corregirBaseRetencion('ret-1', { base: 500, monto: 10, ivaMonto: 80, ivaAlicuota: 16 });
+    const up = llamadas.find((l) => l.tabla === 'retenciones' && l.metodos.some((m) => m[0] === 'update'));
+    const patch = up?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(patch).toEqual({ base_imponible: 500, monto_retenido: 10, impuesto: 80, alicuota: 16 });
+  });
+
+  it('guardarConfigRetencion omite retiene_municipal y retiene_estadal en retencion_config cuando faltan', async () => {
+    encolar('config', { data: { value: {} }, error: null });
+    encolar('config', { data: [{ key: 'retenciones.parametros' }], error: null });
+    encolar('retencion_config', { data: [{ id: true }], error: null });
+    encolar('retencion_empresas_receptoras', { data: [{ id: 'empresa-mgg' }], error: null });
+    await guardarConfigRetencion({
+      ...CONFIG_RETENCION_DEFECTO,
+      municipio: 'Caroní',
+      retieneMunicipal: true,
+      alicuotaMunicipal: 2,
+    });
+    const upMgg = llamadas.find((l) => l.tabla === 'retencion_config' && l.metodos.some((m) => m[0] === 'upsert'));
+    const filaMgg = upMgg?.metodos.find((m) => m[0] === 'upsert')?.[1] as Record<string, unknown>;
+    expect(filaMgg.municipio).toBe('Caroní');
+    expect('retiene_municipal' in filaMgg).toBe(false);
+    expect('retiene_estadal' in filaMgg).toBe(false);
+    expect('alicuota_municipal' in filaMgg).toBe(false);
   });
 });

@@ -322,6 +322,11 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
   // En MGG nativo también sincronizamos retencion_config para mantener 1 sola verdad fiscal
   if (await hayTabla(T_CONFIG_MGG)) {
     try {
+      const [conMunCfg, conEstCfg, conAliCfg] = await Promise.all([
+        hayColumna(T_CONFIG_MGG, 'retiene_municipal'),
+        hayColumna(T_CONFIG_MGG, 'retiene_estadal'),
+        hayColumna(T_CONFIG_MGG, 'alicuota_municipal'),
+      ]);
       const filaMgg: Record<string, unknown> = {
         id: true,
         rif: c.rif?.trim() || null,
@@ -334,9 +339,9 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
         pct_iva_especial: c.pctIvaEspecial,
         valor_ut: n(c.valorUt),
         pct_igtf: n(c.pctIgtf),
-        retiene_municipal: c.retieneMunicipal === true,
-        retiene_estadal: c.retieneEstadal === true,
-        ...(alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
+        ...(conMunCfg ? { retiene_municipal: c.retieneMunicipal === true } : {}),
+        ...(conEstCfg ? { retiene_estadal: c.retieneEstadal === true } : {}),
+        ...(conAliCfg && alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
       };
       await supabase.from(T_CONFIG_MGG).upsert(filaMgg, { onConflict: 'id' });
     } catch {
@@ -345,10 +350,11 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
   }
   if (await hayTabla('retencion_empresas_receptoras')) {
     try {
+      const conAliEmp = await hayColumna('retencion_empresas_receptoras', 'alicuota_municipal');
       const patchEmp: Record<string, unknown> = {
         retiene_municipal: c.retieneMunicipal === true,
         ...(c.municipio?.trim() ? { municipio: c.municipio.trim() } : {}),
-        ...(alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
+        ...(conAliEmp && alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
       };
       await supabase.from('retencion_empresas_receptoras').update(patchEmp).eq('id', 'empresa-mgg');
     } catch {
@@ -1253,7 +1259,15 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
     if (!numero.texto && llevaNumeroPropio(input)) {
       try {
         const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
-        if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
+        if (!sigErr && sigNum) {
+          numero = { entero: null, texto: String(sigNum) };
+        } else {
+          const { data: sigTipo, error: sigTipoErr } = await supabase.rpc('siguiente_comprobante_retencion', {
+            p_tipo: input.tipo.toLowerCase(),
+            p_periodo: periodoFinal,
+          });
+          if (!sigTipoErr && sigTipo) numero = { entero: null, texto: String(sigTipo) };
+        }
       } catch { /* fallback */ }
     }
     const filaMgg = { ...filaMggDeNueva(input, numero, tieneEmpresaId), ...campoValorUt };
@@ -1351,11 +1365,33 @@ export interface DatosCorreccionRetencion {
  */
 export async function corregirBaseRetencion(id: string, datos: DatosCorreccionRetencion): Promise<void> {
   const ahora = new Date().toISOString();
+  const [tieneRol, tieneUpdatedAt] = await Promise.all([
+    hayColumna(T_RETENCIONES, 'rol'),
+    hayColumna(T_RETENCIONES, 'updated_at'),
+  ]);
+  if (!tieneRol) {
+    const patchMgg: Record<string, unknown> = {
+      base_imponible: datos.base,
+      monto_retenido: datos.monto,
+      ...(datos.ivaMonto !== undefined ? { impuesto: datos.ivaMonto ?? 0 } : {}),
+      ...(datos.ivaAlicuota !== undefined ? { alicuota: datos.ivaAlicuota ?? 0 } : {}),
+      ...(tieneUpdatedAt ? { updated_at: ahora } : {}),
+    };
+    const { data, error } = await supabase.from(T_RETENCIONES)
+      .update(patchMgg)
+      .eq('id', id)
+      .eq('anulada', false)
+      .select('id');
+    if (error) throw error;
+    exigirFilas(data);
+    return;
+  }
+
   const patch: Record<string, unknown> = {
     base: datos.base,
     monto: datos.monto,
     impuesto_causado: datos.impuestoCausado ?? datos.ivaMonto ?? datos.monto,
-    updated_at: ahora,
+    ...(tieneUpdatedAt ? { updated_at: ahora } : {}),
   };
   if (datos.ivaMonto !== undefined) patch.iva_monto = datos.ivaMonto;
   if (datos.ivaAlicuota !== undefined) patch.iva_alicuota = datos.ivaAlicuota;
@@ -1398,8 +1434,14 @@ export async function adjuntarComprobante(id: string, file: File, tipo?: string)
   const { error: upErr } = await supabase.storage.from(BUCKET)
     .upload(path, file, { upsert: true, contentType: file.type || 'application/pdf' });
   if (upErr) throw upErr;
+  const tieneUpdatedAt = await hayColumna(T_RETENCIONES, 'updated_at');
+  const patch: Record<string, unknown> = {
+    comprobante_path: path,
+    comprobante_nombre: tipo ? `${tipo} · ${file.name}` : file.name,
+    ...(tieneUpdatedAt ? { updated_at: new Date().toISOString() } : {}),
+  };
   const { data, error } = await supabase.from(T_RETENCIONES)
-    .update({ comprobante_path: path, comprobante_nombre: tipo ? `${tipo} · ${file.name}` : file.name, updated_at: new Date().toISOString() })
+    .update(patch)
     .eq('id', id).select('id');
   if (error) throw error;
   exigirFilas(data);

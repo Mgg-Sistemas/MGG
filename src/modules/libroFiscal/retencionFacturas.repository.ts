@@ -59,6 +59,8 @@ export interface LineaFacturaNueva {
   montoBs?: number | null;
   /** El supuesto del 100 % del IVA. */
   motivo?: string | null;
+  /** En esquema nativo MGG, el UUID real del concepto (p. ej. ISAE o ISLR). */
+  conceptoId?: string | null;
   conceptoCodigo?: string | null;
   conceptoNombre?: string | null;
   municipio?: string | null;
@@ -296,7 +298,7 @@ export async function registrarFactura(factura: FacturaNueva, lineas: LineaFactu
       periodo,
       quincena: l.quincena,
       numeroComprobante: l.comprobanteNro,
-      conceptoId: l.conceptoCodigo,
+      conceptoId: l.conceptoId ?? l.conceptoCodigo,
       conceptoNombre: l.conceptoNombre,
       municipio: l.municipio,
       moneda: l.moneda || factura.moneda || 'Bs',

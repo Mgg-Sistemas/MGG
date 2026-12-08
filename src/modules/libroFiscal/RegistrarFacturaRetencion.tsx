@@ -1444,6 +1444,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           tasa: moneda === 'Bs' ? null : tasa,
           baseBs: enBolivares(esManual ? nDec(l.baseStr) : calc.baseImponible, moneda, tasa) || null,
           montoBs: enBolivares(monto, moneda, tasa) || null,
+          conceptoId: l.conceptoId || null,
           conceptoCodigo: l.tipo === 'islr' ? (l.conceptoId.split(':')[0] || null) : null,
           conceptoNombre: conceptos.find((c) => c.id === l.conceptoId)?.nombre ?? null,
           // El ISAE es del municipio de la empresa (antes llegaba null).
