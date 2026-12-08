@@ -339,10 +339,43 @@ begin
       where table_schema = 'public' and table_name = 'retencion_empresas_receptoras' and column_name = 'retiene_municipal'
     ) then
       update public.retencion_empresas_receptoras
-      set retiene_municipal = true,
-          es_contribuyente_especial = true,
-          es_agente_retencion_iva = true,
-          retiene_islr = true
+      set retiene_municipal = true
+      where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg';
+    end if;
+
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'retencion_empresas_receptoras' and column_name = 'es_contribuyente_especial'
+    ) then
+      update public.retencion_empresas_receptoras
+      set es_contribuyente_especial = true
+      where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg';
+    end if;
+
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'retencion_empresas_receptoras' and column_name = 'es_agente_iva'
+    ) then
+      update public.retencion_empresas_receptoras
+      set es_agente_iva = true
+      where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg';
+    end if;
+
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'retencion_empresas_receptoras' and column_name = 'es_agente_retencion_iva'
+    ) then
+      update public.retencion_empresas_receptoras
+      set es_agente_retencion_iva = true
+      where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg';
+    end if;
+
+    if exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public' and table_name = 'retencion_empresas_receptoras' and column_name = 'retiene_islr'
+    ) then
+      update public.retencion_empresas_receptoras
+      set retiene_islr = true
       where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg';
     end if;
   end if;
