@@ -1119,7 +1119,7 @@ export function filaGtDeNueva(input: NuevaRetencion, numero: { entero: number | 
  * solo para las practicadas (VF): una recibida anulada se vuelve a registrar
  * con el mismo número del cliente sin chocar.
  */
-function errorLegible(e: { code?: string; message?: string }): Error {
+function errorLegible(e: { code?: string; message?: string; details?: string | null; hint?: string | null }): Error {
   // D41: el único del número de comprobante lo dice errorRetencion por su nombre; otro único dice lo suyo.
   return errorRetencion(e, 'No se pudo registrar la retención.', { unico: 'Ya hay en el libro un comprobante de ese impuesto con el mismo número. Revisa el número del comprobante.' });
 }
@@ -1186,7 +1186,21 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
         }
         return ret;
       }
-    } catch { /* fallback a insert directo */ }
+      if (rpcErr) {
+        const rpcMsg = String(rpcErr.message ?? '');
+        const sinRpc = rpcErr.code === '42883'
+          || rpcErr.code === 'PGRST202'
+          || /Could not find the function|does not exist/i.test(rpcMsg)
+          || /RET_REGISTRO_CAMPO/i.test(rpcMsg);
+        if (!sinRpc) {
+          throw errorLegible(rpcErr);
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && !/Could not find the function|does not exist/i.test(err.message)) {
+        throw err;
+      }
+    }
     if (!numero.texto && llevaNumeroPropio(input)) {
       try {
         const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });

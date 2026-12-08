@@ -85,6 +85,11 @@ const RESTRICCIONES: Record<string, string> = {
   retenciones_periodo_forma: 'El período va como AAAAMM (por ejemplo, 202610).',
   retenciones_fechas: 'La fecha de la retención y la de la factura van entre 2000 y 2100.',
   retenciones_moneda: 'La moneda es Bs o USD.',
+  retenciones_doc_kind_check: 'El origen de la factura no es admitido por la restricción de la tabla (revisa si la base requiere ejecutar migración para registros sin orden/compra).',
+  retenciones_tipo_check: 'El impuesto debe ser IVA, ISLR, Municipal (ISAE), Regional o IGTF.',
+  retenciones_direccion_check: 'La dirección de la retención debe ser practicada o recibida.',
+  retenciones_estado_check: 'El estado de la retención debe ser registrada, declarada o anulada.',
+  retenciones_quincena_check: 'La quincena es 1 o 2.',
   retencion_documentos_montos: 'Los montos de la factura no pueden ser negativos.',
   retencion_documentos_porcentajes: 'La alícuota del IVA de la factura va de 0 a 100.',
   retencion_documentos_tasa_positiva: 'La tasa de cambio de la factura tiene que ser mayor que 0.',
@@ -195,7 +200,7 @@ const nombreEntreComillas = (mensaje: string, tras: RegExp) => mensaje.match(tra
 
 /** El texto de un único (23505) nombrado en el mensaje, o null. */
 export function textoUnico(mensaje: string | null | undefined): string | null {
-  const n = nombreEntreComillas(String(mensaje ?? ''), /constraint "([a-z0-9_]+)"/i);
+  const n = nombreEntreComillas(String(mensaje ?? ''), /constraint "([^"]+)"/i);
   if (!n) return null;
   if (UNICOS[n]) return UNICOS[n];
   return /_pkey$/.test(n) ? 'Ya existe uno con esa clave.' : null;
@@ -203,7 +208,7 @@ export function textoUnico(mensaje: string | null | undefined): string | null {
 
 /** El texto de una restricción de forma o rango nombrada en el mensaje, o null. */
 export function textoRestriccion(mensaje: string | null | undefined): string | null {
-  const m = String(mensaje ?? '').match(/constraint "([a-z0-9_]+)"/i) ?? String(mensaje ?? '').match(/"([a-z0-9_]+)"\s*$/i);
+  const m = String(mensaje ?? '').match(/constraint "([^"]+)"/i) ?? String(mensaje ?? '').match(/"([^"]+)"\s*$/i);
   return m && RESTRICCIONES[m[1]] ? RESTRICCIONES[m[1]] : null;
 }
 
@@ -223,7 +228,7 @@ export function codigoRet(mensaje: string | null | undefined): string | null {
 
 /** Un error de Supabase/PostgREST → un Error con texto de pantalla. */
 export function errorRetencion(
-  e: { code?: string; message?: string } | null | undefined,
+  e: { code?: string; message?: string; details?: string | null; hint?: string | null } | null | undefined,
   porDefecto = 'No se pudo completar la operación.',
   textos: TextosError = {},
 ): Error {
@@ -274,8 +279,19 @@ export function errorRetencion(
     // El régimen de la empresa (trigger retencion_agente_valido) ya viene redactado.
     if (/^La empresa no puede/.test(mensaje)) return new Error(mensaje);
     if (textos.regla) return new Error(textos.regla);
-    const n = nombreEntreComillas(mensaje, /constraint "([a-z0-9_]+)"/i);
-    return new Error(`Un dato no cumple una regla de la base${n ? ` (${n})` : ''}: revisa lo que escribiste.`);
+    const n = nombreEntreComillas(mensaje, /constraint "([^"]+)"/i) ?? nombreEntreComillas(String(e?.details ?? ''), /constraint "([^"]+)"/i);
+    const relacion = nombreEntreComillas(mensaje, /relation "([^"]+)"/i);
+    const detalleEsp = !n
+      && !/violates|null value|invalid input|new row|check_violation|failing row/i.test(mensaje)
+      && mensaje.trim().length > 3
+      ? mensaje.trim()
+      : '';
+    const infoExtra = [
+      n ? `regla: ${n}` : '',
+      relacion ? `tabla: ${relacion}` : '',
+      detalleEsp,
+    ].filter(Boolean).join(' · ');
+    return new Error(`Un dato no cumple una regla de la base${infoExtra ? ` (${infoExtra})` : ''}: revisa lo que escribiste.`);
   }
   if (code === '23505') {
     const unico = textoUnico(mensaje);

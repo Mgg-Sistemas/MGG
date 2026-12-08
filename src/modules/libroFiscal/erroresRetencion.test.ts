@@ -52,6 +52,7 @@ describe('errores de la base en texto de pantalla', () => {
     expect(chk('retenciones_porcentajes')).toMatch(/0 a 100/);
     expect(chk('retenciones_forma')).toMatch(/1 a 30 caracteres/);
     expect(chk('retenciones_montos_no_negativos')).toMatch(/negativos/);
+    expect(chk('retenciones_doc_kind_check')).toMatch(/origen de la factura/);
     expect(chk('retenciones_valor_ut_positivo')).toMatch(/UT/);
     expect(chk('retenciones_periodo_forma')).toMatch(/AAAAMM/);
     expect(chk('retencion_documentos_moneda')).toMatch(/Bs o USD/);
