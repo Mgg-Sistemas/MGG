@@ -492,7 +492,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
       if (!provMap.has(pk)) { provMap.set(pk, new Map()); provInfo.set(pk, { nombre: r.contraparteNombre, rif: r.contraparteRif }); }
       const fMap = provMap.get(pk)!;
       const fk = r.facturaNumero ?? r.docCodigo ?? r.id;
-      const totalFila = r.facturaTotal ?? (r.baseImponible + (r.impuesto ?? 0) + (r.exento ?? 0));
+      const totalFila = Math.round((r.facturaTotal ?? (r.baseImponible + (r.impuesto ?? 0) + (r.exento ?? 0))) * 100) / 100;
       if (!fMap.has(fk)) fMap.set(fk, {
         key: fk, num: r.facturaNumero ?? '—',
         doc: r.docCodigo, docKind: r.docKind, docId: r.docId,
@@ -1204,14 +1204,17 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                                           setFacturaVarias(true);
                                           return;
                                         }
+                                        const totalRedondeado = Math.round(f.total * 100) / 100;
                                         setRegistrar({
                                           direccion: 'practicada',
                                           tipoInicial: t.key as TipoImpuesto,
                                           contraparteId: f.proveedorId ?? rExistente?.contraparteId,
                                           contraparteNombre: prov.nombre ?? rExistente?.contraparteNombre,
                                           contraparteRif: prov.rif ?? rExistente?.contraparteRif,
-                                          total: f.total,
-                                          baseImponible: rExistente?.baseImponible ?? f.total,
+                                          total: totalRedondeado,
+                                          facturaTotal: totalRedondeado,
+                                          iva: rExistente?.impuesto && rExistente.impuesto > 0 ? rExistente.impuesto : undefined,
+                                          baseImponible: rExistente?.baseImponible ?? totalRedondeado,
                                           moneda: f.moneda,
                                           docId: f.docId,
                                           docKind: f.docKind,
@@ -1219,6 +1222,9 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                                           facturaNumero: f.num !== '—' ? f.num : null,
                                           facturaControl: rExistente?.facturaControl ?? null,
                                           facturaFecha: f.fecha ?? null,
+                                          observacion: rExistente?.observacion ?? null,
+                                          adjunto: retenerAdjunto,
+                                          facturaYaRegistrada: f.retenciones.size > 0,
                                         });
                                       }}
                                       title={`Practicar retención de ${t.corto} para la Factura ${f.num}`}>
@@ -1861,6 +1867,8 @@ export interface SemillaRetencion {
   facturaControl?: string | null;
   facturaFecha?: string | null;
   sustituyeAComprobante?: string | null;
+  observacion?: string | null;
+  facturaYaRegistrada?: boolean;
   /** Soporte adjunto previo si ya existía en la orden */
   adjunto?: { nombre: string; bucket: string; path: string } | null;
 }
@@ -1936,7 +1944,9 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
   const [pctStr, setPctStr] = useState(semilla.porcentaje != null ? numeroATexto(semilla.porcentaje) : '');
   const [montoStr, setMontoStr] = useState('');
   const [observacion, setObservacion] = useState(
-    semilla.sustituyeAComprobante ? `Sustituye a la retención anulada N° ${semilla.sustituyeAComprobante}` : ''
+    semilla.sustituyeAComprobante
+      ? `Sustituye a la retención anulada N° ${semilla.sustituyeAComprobante}`
+      : (semilla.observacion ?? '')
   );
   const [archivo, setArchivo] = useState<File | null>(null);
   // Qué documento se adjunta: en una recibida, el comprobante que entregó el agente; en una practicada, el respaldo.
@@ -2206,7 +2216,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
   const ceroSinMotivo = esCeroSinMotivo(pctFinal, montoFinal, observacion);
   // Una practicada sin OC, CS ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
   // Con una factura ya registrada elegida (R10), su origen ya quedó anotado al registrarla.
-  const sinDocumento = direccion === 'practicada' && !semilla.docId && !elegida;
+  const sinDocumento = direccion === 'practicada' && !semilla.docId && !elegida && !semilla.facturaYaRegistrada;
   // A muchos RIF de proveedores les falta el dígito verificador (V-12345678): se calcula y se registra completo.
   const rifCompleto = rif.trim() ? completarRif(rif) : null;
   const rifCompletado = rifCompleto && !rifValido(rif) ? formatearRif(rifCompleto) : null;
