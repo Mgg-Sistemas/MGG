@@ -16,13 +16,13 @@
 import { supabase } from '@/shared/lib/supabase';
 import { normalizarRif } from '@/shared/lib/rif';
 import { faltaEnTipoDocumentoRetencion } from './facturaDocumento';
-import type { DireccionRetencion, SujetoRetenido, TipoImpuesto } from './retencionesCalculo';
+import type { ConfigRetencion, DireccionRetencion, SujetoRetenido, TipoImpuesto } from './retencionesCalculo';
 import {
-  aRetencion, registrarRetencion, rolAGt, sujetoAGt, tipoAGt, type DocKind, type NuevaRetencion, type RetencionPracticada,
+  aRetencion, getConfigRetencion, registrarRetencion, rolAGt, sujetoAGt, tipoAGt, type DocKind, type NuevaRetencion, type RetencionPracticada,
 } from './retencionesFiscal.repository';
 import { errorRetencion } from './erroresRetencion';
 import { configDeFecha } from './parametros.repository';
-import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
+import { CONFIG_RETENCION_DEFECTO, motivoNoPuedePracticar } from './retencionesCalculo';
 import * as disp from './disponibilidad';
 import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 
@@ -115,6 +115,8 @@ export interface FacturaNueva {
   adjuntoId?: string | null;
   /** Multi-empresa: la empresa receptora. Se marca en la CABECERA; el trigger R13 la copia a las líneas. Solo viaja si viene. */
   empresaId?: string | null;
+  /** En esquema nativo MGG (sin retencion_documentos): configuración fiscal efectiva del agente para validar IVA/ISLR/ISAE. */
+  configFiscal?: ConfigRetencion | null;
   actor: string;
   actorName?: string | null;
 }
@@ -261,11 +263,11 @@ export async function registrarFactura(factura: FacturaNueva, lineas: LineaFactu
   // Enforcement: solo se retiene sobre factura, nota de crédito o nota de débito.
   const faltaTipo = faltaEnTipoDocumentoRetencion(factura.tipoDocumento);
   if (faltaTipo) throw new Error(faltaTipo);
-  // R3: la UT de la fecha de la factura (sin UT cargada para esa fecha, no se registra).
-  const vigente = await configDeFecha({ ...CONFIG_RETENCION_DEFECTO, valorUt: factura.valorUt ?? 0 },
-    (factura.facturaFecha ?? '').slice(0, 10), lineas.map((l) => l.tipo));
   const conDocumentos = await hayTabla(T_DOCUMENTOS);
   if (conDocumentos) {
+    // R3: la UT de la fecha de la factura (sin UT cargada para esa fecha, no se registra).
+    const vigente = await configDeFecha({ ...(factura.configFiscal ?? CONFIG_RETENCION_DEFECTO), valorUt: factura.valorUt ?? 0 },
+      (factura.facturaFecha ?? '').slice(0, 10), lineas.map((l) => l.tipo));
     const { data, error } = await supabase.rpc('retencion_factura_registrar', {
       p_factura: pFacturaDe(factura),
       p_lineas: lineas.map((l) => ({ ...pLineaDe(l), valor_ut: utValida(vigente.valorUt) })),
@@ -278,7 +280,20 @@ export async function registrarFactura(factura: FacturaNueva, lineas: LineaFactu
       lineas: (res.lineas ?? []).map((l) => aRetencion(l)),
     };
   }
-  // MGG nativo (sin retencion_documentos): registra cada línea directamente en retenciones
+  // MGG nativo (sin retencion_documentos): usa la configuración fiscal real (contribuyente especial / agente IVA / ISAE)
+  const baseConfig = factura.configFiscal
+    ?? await getConfigRetencion().catch(() => CONFIG_RETENCION_DEFECTO);
+  const vigente = await configDeFecha(
+    { ...baseConfig, valorUt: factura.valorUt ?? baseConfig.valorUt ?? 0 },
+    (factura.facturaFecha ?? '').slice(0, 10),
+    lineas.map((l) => l.tipo),
+  );
+  if (factura.direccion === 'practicada') {
+    for (const l of lineas) {
+      const motivo = motivoNoPuedePracticar(l.tipo, vigente);
+      if (motivo) throw new Error(motivo);
+    }
+  }
   const lineasRegistradas: RetencionPracticada[] = [];
   for (const l of lineas) {
     const periodo = l.comprobantePeriodo || factura.periodo || (factura.facturaFecha ?? '').slice(0, 7).replace('-', '');

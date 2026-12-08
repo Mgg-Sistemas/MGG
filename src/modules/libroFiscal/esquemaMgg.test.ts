@@ -83,6 +83,7 @@ vi.mock('@/shared/lib/supabase', () => ({
 import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './disponibilidad';
 import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
 import { guardarImpuesto } from './impuestos.repository';
+import { registrarFactura } from './retencionFacturas.repository';
 import {
   aRetencion,
   adjuntarComprobante,
@@ -312,5 +313,68 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     encolar('retenciones', { data: [], error: null });
     const isae = await consultarCorrelativoEstimado('municipal', '202612');
     expect(isae).toMatchObject({ numero: 169, comprobante: '20261200000169', formato: 'AAAAMM8' });
+  });
+
+  it('registrarFactura en MGG conserva configFiscal (contribuyente especial / agente IVA) para ISLR + IVA', async () => {
+    encolar('retenciones', { data: [], error: null }); // doble registro ISLR
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        id: 'ret-islr',
+        tipo: 'islr',
+        direccion: 'practicada',
+        estado: 'registrada',
+        anulada: false,
+        periodo: '202612',
+        numero_comprobante: '20261200000217',
+        factura_numero: '020542',
+        base_imponible: 1000,
+        monto_retenido: 20,
+        moneda: 'Bs',
+        contraparte_nombre: 'IMEXPORT SOLUTIONS, C.A',
+        contraparte_rif: 'J-41250321-9',
+      },
+      error: null,
+    });
+    encolar('retenciones', { data: [], error: null }); // doble registro IVA
+    rpcMock.mockResolvedValueOnce({
+      data: {
+        id: 'ret-iva',
+        tipo: 'iva',
+        direccion: 'practicada',
+        estado: 'registrada',
+        anulada: false,
+        periodo: '202612',
+        numero_comprobante: '20261200000315',
+        factura_numero: '020542',
+        base_imponible: 1000,
+        monto_retenido: 120,
+        moneda: 'Bs',
+        contraparte_nombre: 'IMEXPORT SOLUTIONS, C.A',
+        contraparte_rif: 'J-41250321-9',
+      },
+      error: null,
+    });
+
+    const res = await registrarFactura(
+      {
+        direccion: 'practicada',
+        docKind: 'manual',
+        contraparteRif: 'J-41250321-9',
+        contraparteNombre: 'IMEXPORT SOLUTIONS, C.A',
+        facturaNro: '020542',
+        facturaFecha: '2026-12-04',
+        periodo: '202612',
+        moneda: 'Bs',
+        configFiscal: { ...CONFIG_RETENCION_DEFECTO, esContribuyenteEspecial: true, esAgenteRetencionIva: true },
+        actor: 'admin@mgg.com',
+      },
+      [
+        { tipo: 'islr', base: 1000, porcentaje: 2, monto: 20, ivaAlicuota: 16, ivaMonto: 160 },
+        { tipo: 'iva', base: 1000, porcentaje: 75, monto: 120, ivaAlicuota: 16, ivaMonto: 160 },
+      ],
+    );
+    expect(res.lineas.map((l) => l.numeroComprobante)).toEqual(['20261200000217', '20261200000315']);
+    const [, islrRpcArgs] = rpcMock.mock.calls[0] as [string, { p_datos: Record<string, unknown> }];
+    expect(islrRpcArgs.p_datos).toMatchObject({ alicuota: 16, impuesto: 160 });
   });
 });

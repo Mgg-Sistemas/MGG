@@ -432,11 +432,35 @@ export async function generarDocComprobanteRetencionPdf(
         if (res.data) return res.data;
       }
       if (r.facturaNumero) {
-        const res = await supabase.from('retencion_documentos')
-          .select('tipo_documento, factura_afectada_nro, factura_total, exento, iva_monto, iva_alicuota')
-          .eq('factura_nro', r.facturaNumero)
-          .maybeSingle();
-        if (res.data) return res.data;
+        try {
+          const res = await supabase.from('retencion_documentos')
+            .select('tipo_documento, factura_afectada_nro, factura_total, exento, iva_monto, iva_alicuota')
+            .eq('factura_nro', r.facturaNumero)
+            .maybeSingle();
+          if (res.data) return res.data;
+        } catch { /* MGG nativo sin retencion_documentos */ }
+        // En esquema MGG sin cabecera: heredar IVA de la retención de IVA hermana de la misma factura.
+        if (!(r.impuesto > 0) || r.facturaTotal == null) {
+          try {
+            let qHermana = supabase.from('retenciones')
+              .select('alicuota, impuesto, base_imponible')
+              .eq('factura_numero', r.facturaNumero)
+              .eq('tipo', 'iva')
+              .eq('anulada', false);
+            if (r.contraparteRif) qHermana = qHermana.eq('contraparte_rif', r.contraparteRif);
+            const { data: hermana } = await qHermana.limit(1).maybeSingle();
+            if (hermana && Number(hermana.impuesto) > 0) {
+              return {
+                tipo_documento: r.tipoDocumento ?? 'factura',
+                factura_afectada_nro: r.facturaAfectadaNro ?? null,
+                factura_total: null,
+                exento: null,
+                iva_monto: Number(hermana.impuesto),
+                iva_alicuota: Number(hermana.alicuota) || 16,
+              };
+            }
+          } catch { /* columna o filtro opcional */ }
+        }
       }
       return null;
     } catch {
@@ -470,12 +494,15 @@ export async function generarDocComprobanteRetencionPdf(
   const exentoMonto = docCabecera?.exento != null
     ? Number(docCabecera.exento)
     : montoExentoColumna(r);
+  const ivaEfectivo = r.impuesto || (docCabecera?.iva_monto != null ? Number(docCabecera.iva_monto) : 0);
   const facturaTotal = docCabecera?.factura_total != null
     ? Number(docCabecera.factura_total)
     : r.facturaTotal != null
       ? r.facturaTotal
-      // En ISLR no se inventa el total a partir de una base que puede ser parcial.
-      : r.tipo === 'islr' ? null : (r.baseImponible + r.impuesto + exentoMonto);
+      : ivaEfectivo > 0
+        ? (r.baseImponible + ivaEfectivo + exentoMonto)
+        // En ISLR sin IVA ni total registrado no se inventa el total a partir de una base que puede ser parcial.
+        : r.tipo === 'islr' ? null : (r.baseImponible + r.impuesto + exentoMonto);
 
   let licenciaSujeto = r.licenciaSujeto ?? null;
   if (!licenciaSujeto && perfilesProv && perfilesProv.length > 0) {
@@ -494,7 +521,7 @@ export async function generarDocComprobanteRetencionPdf(
     facturaTotal,
     exento: exentoMonto,
     licenciaSujeto,
-    impuesto: r.impuesto || (docCabecera?.iva_monto != null ? Number(docCabecera.iva_monto) : 0),
+    impuesto: ivaEfectivo,
     alicuota: r.alicuota || (docCabecera?.iva_alicuota != null ? Number(docCabecera.iva_alicuota) : 0),
   };
 
@@ -627,8 +654,8 @@ export async function generarDocComprobanteRetencionPdf(
   doc.text(textoPdf(f.rotulos.fecha_entrega || 'FECHA DE ENTREGA'), colDivX + 6, boxY + 47.5);
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(7.5);
-  // Fecha Recibido / Entrega es opcional: sin dato, el espacio queda en blanco.
-  doc.text(r.fechaEntrega ? textoPdf(fechaPdf(r.fechaEntrega)) : '', colDivX + 6, boxY + 56.5);
+  // Si no hay fecha de entrega explícita (ej. MGG nativo), coincide con la fecha de emisión.
+  doc.text(textoPdf(fechaPdf(r.fechaEntrega || r.fecha || r.facturaFecha || r.createdAt)), colDivX + 6, boxY + 56.5);
 
   y = Math.max(boxY + boxH, tieneLogo ? restoY + logoH : 0) + 8;
 

@@ -1414,7 +1414,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         ivaAlicuota: ivaFacturaStr.trim() && nDec(ivaFacturaStr) > 0 ? aliIvaPct : null,
         ivaMonto: ivaFacturaStr.trim() ? nDec(ivaFacturaStr) : (lineas.find((x) => x.tipo === 'iva') ? nDec(lineas.find((x) => x.tipo === 'iva')!.ivaStr) : null),
         moneda, tasa: moneda === 'Bs' ? null : tasa, periodo,
-        nota: notaFinal, valorUt: configEfectiva.valorUt, empresaId, actor, actorName,
+        nota: notaFinal, valorUt: configEfectiva.valorUt, empresaId, configFiscal: configEfectiva, actor, actorName,
       };
       const lineasNuevas: LineaFacturaNueva[] = lineas.map((l) => {
         const calc = calculoDe(l);
