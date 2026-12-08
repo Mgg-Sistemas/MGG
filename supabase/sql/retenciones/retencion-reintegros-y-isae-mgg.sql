@@ -4,8 +4,6 @@
 -- Idempotente y seguro para ejecutar en Producción.
 -- ============================================================
 
-begin;
-
 -- 1. Tablas de reintegros fiscales
 create table if not exists public.retencion_reintegros (
   id uuid primary key default gen_random_uuid(),
@@ -79,7 +77,7 @@ grant select on public.retencion_reintegros to authenticated;
 grant select on public.retencion_reintegros_importados to authenticated;
 
 -- 3. Realtime idempotente
-do $$
+do $do$
 begin
   if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
     if not exists (
@@ -91,7 +89,8 @@ begin
       alter publication supabase_realtime add table public.retencion_reintegros;
     end if;
   end if;
-end $$;
+end;
+$do$;
 
 -- 4. RPC: Guardar / migrar reintegro fiscal de manera idempotente
 create or replace function public.retencion_reintegro_guardar(
@@ -101,7 +100,7 @@ create or replace function public.retencion_reintegro_guardar(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $$
+as $fn$
 declare
   v_emp text := nullif(trim(coalesce(p_datos->>'empresa_id', '')), '');
   v_clave text := nullif(trim(coalesce(p_datos->>'clave_origen', '')), '');
@@ -164,7 +163,8 @@ begin
   end if;
 
   return to_jsonb(v_row);
-end $$;
+end;
+$fn$;
 
 -- 5. RPC: Confirmar cobro en Tesorería (acredita en caja y movimiento)
 create or replace function public.tesoreria_cobrar_reintegro_retencion(
@@ -180,7 +180,7 @@ create or replace function public.tesoreria_cobrar_reintegro_retencion(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $$
+as $fn$
 declare
   r public.retencion_reintegros%rowtype;
   c record;
@@ -254,7 +254,8 @@ begin
   where id = p_id;
 
   return v_mov;
-end $$;
+end;
+$fn$;
 
 -- 6. RPC: Vincular ingreso histórico existente (sin acreditar saldo)
 create or replace function public.tesoreria_vincular_reintegro_retencion(
@@ -264,7 +265,7 @@ create or replace function public.tesoreria_vincular_reintegro_retencion(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $$
+as $fn$
 declare
   r public.retencion_reintegros%rowtype;
   m record;
@@ -287,7 +288,8 @@ begin
   where id = p_id;
 
   return true;
-end $$;
+end;
+$fn$;
 
 -- 7. RPC: Devolver histórico revisado a pendientes (sin modificar saldos)
 create or replace function public.tesoreria_revisar_reintegro_retencion(
@@ -298,7 +300,7 @@ create or replace function public.tesoreria_revisar_reintegro_retencion(
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $$
+as $fn$
 declare
   r public.retencion_reintegros%rowtype;
 begin
@@ -323,7 +325,8 @@ begin
   where id = p_id;
 
   return true;
-end $$;
+end;
+$fn$;
 
 revoke all on function public.retencion_reintegro_guardar(jsonb, jsonb) from public;
 revoke all on function public.tesoreria_cobrar_reintegro_retencion(uuid, uuid, text, text, text, numeric, text, text) from public;
@@ -337,7 +340,7 @@ grant execute on function public.tesoreria_revisar_reintegro_retencion(uuid, num
 
 -- 8. Alinear ISAE (Municipal) para MGG como Contribuyente Especial
 -- En Parámetros -> Impuestos, MGG mantiene activos IVA, ISLR, ISAE e IGTF (solo Timbre Estadal inactivo).
-do $$
+do $do$
 begin
   if to_regclass('public.retencion_empresas_receptoras') is not null then
     if exists (
@@ -423,6 +426,5 @@ begin
         and valor = true
     );
   end if;
-end $$;
-
-commit;
+end;
+$do$;
