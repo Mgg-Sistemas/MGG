@@ -54,9 +54,12 @@ create policy retencion_reintegros_select on public.retencion_reintegros
   for select to authenticated
   using (
     public.is_admin()
-    or public.puede('retenciones')
-    or public.puede('tesoreria')
-    or public.puede('conciliacion')
+    or public.puede_modulo('retenciones', 'lectura')
+    or public.puede_modulo('tesoreria', 'lectura')
+    or public.puede_modulo('conciliacion', 'lectura')
+    or public.puede_modulo('retenciones')
+    or public.puede_modulo('tesoreria')
+    or public.puede_modulo('conciliacion')
   );
 
 drop policy if exists retencion_reintegros_imp_select on public.retencion_reintegros_importados;
@@ -64,9 +67,12 @@ create policy retencion_reintegros_imp_select on public.retencion_reintegros_imp
   for select to authenticated
   using (
     public.is_admin()
-    or public.puede('retenciones')
-    or public.puede('tesoreria')
-    or public.puede('conciliacion')
+    or public.puede_modulo('retenciones', 'lectura')
+    or public.puede_modulo('tesoreria', 'lectura')
+    or public.puede_modulo('conciliacion', 'lectura')
+    or public.puede_modulo('retenciones')
+    or public.puede_modulo('tesoreria')
+    or public.puede_modulo('conciliacion')
   );
 
 grant select on public.retencion_reintegros to authenticated;
@@ -113,7 +119,7 @@ declare
   end;
   v_row public.retencion_reintegros%rowtype;
 begin
-  if not (public.is_admin() or public.puede('retenciones') or public.puede('tesoreria')) then
+  if not (public.is_admin() or public.puede_modulo('retenciones') or public.puede_modulo('tesoreria')) then
     raise exception 'Sin permiso para registrar reintegros fiscales';
   end if;
   if v_emp is null or v_clave is null then
@@ -185,7 +191,7 @@ declare
   v_at timestamptz;
   v_codigo text;
 begin
-  if not (public.is_admin() or public.puede('tesoreria')) then
+  if not (public.is_admin() or public.puede_modulo('tesoreria')) then
     raise exception 'Sin permiso de Tesorería';
   end if;
   select * into r from public.retencion_reintegros where id = p_id for update;
@@ -263,7 +269,7 @@ declare
   r public.retencion_reintegros%rowtype;
   m record;
 begin
-  if not (public.is_admin() or public.puede('tesoreria')) then
+  if not (public.is_admin() or public.puede_modulo('tesoreria')) then
     raise exception 'Sin permiso de Tesorería';
   end if;
   select * into r from public.retencion_reintegros where id = p_id for update;
@@ -296,7 +302,7 @@ as $$
 declare
   r public.retencion_reintegros%rowtype;
 begin
-  if not (public.is_admin() or public.puede('tesoreria')) then
+  if not (public.is_admin() or public.puede_modulo('tesoreria')) then
     raise exception 'Sin permiso de Tesorería';
   end if;
   if p_monto is null or p_monto <= 0 or length(trim(coalesce(p_motivo, ''))) < 10 then
