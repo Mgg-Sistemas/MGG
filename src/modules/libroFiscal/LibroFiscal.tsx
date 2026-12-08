@@ -48,6 +48,10 @@ import { configConRegimenEfectivo, usePuedePracticarEmpresa } from './practicaEm
 import { completarRif, formatearRif, rifValido } from '@/shared/lib/rif';
 import { rutaFichaProveedor, textoRifInvalido } from './mensajeRif';
 import { EMPRESA_RIF } from '@/shared/lib/empresa';
+import { previewArchivo } from '@/shared/lib/reportePreview';
+import { conEsperaOperacion } from '@/shared/lib/esperaOperacion';
+import type { FacturaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
+import { ID_EMPRESA_PRINCIPAL } from '@/modules/retenciones/empresaActual';
 import { razonSocialAgente } from './comprobanteRetencionPdf';
 import { SupuestosIvaAcordeon } from './SupuestosIvaAcordeon';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -71,7 +75,7 @@ import {
   type AlicuotasLocales, type CorrelativoEstimado, type DocKind, type NuevaRetencion, type RetencionPracticada, type TipoLicencia,
 } from './retencionesFiscal.repository';
 import { etiquetaDocumentoRespaldo, faltaEnLaCarga, leerMonto, numeroATexto, validarArchivoFacturaObligatorio, validarDocumentoRespaldo } from './validarCarga';
-import { faltaEnDatosFactura, faltaEnFechaRetencion, faltaEnFechaEntrega, faltaEnBaseImponible, avisoEntregaIvaTardia, avisoRetenidoSuperaBase } from './facturaDocumento';
+import { avisoEntregaIvaTardia, avisoRetenidoSuperaBase, errorBaseIncluyeIvaDecreto1808, faltaEnBaseImponible, faltaEnDatosFactura, faltaEnFechaEntrega, faltaEnFechaRetencion } from './facturaDocumento';
 import { montoEscrito, municipioDeLinea } from './lineasRegistro';
 import { CampoMonto } from './CampoMonto';
 import { formatoParaImprimir, r8Disponible } from './formatos.repository';
@@ -150,6 +154,7 @@ type VistaLibro = 'lista' | 'factura' | 'impuesto' | 'sin';
 
 /** Contexto que llega desde la cola «Por hacer» al pulsar «Ver en libro». */
 export interface FocoLibro {
+  buzonId?: string;
   /** Número de factura/OC (o RIF) con el que se precarga el buscador del libro. */
   texto: string;
   /** Fecha de la factura: se usa como `desde` para no perder períodos anteriores. */
@@ -160,10 +165,12 @@ export interface FocoLibro {
   titulo?: string;
 }
 
-export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null, colaPendientes, directosExtra }: {
+export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null, colaPendientes, directosExtra, onRegistrarBuzon }: {
+  reportesEnPestana?: boolean;
   canWrite?: boolean; actor: string; actorName: string | null; vistaInicial?: VistaLibro;
   /** Foco opcional desde la cola de Retenciones. null = apertura normal del libro. */
   foco?: FocoLibro | null;
+  onRegistrarBuzon?: (fac: FacturaBuzon) => Promise<void>;
   /** Multi-empresa: el libro se filtra a esta empresa. null = single-empresa (todo, como hoy). */
   empresaId?: string | null;
   /** Multi-empresa: la ficha de la empresa NO-GT (régimen y %); null = GT/single (config global). */
@@ -191,7 +198,8 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   // D2b: ¿practica la empresa el impuesto? NO-GT lee la RPC (L6); GT/single, puedePracticar(config).
   // Una sola fuente, también en el libro. Fecha estable (hoy) para no re-consultar en cada render.
   const hoyRegimen = useMemo(() => hoyVenezuela().slice(0, 10), []);
-  const puedePracticarEmpresa = usePuedePracticarEmpresa(empresaFicha, empresaId, hoyRegimen);
+  const regimenSyncKey = `${config.esContribuyenteEspecial}|${config.retieneIslr}|${config.retieneMunicipal}|${config.retieneEstadal}`;
+  const puedePracticarEmpresa = usePuedePracticarEmpresa(empresaFicha, empresaId, hoyRegimen, regimenSyncKey);
   const esEspecialEmpresaView = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
   const configEfectivaView = useMemo(
     () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresaView),
@@ -374,6 +382,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   }, []);
   useEffect(() => { cargarImpuestosActivos(); }, [cargarImpuestosActivos]);
   useRealtime(['retencion_impuestos'], () => { cargarImpuestosActivos(); });
+  useRealtime(['retenciones', 'parametros', 'retencion_agente_condiciones', 'retencion_empresas_receptoras', 'retencion_config'], () => { void reload(); });
 
   // La búsqueda, los filtros y el orden se aplican en pantalla: así cada opción
   // dice cuántas retenciones quedan con los demás filtros puestos.
@@ -549,15 +558,17 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
   }, [visibles, impuestosTarjeta]);
 
   async function verComprobante(r: RetencionPracticada) {
-    try {
-      const { verComprobanteRetencionPdf } = await import('./comprobanteRetencionPdf');
-      const formato = await formatoParaImprimir(tipoAGt(r.tipo), diaVE(r.fecha || r.facturaFecha || r.createdAt) || null, hoyIso());
-      await verComprobanteRetencionPdf(r, config, formato, {
-        incluirLogo: imprimirLogo,
-        incluirFirma: imprimirFirma,
-        incluirSello: imprimirSello,
-      });
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante', 'error'); }
+    await conEsperaOperacion('Preparando comprobante… Espera un momento.', async () => {
+      try {
+        const { verComprobanteRetencionPdf } = await import('./comprobanteRetencionPdf');
+        const formato = await formatoParaImprimir(tipoAGt(r.tipo), diaVE(r.fecha || r.facturaFecha || r.createdAt) || null, hoyIso());
+        await verComprobanteRetencionPdf(r, config, formato, {
+          incluirLogo: imprimirLogo,
+          incluirFirma: imprimirFirma,
+          incluirSello: imprimirSello,
+        });
+      } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante', 'error'); }
+    });
   }
 
   async function verComprobantesFactura(f: { num: string; retenciones: Map<any, RetencionPracticada> }) {
@@ -566,23 +577,25 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
       toast('No hay comprobantes emitidos para esta factura', 'error');
       return;
     }
-    try {
-      const { verTodosComprobantesFacturaPdf } = await import('./comprobanteRetencionPdf');
-      await verTodosComprobantesFacturaPdf(f.num, retenciones, config, {
-        incluirLogo: imprimirLogo,
-        incluirFirma: imprimirFirma,
-        incluirSello: imprimirSello,
-      });
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudieron generar los comprobantes', 'error');
-    }
+    await conEsperaOperacion('Preparando comprobante… Espera un momento.', async () => {
+      try {
+        const { verTodosComprobantesFacturaPdf } = await import('./comprobanteRetencionPdf');
+        await verTodosComprobantesFacturaPdf(f.num, retenciones, config, {
+          incluirLogo: imprimirLogo,
+          incluirFirma: imprimirFirma,
+          incluirSello: imprimirSello,
+        });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'No se pudieron generar los comprobantes', 'error');
+      }
+    });
   }
 
   async function verAdjuntoRespaldo(r: RetencionPracticada) {
     if (!r.comprobantePath) return;
     try {
       const url = await urlComprobante(r.comprobantePath);
-      window.open(url, '_blank', 'noopener,noreferrer');
+      previewArchivo(url, r.comprobanteNombre || 'Factura adjunta');
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo abrir el documento de respaldo adjunto', 'error'); }
   }
 
@@ -899,21 +912,25 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
             )}
           </div>
         )}
-        <button className="btn btn-ghost" onClick={() => void verLibroPdf()} disabled={!visibles.length}
-          title={!visibles.length ? 'Sin filas para exportar con estos filtros' : 'Descargar el libro en PDF'}>↓ PDF del libro</button>
-        <button className="btn btn-ghost" onClick={() => void verRelacion()} disabled={!tipo || !relacionables.length}
-          title={!tipo ? 'Seleccionar un impuesto para generar la relación' : 'Relación por proveedor para el SENIAT'}>↓ Relación</button>
-        {tipo === 'iva' && (
-          <button className="btn btn-ghost" onClick={() => void exportarSeniatIva()} disabled={!relacionables.length}
-            title={!relacionables.length ? 'Sin filas para exportar con estos filtros' : 'Exportar archivo TXT para declaración informativa de retenciones de IVA ante el SENIAT'}>↓ TXT SENIAT</button>
-        )}
-        {tipo === 'islr' && (
-          <button className="btn btn-ghost" onClick={() => void exportarSeniatIslr()} disabled={!relacionables.length}
-            title={!relacionables.length ? 'Sin filas para exportar con estos filtros' : 'Exportar archivo XML para declaración informativa de retenciones de ISLR ante el SENIAT'}>↓ XML SENIAT</button>
-        )}
-        {tipo === 'islr' && (
-          <button className="btn btn-ghost" onClick={() => setModalArc({ anio: new Date().getFullYear(), proveedorRif: '' })} disabled={!filas.length}
-            title="Generar Comprobante Anual de Retenciones de ISLR (Forma ARC - Art. 24 Decreto 1.808)">↓ Comprobante ARC</button>
+        {!reportesEnPestana && (
+          <>
+            <button className="btn btn-ghost" onClick={() => void verLibroPdf()} disabled={!visibles.length}
+              title={!visibles.length ? 'Sin filas para exportar con estos filtros' : 'Descargar el libro en PDF'}>↓ PDF del libro</button>
+            <button className="btn btn-ghost" onClick={() => void verRelacion()} disabled={!tipo || !relacionables.length}
+              title={!tipo ? 'Seleccionar un impuesto para generar la relación' : 'Relación por proveedor para el SENIAT'}>↓ Relación</button>
+            {tipo === 'iva' && (
+              <button className="btn btn-ghost" onClick={() => void exportarSeniatIva()} disabled={!relacionables.length}
+                title={!relacionables.length ? 'Sin filas para exportar con estos filtros' : 'Exportar archivo TXT para declaración informativa de retenciones de IVA ante el SENIAT'}>↓ TXT SENIAT</button>
+            )}
+            {tipo === 'islr' && (
+              <button className="btn btn-ghost" onClick={() => void exportarSeniatIslr()} disabled={!relacionables.length}
+                title={!relacionables.length ? 'Sin filas para exportar con estos filtros' : 'Exportar archivo XML para declaración informativa de retenciones de ISLR ante el SENIAT'}>↓ XML SENIAT</button>
+            )}
+            {tipo === 'islr' && (
+              <button className="btn btn-ghost" onClick={() => setModalArc({ anio: new Date().getFullYear(), proveedorRif: '' })} disabled={!filas.length}
+                title="Generar Comprobante Anual de Retenciones de ISLR (Forma ARC - Art. 24 Decreto 1.808)">↓ Comprobante ARC</button>
+            )}
+          </>
         )}
         {conP03 && canWrite && (
           <button className="btn btn-ghost" onClick={() => setVerFacturasCompras(true)}
@@ -931,6 +948,21 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
       </div>
 
       {/* ── Vista ── */}
+      {focoActual?.buzonId && (() => {
+        const pendiente = colaPendientes?.find((i) => i.rawBuzon?.id === focoActual.buzonId);
+        if (!pendiente?.rawBuzon) return null;
+        return (
+          <div className="aviso info" style={{ marginBottom: '.75rem' }}>
+            <strong>Factura {pendiente.codigo} · {pendiente.proveedorNombre}</strong>
+            <p>Recibida por Buzón Móvil. Pendiente de retener: {pendiente.impuestosPendientes.map((k) => labelImpuesto(k)).join(', ')}.</p>
+            {canWrite && onRegistrarBuzon && (
+              <button className="btn btn-primary" onClick={() => void onRegistrarBuzon(pendiente.rawBuzon!)}>
+                Cargar en Retenciones
+              </button>
+            )}
+          </div>
+        );
+      })()}
       {loading && <EmptyState icon="◔" message="Cargando el libro…" />}
       {!loading && errorCarga && <EmptyState icon="⚠" message={`No se pudo leer el libro: ${errorCarga}`} />}
       {!loading && !errorCarga && !visibles.length && vista !== 'sin' && (
@@ -1084,7 +1116,7 @@ export function LibroFiscalView({ canWrite = true, actor, actorName, vistaInicia
                                     if (!renglones.length && tieneLocalStorage) {
                                       try {
                                         renglones = JSON.parse(localStorage.getItem('factura_renglones:' + f.num) || '[]');
-                                      } catch {}
+                                      } catch { /* localStorage no disponible */ }
                                     }
                                     const retConArchivo = [...f.retenciones.values()].find((rv) => !!rv.comprobantePath);
                                     setFacturaEnsambladaData({
@@ -2221,6 +2253,14 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     const faltaEntrega = faltaEnFechaEntrega(fechaEntrega, fechaRetencion, hoyIso()); if (faltaEntrega) { setError(faltaEntrega); return; }
     if ((tipo === 'iva' || tipo === 'islr') && nDec(facturaTotalStr) < 0) { setError('El total de la factura o nota de débito no puede ser negativo.'); return; }
     const faltaBase = faltaEnBaseImponible(esManual ? nDec(baseStr) : calculo.baseImponible); if (faltaBase) { setError(faltaBase); return; }
+    const errBase1808 = errorBaseIncluyeIvaDecreto1808({
+      tipo,
+      direccion,
+      base: esManual ? nDec(baseStr) : calculo.baseImponible,
+      totalFactura: nDec(facturaTotalStr),
+      ivaFactura: nDec(ivaStr),
+    });
+    if (errBase1808) { setError(errBase1808); return; }
     if (!esManual) {
       const tieneSoporte = Boolean(semilla.adjunto || precarga);
       const errorArchivo = validarArchivoFacturaObligatorio(tieneSoporte, archivo);
@@ -2473,7 +2513,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <label>{tipo === 'islr' ? 'Concepto del ISLR: qué se le paga al proveedor' : 'Actividad económica del proveedor (ordenanza)'}</label>
             <select className="select" value={conceptoId} onChange={(e) => setConceptoId(e.target.value)}>
               {!conceptosDelTipo.length && <option value="">— sin conceptos activos para este caso —</option>}
-              {conceptosDelTipo.map((c) => (
+              {conceptosDelTipo.map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva)).map((c) => (
                 <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>
               ))}
             </select>
@@ -2958,6 +2998,23 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
     setSaving(true); setError(null);
     try {
       await guardarConfigRetencion({ ...cfg, rif: rifEmpresa.rif || cfg.rif }, locales, { conservarRegimen: r1, conservarParametros: r3 });
+      if (seccion === 'compras') {
+        try {
+          const { guardarOActualizarCondicion } = await import('./agenteCondiciones.repository');
+          await guardarOActualizarCondicion(
+            {
+              impuestoClave: 'MUNICIPAL',
+              condicion: 'agente_retencion',
+              valor: cfg.retieneMunicipal === true,
+              desde: hoyVenezuela(),
+              motivo: cfg.retieneMunicipal === true
+                ? 'Activado ISAE Municipal en Flujo de compras'
+                : 'Desactivado ISAE Municipal en Flujo de compras',
+            },
+            empresaRegimenId ?? ID_EMPRESA_PRINCIPAL,
+          );
+        } catch { /* sincronización best-effort */ }
+      }
       // C1: sin espejo en localStorage — «Original y Copia» se guarda en la config (su única fuente).
       toast('Parámetros fiscales guardados', 'success');
       onClose();

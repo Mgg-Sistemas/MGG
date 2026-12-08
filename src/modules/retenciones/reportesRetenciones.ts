@@ -117,7 +117,7 @@ export function impuestosReporteActivos(activos: Set<TipoImpuesto> | null): type
 export type EstadoFiltro = '' | 'ok' | 'declarada' | 'anulada' | 'todas';
 export type FechaBase = 'factura' | 'registro';
 export type Agrupar = 'ninguno' | 'proveedor' | 'periodo' | 'tipo' | 'semana' | 'quincena' | 'mes' | 'anio';
-export type OrdenReporte = 'fecha' | 'proveedor' | 'retenido';
+export type OrdenReporte = 'fecha' | 'proveedor' | 'retenido' | 'comprobante' | 'comprobante_desc';
 
 export interface FiltroReporte {
   impuestos: Record<string, boolean>;
@@ -164,7 +164,16 @@ export function filtrarReporte(filas: RetencionPracticada[], f: FiltroReporte, r
 
 export function ordenarReporte(filas: RetencionPracticada[], orden: OrdenReporte, base: FechaBase): RetencionPracticada[] {
   const xs = [...filas];
-  if (orden === 'proveedor') {
+  if (orden === 'comprobante' || orden === 'comprobante_desc') {
+    xs.sort((a, b) => {
+      const na = a.numeroComprobante?.trim() || '';
+      const nb = b.numeroComprobante?.trim() || '';
+      // Los documentos sin número quedan al final en ambas direcciones.
+      if (!na || !nb) return Number(!na) - Number(!nb);
+      return na.localeCompare(nb, 'es', { numeric: true }) * (orden === 'comprobante_desc' ? -1 : 1)
+        || fechaDe(a, base).localeCompare(fechaDe(b, base)) || a.id.localeCompare(b.id);
+    });
+  } else if (orden === 'proveedor') {
     xs.sort((a, b) => (a.contraparteNombre ?? '').localeCompare(b.contraparteNombre ?? '', 'es') || fechaDe(a, base).localeCompare(fechaDe(b, base)));
   } else if (orden === 'retenido') {
     xs.sort((a, b) => (retenidoBs(b) ?? 0) - (retenidoBs(a) ?? 0));

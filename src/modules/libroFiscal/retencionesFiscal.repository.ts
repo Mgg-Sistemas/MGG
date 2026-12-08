@@ -111,12 +111,13 @@ export function configDeJson(v: JsonParametros | null | undefined): ConfigRetenc
     razonSocial: texto(j.empresa_nombre) ?? texto(j.agente_nombre) ?? EMPRESA_NOMBRE,
     direccionFiscal: texto(j.agente_direccion) ?? EMPRESA_DOMICILIO,
     municipio: texto(j.municipio),
+    alicuotaMunicipal: j.municipal_alicuota == null ? undefined : n(j.municipal_alicuota),
     estado: null,
     email: texto(j.empresa_email) ?? texto(j.agente_email) ?? EMPRESA_EMAIL,
     esAgenteRetencionIva: bool('agente_retencion_iva', CONFIG_RETENCION_DEFECTO.esAgenteRetencionIva),
     esContribuyenteEspecial: bool('contribuyente_especial', CONFIG_RETENCION_DEFECTO.esContribuyenteEspecial),
     retieneIslr: bool('retiene_islr', true),
-    retieneMunicipal: bool('retiene_municipal', false),
+    retieneMunicipal: bool('retiene_municipal', bool('contribuyente_especial', CONFIG_RETENCION_DEFECTO.esContribuyenteEspecial)),
     retieneEstadal: bool('retiene_estadal', false),
     estadosKanbanRetencion: Array.isArray(j.estados_kanban_retencion) ? (j.estados_kanban_retencion as EstadoOrden[]) : CONFIG_RETENCION_DEFECTO.estadosKanbanRetencion,
     pctIvaGeneral: n(j.iva_retencion) || 75,
@@ -185,6 +186,20 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
   }
   const json = await leerJsonParametros().catch(() => null);
   const cfg = configDeJson(json);
+  // La ficha fiscal en `retencion_empresas_receptoras` también gobierna el ISAE de MGG.
+  if (await hayTabla('retencion_empresas_receptoras')) {
+    try {
+      const { data: ficha } = await supabase
+        .from('retencion_empresas_receptoras')
+        .select('alicuota_municipal, municipio')
+        .eq('id', 'empresa-mgg')
+        .maybeSingle();
+      if (ficha?.alicuota_municipal != null) cfg.alicuotaMunicipal = n(ficha.alicuota_municipal);
+      if (ficha?.municipio) cfg.municipio = String(ficha.municipio);
+    } catch {
+      /* tabla opcional o sin fila anfitriona aún */
+    }
+  }
   if (mggData) {
     cfg.rif = texto(mggData.rif) ?? cfg.rif;
     cfg.razonSocial = texto(mggData.razon_social) ?? cfg.razonSocial;
@@ -203,6 +218,8 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
     if (n(mggData.pct_igtf) > 0) cfg.pctIgtf = n(mggData.pct_igtf);
     if (mggData.retiene_municipal != null && json?.retiene_municipal == null) {
       cfg.retieneMunicipal = !!mggData.retiene_municipal;
+    } else if (cfg.esContribuyenteEspecial && json?.retiene_municipal == null && mggData.retiene_municipal == null) {
+      cfg.retieneMunicipal = true;
     }
     if (mggData.retiene_estadal != null && json?.retiene_estadal == null) {
       cfg.retieneEstadal = !!mggData.retiene_estadal;
@@ -296,6 +313,8 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
         pct_iva_especial: c.pctIvaEspecial,
         valor_ut: n(c.valorUt),
         pct_igtf: n(c.pctIgtf),
+        retiene_municipal: c.retieneMunicipal === true,
+        retiene_estadal: c.retieneEstadal === true,
       };
       await supabase.from(T_CONFIG_MGG).upsert(filaMgg, { onConflict: 'id' });
     } catch {

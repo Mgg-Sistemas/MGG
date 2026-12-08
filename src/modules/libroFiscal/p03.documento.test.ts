@@ -18,7 +18,7 @@ function consulta(tabla: string) {
 
 vi.mock('@/shared/lib/supabase', () => ({ supabase: { from: (t: string) => consulta(t), rpc: vi.fn() } }));
 
-import { faltaEnDatosFactura, puedeOfrecerBorrar, faltaEnTipoDocumentoRetencion, faltaEnFechaRetencion, faltaEnBaseImponible, faltaEnTotalFactura, avisoRetenidoSuperaBase } from './facturaDocumento';
+import { faltaEnDatosFactura, puedeOfrecerBorrar, faltaEnTipoDocumentoRetencion, faltaEnFechaRetencion, faltaEnBaseImponible, faltaEnTotalFactura, avisoRetenidoSuperaBase, errorBaseIncluyeIvaDecreto1808, avisoIvaPareceAlicuota, avisoTotalPareceSubtotal, errorDesgloseExcedeTotal } from './facturaDocumento';
 import { borrarFacturaLibre } from './retencionFacturas.repository';
 import { errorRetencion } from './erroresRetencion';
 
@@ -136,5 +136,38 @@ describe('errores de P03 en texto de pantalla', () => {
 
   it('forma de número, control y fecha (CHECK de la base)', () => {
     expect(errorRetencion({ code: '23514', message: 'new row violates check constraint "retencion_documentos_forma"' }).message).toMatch(/1 a 30 caracteres/);
+  });
+
+  it('Decreto 1.808: bloquea base ISLR/ISAE practicada que excede Total - IVA (como 26.217 vs 22.601,55)', () => {
+    expect(errorBaseIncluyeIvaDecreto1808({
+      tipo: 'islr', direccion: 'practicada', base: 26217, totalFactura: 26217.8, ivaFactura: 3616.25,
+    })).toMatch(/Decreto 1\.808/);
+    expect(errorBaseIncluyeIvaDecreto1808({
+      tipo: 'islr', direccion: 'practicada', base: 22601.55, totalFactura: 26217.8, ivaFactura: 3616.25,
+    })).toBeNull();
+    // Factura mixta con exento: admite tanto solo gravado (800) como total sin IVA (1000)
+    expect(errorBaseIncluyeIvaDecreto1808({
+      tipo: 'islr', direccion: 'practicada', base: 1000, totalFactura: 1160, ivaFactura: 160, exento: 200,
+    })).toBeNull();
+    expect(errorBaseIncluyeIvaDecreto1808({
+      tipo: 'islr', direccion: 'recibida', base: 26217, totalFactura: 26217.8, ivaFactura: 3616.25,
+    })).toBeNull();
+  });
+
+  it('avisa cuando se escribe 16 u 8 como monto del IVA en una factura grande sin exento', () => {
+    const aviso = avisoIvaPareceAlicuota(26217.8, 16, 16, 0);
+    expect(aviso).not.toBeNull();
+    expect(aviso?.ivaSugerido).toBe(3616.25);
+    expect(avisoIvaPareceAlicuota(26217.8, 3616.25, 16, 0)).toBeNull();
+    expect(avisoIvaPareceAlicuota(1116, 16, 16, 1000)).toBeNull();
+  });
+
+  it('detecta cuando el Total ingresado coincide con la base (subtotal) y sugiere el Total bruto; bloquea si IVA + Exento > Total', () => {
+    const sub = avisoTotalPareceSubtotal(22601.55, 3616.25, 0, 16);
+    expect(sub).not.toBeNull();
+    expect(sub?.totalSugerido).toBe(26217.8);
+    expect(avisoTotalPareceSubtotal(26217.8, 3616.25, 0, 16)).toBeNull();
+    expect(errorDesgloseExcedeTotal(2000, 3616.25, 0)).toMatch(/supera el Total/);
+    expect(errorDesgloseExcedeTotal(26217.8, 3616.25, 0)).toBeNull();
   });
 });

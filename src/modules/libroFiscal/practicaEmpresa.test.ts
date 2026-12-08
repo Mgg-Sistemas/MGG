@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { configConRegimenEfectivo, reconciliarPracticaEmpresa } from './practicaEmpresa';
 import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
-import type { CondicionRegistrada } from './agenteCondiciones.repository';
+import { impuestosVigentesDeCondiciones, type CondicionRegistrada } from './agenteCondiciones.repository';
 
 const cond = (over: Partial<CondicionRegistrada>): CondicionRegistrada => ({
   id: 'c1',
@@ -62,5 +62,39 @@ describe('practicaEmpresa · coherencia fiscal de empresas receptoras', () => {
     expect(efectiva.retieneIslr).toBe(true);
     expect(efectiva.retieneMunicipal).toBe(true);
     expect(efectiva.retieneEstadal).toBe(false);
+  });
+
+  it('dos empresas ordinarias pueden diferenciarse explícitamente en ISAE / ISLR / Estadal mediante condiciones vigentes', () => {
+    const condsEmpA: CondicionRegistrada[] = [
+      cond({ id: 'a1', empresaId: 'emp-a', condicion: 'contribuyente_especial', impuestoClave: null, valor: false }),
+      cond({ id: 'a2', empresaId: 'emp-a', condicion: 'agente_retencion', impuestoClave: 'ISLR', valor: true }),
+      cond({ id: 'a3', empresaId: 'emp-a', condicion: 'agente_retencion', impuestoClave: 'MUNICIPAL', valor: true }),
+      cond({ id: 'a4', empresaId: 'emp-a', condicion: 'agente_retencion', impuestoClave: 'IVA', valor: false }),
+    ];
+    const condsEmpB: CondicionRegistrada[] = [
+      cond({ id: 'b1', empresaId: 'emp-b', condicion: 'contribuyente_especial', impuestoClave: null, valor: false }),
+      cond({ id: 'b2', empresaId: 'emp-b', condicion: 'agente_retencion', impuestoClave: 'ISLR', valor: true }),
+      cond({ id: 'b3', empresaId: 'emp-b', condicion: 'agente_retencion', impuestoClave: 'MUNICIPAL', valor: false }),
+    ];
+
+    expect(impuestosVigentesDeCondiciones(condsEmpA, false, '2026-12-02')).toEqual({
+      ISLR: true,
+      MUNICIPAL: true,
+      IVA: false,
+      IGTF: false,
+      ESTADAL: false,
+    });
+    expect(impuestosVigentesDeCondiciones(condsEmpB, false, '2026-12-02')).toEqual({
+      ISLR: true,
+      MUNICIPAL: false,
+      IVA: false,
+      IGTF: false,
+      ESTADAL: false,
+    });
+
+    expect(reconciliarPracticaEmpresa({ rpcClaves: new Set(['ISLR']), condiciones: condsEmpA, esEspecialFicha: false, fecha: '2026-12-02' }))
+      .toEqual(new Set(['ISLR', 'MUNICIPAL']));
+    expect(reconciliarPracticaEmpresa({ rpcClaves: new Set(['ISLR', 'MUNICIPAL']), condiciones: condsEmpB, esEspecialFicha: false, fecha: '2026-12-02' }))
+      .toEqual(new Set(['ISLR']));
   });
 });

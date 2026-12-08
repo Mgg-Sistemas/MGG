@@ -10,7 +10,10 @@
    lo dice: no muestra formularios ni consulta nada.
    ============================================================ */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent, Fragment } from 'react';
+import { EditarFacturaBuzon } from './EditarFacturaBuzon';
+import { FiltroMesCarga } from './FiltroMesCarga';
+import { filtrarPorFechaBuzon, mesCargaBuzon, mesSegunCampoBuzon, nombreMesCarga, type CampoFechaBuzon } from './mesesBuzon';
 import { Link } from 'react-router-dom';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -22,7 +25,7 @@ import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { date, money } from '@/shared/lib/format';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { completarRif, formatearRif } from '@/shared/lib/rif';
-import { getTasaHoy, getTasaUsdDeFecha } from '@/modules/tesoreria/tasas.repository';
+import { getTasaHoy, getTasaUsdDeFecha, diaVE } from '@/modules/tesoreria/tasas.repository';
 import { fechaTasaBcv } from '@/modules/libroFiscal/retencionesCalculo';
 import { buzonDisponible } from '@/modules/libroFiscal/disponibilidad';
 import { leerMonto, numeroATexto } from '@/modules/libroFiscal/validarCarga';
@@ -39,7 +42,7 @@ import {
   type FacturaExternaBuzon, type EstatusFacturaBuzon, type NuevaFacturaBuzonInput,
 } from './facturasBuzon.repository';
 import {
-  REGLA_BUZON, clasificarArchivos, validarAdjuntosBuzon, prepararAdjuntosBuzon, obtenerUrlAdjunto,
+  REGLA_BUZON, clasificarArchivos, validarAdjuntosBuzon, prepararAdjuntosBuzon, obtenerUrlAdjunto, previsualizarAdjuntoBuzon,
   type AdjuntoFacturaItem,
 } from './adjuntosBuzon';
 import {
@@ -111,6 +114,10 @@ export function RetencionesMovilView() {
   const [empresaRecienCreada, setEmpresaRecienCreada] = useState<string | null>(null);
   const [sonidoHabilitado, setSonidoHabilitado] = useState(isSonidoRetencionesHabilitado());
   const [busqueda, setBusqueda] = useState('');
+  const [mesCarga, setMesCarga] = useState(() => mesCargaBuzon(new Date().toISOString()));
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
+  const [campoFecha, setCampoFecha] = useState<CampoFechaBuzon>('carga');
   const [estatusFiltro, setEstatusFiltro] = useState<string>('todas');
   // Para avisar solo cuando ENTRA una factura nueva: por el SELLO de creación más
   // reciente, no por el conteo. Si entra 1 y se borra 1 en la misma recarga el conteo
@@ -183,12 +190,15 @@ export function RetencionesMovilView() {
   };
 
   const facturasFiltradas = useMemo(() => {
-    // C-h: además del filtro por empresa (chips), búsqueda por texto y filtro de
-    // estado, como la vista PC, para organizar aunque no se sepa qué se busca.
-    let xs = empresaFiltro === 'todas' ? facturas : facturas.filter((f) => f.empresaId === empresaFiltro);
+    let xs = filtrarPorFechaBuzon(facturas, {
+      mes: mesCarga,
+      desde: fechaDesde,
+      hasta: fechaHasta,
+      campoFecha,
+    }).filter((f) => empresaFiltro === 'todas' || f.empresaId === empresaFiltro);
     if (estatusFiltro !== 'todas') xs = xs.filter((f) => f.estatus === estatusFiltro);
     return filtrarPorTexto(xs, busqueda);
-  }, [facturas, empresaFiltro, estatusFiltro, busqueda]);
+  }, [facturas, empresaFiltro, estatusFiltro, busqueda, mesCarga, fechaDesde, fechaHasta, campoFecha]);
 
   const empresaSeleccionadaNombre = useMemo(() => {
     if (empresaFiltro === 'todas') return 'todas las empresas';
@@ -386,6 +396,17 @@ export function RetencionesMovilView() {
                 ) : null;
               })()}
 
+              <FiltroMesCarga
+                mes={mesCarga}
+                onChange={setMesCarga}
+                desde={fechaDesde}
+                hasta={fechaHasta}
+                onDesdeChange={setFechaDesde}
+                onHastaChange={setFechaHasta}
+                campoFecha={campoFecha}
+                onCampoFechaChange={setCampoFecha}
+              />
+
               {/* C-h: búsqueda + filtro de estado (como la vista PC) */}
               <div className="buzon-movil-filtros" style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', margin: '.5rem 0' }}>
                 <input
@@ -449,14 +470,18 @@ export function RetencionesMovilView() {
                 </div>
               ) : (
                 <div>
-                  {facturasFiltradas.map((fac) => {
+                  {facturasFiltradas.map((fac, indice) => {
                     const estConfig = estatusDe(fac);
                     const fotosCount = fac.adjuntos.filter((a) => a.tipo === 'imagen').length;
                     const pdfsCount = fac.adjuntos.filter((a) => a.tipo === 'pdf').length;
                     const montos = montosDeFactura(fac);
 
                     return (
-                      <div key={fac.id} className="buzon-card">
+                      <Fragment key={fac.id}>
+                      {(indice === 0 || mesSegunCampoBuzon(fac, campoFecha) !== mesSegunCampoBuzon(facturasFiltradas[indice - 1], campoFecha)) && (
+                        <h3>{nombreMesCarga(mesSegunCampoBuzon(fac, campoFecha))} · {campoFecha === 'factura' ? 'mes de factura' : 'mes de carga'}</h3>
+                      )}
+                      <div className="buzon-card">
                         <div className="buzon-card-header">
                           <span className="buzon-card-empresa">
                             🏢 {fac.empresaNombre || 'Empresa'}
@@ -490,7 +515,8 @@ export function RetencionesMovilView() {
                             {montos.alterno && <div className="buzon-card-monto-alt">{montos.alterno}</div>}
                           </div>
                           <div style={{ textAlign: 'right', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                            <div>📅 {date(fac.facturaFecha)}</div>
+                            <div>📅 Fac: {date(fac.facturaFecha)}</div>
+                            <div style={{ fontSize: '0.72rem' }}>📥 Carga: {date(diaVE(fac.createdAt))}</div>
                             <div className="buzon-card-adjuntos-info" style={{ justifyContent: 'flex-end', marginTop: '0.2rem' }}>
                               {fotosCount > 0 && <span>🖼 {fotosCount}</span>}
                               {pdfsCount > 0 && <span>📄 {pdfsCount}</span>}
@@ -526,6 +552,7 @@ export function RetencionesMovilView() {
                           )}
                         </div>
                       </div>
+                      </Fragment>
                     );
                   })}
                 </div>
@@ -536,7 +563,18 @@ export function RetencionesMovilView() {
       )}
 
       {/* Modal: Detalle de Factura */}
-      {detalle && <DetalleFactura factura={detalle} onClose={() => setDetalle(null)} />}
+      {detalle && (
+        <DetalleFactura
+          key={detalle.id}
+          factura={detalle}
+          canWrite={canWrite}
+          onClose={() => setDetalle(null)}
+          onGuardada={(fac) => {
+            setDetalle(fac);
+            setFacturas((xs) => xs.map((f) => f.id === fac.id ? fac : f));
+          }}
+        />
+      )}
 
       {/* Modal: Resumen WhatsApp post-carga */}
       {facturaWhatsApp && (
@@ -673,7 +711,18 @@ function AvisoSinEmpresas({ canWrite, onAgregar, onCancelar }: {
    enlaces firmados (de diez minutos) que se piden al abrirlo y se
    vuelven a pedir, frescos, cada vez que se toca una miniatura.
    ──────────────────────────────────────────────────────────── */
-function DetalleFactura({ factura, onClose }: { factura: FacturaExternaBuzon; onClose: () => void }) {
+function DetalleFactura({
+  factura,
+  onClose,
+  canWrite,
+  onGuardada,
+}: {
+  factura: FacturaExternaBuzon;
+  onClose: () => void;
+  canWrite: boolean;
+  onGuardada: (fac: FacturaExternaBuzon) => void;
+}) {
+  const [editando, setEditando] = useState(false);
   const [urls, setUrls] = useState<Record<string, string>>({});
   const estConfig = estatusDe(factura);
   const montos = montosDeFactura(factura);
@@ -704,21 +753,31 @@ function DetalleFactura({ factura, onClose }: { factura: FacturaExternaBuzon; on
 
   // El enlace firmado dura 10 min; al tocar una miniatura se pide SIEMPRE uno fresco
   // (el que se cargó al abrir el detalle puede haber vencido).
-  const abrirSoporte = async (path: string) => {
-    try {
-      const url = await obtenerUrlAdjunto(path);
-      setUrls((prev) => ({ ...prev, [path]: url }));
-      window.open(url, '_blank', 'noopener,noreferrer');
-    } catch (e) {
-      toast(motivoDe(e, 'No se pudo abrir el archivo.'), 'error');
-    }
+  const abrirSoporte = async (adj: AdjuntoFacturaItem) => {
+    try { await previsualizarAdjuntoBuzon(adj); }
+    catch (e) { toast(motivoDe(e, 'No se pudo abrir el soporte.'), 'error'); }
   };
+
+  if (editando) {
+    return (
+      <EditarFacturaBuzon
+        factura={factura}
+        onClose={() => setEditando(false)}
+        onGuardada={(fac) => { setEditando(false); onGuardada(fac); }}
+      />
+    );
+  }
 
   return (
     <Modal
       title={`Factura ${rotuloNumeroFactura(factura.facturaNumero)} · ${factura.proveedorNombre}`}
       onClose={onClose}
       size="lg"
+      footer={canWrite && ['recibida', 'en_revision'].includes(factura.estatus) ? (
+        <button type="button" className="btn btn-primary" onClick={() => setEditando(true)}>
+          Editar datos de la factura
+        </button>
+      ) : undefined}
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -802,7 +861,7 @@ function DetalleFactura({ factura, onClose }: { factura: FacturaExternaBuzon; on
                     className="buzon-thumb-item"
                     title={nombre}
                     style={{ border: 'none', padding: 0, cursor: 'pointer', background: 'none' }}
-                    onClick={() => void abrirSoporte(adj.path)}
+                    onClick={() => void abrirSoporte(adj)}
                   >
                     {contenido}
                   </button>

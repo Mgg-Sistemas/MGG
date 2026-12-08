@@ -118,12 +118,11 @@ export async function listRetencionesPendientes(estadosPermitidos?: EstadoOrden[
     .map((o) => ({ orden: o as Orden, proveedorNombre: ((o as Orden).proveedor_id && pm.get((o as Orden).proveedor_id as string)) || '—' }));
 }
 
-/** Retenciones ya finalizadas (comprobantes cargados). Solo a partir de la vigencia del régimen. */
+/** Retenciones ya finalizadas (comprobantes cargados o finalizadas desde Control de Retenciones). Solo a partir de la vigencia del régimen. */
 export async function listRetencionesHechas(): Promise<RetencionItem[]> {
   const [desdeAgente, { data, error }] = await Promise.all([
     fechaDesdeAgenteRetencion(),
     supabase.from(TABLE).select('*')
-      .or('comprobante_tipo.eq.factura,factura_recepcion_path.not.is.null')
       .eq('retencion_finalizada', true)
       .gte('created_at', '2026-09-25T00:00:00Z')
       .order('retencion_finalizada_en', { ascending: false }),

@@ -71,6 +71,17 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
   const registradasVacias = new Map();
   const practicaDefecto = new Set(['iva', 'islr'] as const);
 
+  it('el buzón conserva decisiones parciales y sale de la cola al resolver todos los impuestos', () => {
+    const crear = (tipos: string[]) => construirColaPorHacer({
+      empresaId: 'empresa-mgg', esGt: true, facturasBuzon: [mockBuzon('b-1')],
+      facturasCompras: [], pendientesOrdenes: [], soportesFisicos: {},
+      registradas: new Map([['buzon-b-1', new Set(tipos)]]),
+      practica: new Set(['islr', 'municipal']),
+    });
+    expect(crear(['islr'])[0].impuestosPendientes).toEqual(['municipal']);
+    expect(crear(['islr', 'municipal'])).toEqual([]);
+  });
+
   describe('Regla estricta: Sin archivo adjunto no hay retención', () => {
     it('excluye órdenes que no tienen archivo de factura adjunto', () => {
       const sinArchivo: RetencionItem = {

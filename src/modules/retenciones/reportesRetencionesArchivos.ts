@@ -20,6 +20,8 @@ export interface CabeceraReporte {
   totales: Totales;
   registros: number;
   orientacion: 'horizontal' | 'vertical';
+  /** Resumen para reportes de documentos, que no representan impuestos retenidos. */
+  resumen?: string;
 }
 
 const slug = (s: string) => s.normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^\w.-]+/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '').toLowerCase();
@@ -75,7 +77,7 @@ export async function reporteExcel(t: TablaReporte, c: CabeceraReporte, configEm
   const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Mineral Group Guayana';
   linea(1, `${c.titulo} · ${empresa}`, 14, 'FFFF8A00', true);
   linea(2, `Del ${fechaPdf(c.rango.desde)} al ${fechaPdf(c.rango.hasta)} · ${c.filtros} · ${c.registros} registro(s)`, 10, 'FF5C6673');
-  linea(3, lineaTotales(c.totales), 10, 'FF1F2328', true);
+  linea(3, c.resumen ?? lineaTotales(c.totales), 10, 'FF1F2328', true);
 
   const cab = ws.getRow(5);
   cab.values = t.encabezados;
@@ -131,7 +133,7 @@ export async function reportePdf(t: TablaReporte, c: CabeceraReporte, configEmpr
   doc.text(doc.splitTextToSize(textoPdf(c.filtros), W - 2 * M - 70), W / 2, y + 47, { align: 'center' });
   y += 62;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor(20, 20, 20);
-  const tot = doc.splitTextToSize(textoPdf(lineaTotales(c.totales)), W - 2 * M);
+  const tot = doc.splitTextToSize(textoPdf(c.resumen ?? lineaTotales(c.totales)), W - 2 * M);
   doc.text(tot, M, y);
   y += 12 * tot.length;
 

@@ -1,10 +1,10 @@
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
-import { mensajeRetencion } from '@/modules/retenciones/mensajeRetencion';
+import { mensajeRetencion, datosMensajeDeRetenciones } from '@/modules/retenciones/mensajeRetencion';
+import { rotuloCortoImpuesto } from './estadoRetencion';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import {
   BannerRecordatorioJornada,
-  BotonReporteDia,
   ConfigRecordatorioJornadaModal,
   useRecordatorioJornada,
 } from '@/shared/ui/RecordatorioJornada';
@@ -13,6 +13,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
+import { conEsperaOperacion } from '@/shared/lib/esperaOperacion';
+import { documentosDeBuzon } from '@/modules/libroFiscal/documentosBuzon.repository';
 import { previewArchivo } from '@/shared/lib/reportePreview';
 import { notify } from '@/shared/lib/notify';
 import { money, num, dateTime } from '@/shared/lib/format';
@@ -33,7 +35,9 @@ import { estadoRetencionDeOrden, badgeEstadoRetencion, textoPago } from './estad
 import { montosPagadosDeOrdenes, type MontoPagado } from './pagoOrden.repository';
 import type { Orden } from '@/shared/lib/types';
 import { LibroFiscalView, ConfiguracionFiscalModal, RegistrarRetencionModal, type FocoLibro, type SemillaRetencion } from '@/modules/libroFiscal/LibroFiscal';
-import { getConfigRetencion, listRetenciones, tipoAGt, tipoDeGt } from '@/modules/libroFiscal/retencionesFiscal.repository';
+import { getConfigRetencion, listRetenciones, tipoAGt, tipoDeGt, type RetencionPracticada } from '@/modules/libroFiscal/retencionesFiscal.repository';
+import { formatoParaImprimir } from '@/modules/libroFiscal/formatos.repository';
+import { diaVE, hoyVE } from '@/modules/tesoreria/tasas.repository';
 import { listImpuestos } from '@/modules/libroFiscal/impuestos.repository';
 import { soloImpuestosActivos, filtrarActivos, type ImpuestosActivos, type FichaRetencionVista } from './impuestosVista';
 import { noAplicaDisponible, noAplicaPorOrden } from '@/modules/libroFiscal/noAplica.repository';
@@ -46,10 +50,10 @@ import { semillaFacturaDesdeBuzon, semillaFacturaDesdeOrden, semillaFacturaDesde
 import { cargarSemillaDeFacturaOrigen, facturasPorRegistrar, cargarDatosDirectosPorIds, type FacturaDeOrigen, type DatosDirectoExtra } from '@/modules/libroFiscal/documentosOrigen.repository';
 import { ColaPorHacerView } from './ColaPorHacerView';
 import { construirColaPorHacer, type ItemColaPorHacer } from './colaPorHacer';
+import { construirListaRealizadas, type ItemRealizado } from './realizadas';
 import { v3Disponible } from '@/modules/libroFiscal/periodosRetencion.repository';
 import { buzonDisponible } from '@/modules/libroFiscal/disponibilidad';
-import { CONFIG_RETENCION_DEFECTO, puedePracticar, type ConfigRetencion, type TipoImpuesto } from '@/modules/libroFiscal/retencionesCalculo';
-import { hoyVE } from '@/modules/tesoreria/tasas.repository';
+import { CONFIG_RETENCION_DEFECTO, TIPOS_IMPUESTO, configDesdeFicha, puedePracticar, type ConfigRetencion, type TipoImpuesto } from '@/modules/libroFiscal/retencionesCalculo';
 import { aplicarFiltros, conteoOpcion, paginar, type FiltroLista } from '@/modules/libroFiscal/listas';
 import { BarraLista, Paginador, type ControlFiltro } from '@/modules/libroFiscal/ListaControles';
 import { ReportesView } from './ReportesView';
@@ -63,13 +67,9 @@ import { rifValido } from '@/shared/lib/rif';
 import { list as listProveedores, insert as insertProveedor } from '@/modules/proveedores/proveedores.repository';
 import { EmpresaActualSelector } from './EmpresaActualSelector';
 import { EditorFichasFiscalesEmpresa } from './EditorFichasFiscalesEmpresa';
-import {
-  ReintegrosPendientesView,
-  leerReintegrosLocales,
-  leerReintegrosManuales,
-  cargarOrdenesEsperandoReintegro,
-  type ReintegroEsperandoOrden,
-} from './ReintegrosPendientesView';
+import { ReintegrosPendientesView } from './ReintegrosPendientesView';
+import { listarReintegrosRetenciones, sincronizarReintegrosRetenciones, TABLA_REINTEGROS_RETENCIONES } from './reintegrosRetenciones.repository';
+import { empresaReintegro } from './reintegrosRetenciones';
 import { Link } from 'react-router-dom';
 import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
@@ -100,6 +100,8 @@ export function RetencionesPage() {
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);
   const [hechas, setHechas] = useState<RetencionItem[]>([]);
+  const [libroPracticadas, setLibroPracticadas] = useState<RetencionPracticada[]>([]);
+  const [realizadaSel, setRealizadaSel] = useState<ItemRealizado | null>(null);
   const [facturasCompras, setFacturasCompras] = useState<FacturaDeOrigen[]>([]);
   const [facturasBuzon, setFacturasBuzon] = useState<FacturaBuzon[]>([]);
   const [registradas, setRegistradas] = useState<Registradas>(new Map());
@@ -181,7 +183,7 @@ export function RetencionesPage() {
   const [loading, setLoading] = useState(true);
   // El detalle puede venir de la cola «Por hacer»: ahí el soporte no es siempre
   // factura_recepcion_path (puede ser del Buzón o un archivo subido por Compras).
-  const [sel, setSel] = useState<(RetencionItem & { soporteCola?: SoporteCola }) | null>(null);
+  const [sel, setSel] = useState<(RetencionItem & { soporteCola?: SoporteCola; retencionesLibro?: RetencionPracticada[] }) | null>(null);
   const [registrar, setRegistrar] = useState<SemillaRetencion | null>(null);
   // P03: registrar el documento fiscal desde un archivo de factura que subió Compras.
   const [registrarFactura, setRegistrarFactura] = useState<SemillaFactura | null>(null);
@@ -219,9 +221,6 @@ export function RetencionesPage() {
     ];
     resolverImpuestosPracticaEmpresa(claves, hoyVE(), empresaId ?? ID_EMPRESA_PRINCIPAL, esEspecialEmpresa)
       .then((s) => {
-        if (s && !esEspecialEmpresa) {
-          s.delete('IVA');
-        }
         setPracticaClaves(s);
         setPractica(s ? new Set(IMPUESTOS_PENDIENTES.map((t) => t.key).filter((k) => s.has(tipoAGt(k)))) : null);
       })
@@ -256,40 +255,35 @@ export function RetencionesPage() {
   // Búsqueda, filtros, orden y página de las dos listas de OC (Por realizar y Realizadas).
   const [fDesde, setFDesde] = useState('');
   const [fHasta, setFHasta] = useState('');
-  const [fTipo, setFTipo] = useState<'' | TipoRetencion>('');
+  const [fTipo, setFTipo] = useState<'' | TipoImpuesto>('');
   const [fTesoreria, setFTesoreria] = useState('');
+  const [fOrigenRealizada, setFOrigenRealizada] = useState('');
   const [fTexto, setFTexto] = useState('');
   const [orden, setOrden] = useState<'reciente' | 'antiguo' | 'proveedor'>('reciente');
   const [pag, setPag] = useState(1);
   const [tam, setTam] = useState(25);
   const [reintegrosCount, setReintegrosCount] = useState(0);
-  const limpiarFiltros = () => { setFDesde(''); setFHasta(''); setFTipo(''); setFTesoreria(''); setFTexto(''); };
-  useEffect(() => { setPag(1); }, [vista, fDesde, fHasta, fTipo, fTesoreria, fTexto, orden]);
+  const limpiarFiltros = () => { setFDesde(''); setFHasta(''); setFTipo(''); setFTesoreria(''); setFOrigenRealizada(''); setFTexto(''); };
+  useEffect(() => { setPag(1); }, [vista, fDesde, fHasta, fTipo, fTesoreria, fOrigenRealizada, fTexto, orden]);
 
   const reload = useCallback(async () => {
     void refrescarEmpresas?.();
     const cfg = await getConfigRetencion().catch(() => CONFIG_RETENCION_DEFECTO);
     setConfigFiscal(cfg);
-    const [p, h, libro, fc, fb, sf, reintegrosEsperando] = await Promise.all([
+    const [p, h, libro, fc, fb, sf, reintegrosBase] = await Promise.all([
       listRetencionesPendientes(cfg.estadosKanbanRetencion).catch(() => [] as RetencionItem[]),
       listRetencionesHechas().catch(() => [] as RetencionItem[]),
       listRetenciones({ direccion: 'practicada' }).catch(() => []),
       facturasPorRegistrar().catch(() => [] as FacturaDeOrigen[]),
       listFacturasBuzon().catch(() => [] as FacturaBuzon[]),
       cargarSoportesFisicos().catch(() => ({} as SoportesFisicosMap)),
-      esGt ? cargarOrdenesEsperandoReintegro().catch(() => [] as ReintegroEsperandoOrden[]) : Promise.resolve([] as ReintegroEsperandoOrden[]),
+      listarReintegrosRetenciones().catch((e) => {
+        toast(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de la base.', 'error');
+        return [];
+      }),
     ]);
-    const localesReint = new Set(leerReintegrosLocales().map((x) => x.codigoOc || x.id));
-    const pendientesPrincipal = esGt
-      ? reintegrosEsperando.filter((r) => r.estado !== 'reintegrado' && !localesReint.has(r.codigoOc || '') && !localesReint.has(r.id)).length
-      : 0;
-    const manualesPendientes = leerReintegrosManuales().filter((m) => {
-      if (m.estado !== 'esperando_reintegro') return false;
-      return esGt
-        ? (!m.empresaId || esIdEmpresaPrincipal(m.empresaId))
-        : (m.empresaId === empresaId);
-    }).length;
-    setReintegrosCount(pendientesPrincipal + manualesPendientes);
+    const empresaActiva = empresaReintegro(empresaId);
+    setReintegrosCount(reintegrosBase.filter((r) => r.estado === 'esperando_reintegro' && empresaReintegro(r.empresaId) === empresaActiva).length);
     const reg: Registradas = new Map();
     for (const r of libro) {
       if (!r.docId) continue;
@@ -320,13 +314,22 @@ export function RetencionesPage() {
     const todas = Array.from(ordenesMap.values());
 
     // Lo marcado «no aplica» cuenta como resuelto para ese impuesto.
-    const na = await noAplicaPorOrden(todas.map((i) => i.orden.id)).catch(() => new Map<string, Set<TipoImpuesto>>());
+    const origenIds = [...new Set([...todas.map((i) => i.orden.id), ...fc.map((f) => f.origen.id)])];
+    const na = await noAplicaPorOrden(origenIds).catch(() => new Map<string, Set<TipoImpuesto>>());
+    try {
+      const docsBuzon = await documentosDeBuzon(fb.filter((b) => b.estatus === 'recibida' || b.estatus === 'en_revision').map((b) => b.id));
+      for (const [id, doc] of docsBuzon) {
+        const resueltos = new Set<TipoImpuesto>(Object.entries(doc.decisiones).filter(([, d]) => d === 'no_aplica').map(([k]) => tipoDeGt(k)));
+        for (const clave of Object.keys(doc.retenido)) resueltos.add(tipoDeGt(clave));
+        reg.set(`buzon-${id}`, resueltos);
+      }
+    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudieron leer las decisiones del buzón', 'error'); }
     for (const [id, tipos] of na) {
       const s = reg.get(id) ?? new Set<TipoImpuesto>();
       for (const t of tipos) s.add(t);
       reg.set(id, s);
     }
-    setPendientes(p); setHechas(h); setRegistradas(reg);
+    setPendientes(p); setHechas(h); setLibroPracticadas(libro); setRegistradas(reg);
     setFacturasCompras(fc); setFacturasBuzon(fb);
     setSoportesFisicos(sf);
     setTodasOrdenes(todas);
@@ -334,7 +337,19 @@ export function RetencionesPage() {
     // Monto neto con que Tesorería pagó las OC ya pagadas (lectura cruzada, solo lectura).
     const idsPagadas = [...p, ...h].filter((i) => i.orden.retencion_pagada).map((i) => i.orden.id);
     setPagosOc(await montosPagadosDeOrdenes(idsPagadas).catch(() => new Map<string, MontoPagado>()));
-  }, []);
+  }, [empresaId]);
+
+  useEffect(() => {
+    if (!canWrite) return;
+    void sincronizarReintegrosRetenciones()
+      .then(() => reload())
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : 'La migración de reintegros no terminó; los originales locales se conservan.';
+        if (!/Could not find|does not exist|42P01|PGRST205|PGRST202/i.test(msg)) {
+          toast(msg, 'error');
+        }
+      });
+  }, [canWrite, reload]);
 
   const cambiarSoporteFisico = useCallback(async (
     item: ItemColaPorHacer,
@@ -389,7 +404,7 @@ export function RetencionesPage() {
   // Realtime multiusuario: lo que registra otro (o paga Tesorería o cambia en Régimen/Parámetros) se refleja al instante.
   // C-g: se suma `retencion_facturas_externas` (solo con el buzón en la base) para que una
   // factura cargada desde el teléfono refresque el contador de nuevas aunque la vista esté cerrada.
-  useRealtime(['ordenes', 'retenciones', 'retencion_decisiones', 'retencion_agente_condiciones', 'parametros', 'retencion_impuestos',
+  useRealtime(['ordenes', 'retenciones', TABLA_REINTEGROS_RETENCIONES, 'retencion_decisiones', 'retencion_agente_condiciones', 'parametros', 'retencion_impuestos', 'retencion_config',
     'adjuntos_directos', 'retencion_documento_origenes',
     ...(conBuzon ? ['retencion_facturas_externas'] : [])], () => {
     cargarImpuestosActivos();
@@ -452,7 +467,12 @@ export function RetencionesPage() {
       }
     }
     setBuzonEnRegistro(fac);
-    setRegistrarFactura(semillaFacturaDesdeBuzon(fac, contraparteId));
+    try {
+      const doc = (await documentosDeBuzon([fac.id])).get(fac.id);
+      setRegistrarFactura({ ...semillaFacturaDesdeBuzon(fac, contraparteId), documento: doc });
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo abrir la factura del buzón', 'error');
+    }
   }
 
   // «Ver en libro» deja de ser un enlace genérico: lleva la factura de la fila.
@@ -461,7 +481,8 @@ export function RetencionesPage() {
     const origenId = item.rawFacturaOrigen?.origen?.id ?? item.rawOrdenItem?.orden?.id ?? null;
     const etiqueta = [item.codigo, item.proveedorRif].filter(Boolean).join(' · ') || item.proveedorNombre;
     setFocoLibro({
-      texto: item.codigo || item.proveedorRif || item.proveedorNombre,
+      texto: item.rawBuzon ? (item.rawBuzon.facturaNumero || item.proveedorRif || item.proveedorNombre) : (item.codigo || item.proveedorRif || item.proveedorNombre),
+      buzonId: item.rawBuzon?.id,
       desde,
       origenIds: origenId ? [origenId] : [],
       titulo: etiqueta,
@@ -474,48 +495,64 @@ export function RetencionesPage() {
     [colaPorHacer],
   );
 
-  // La lista de la vista: búsqueda y fechas (las de siempre), filtros con su conteo y orden.
+  const itemsRealizados = useMemo(
+    () => construirListaRealizadas({
+      empresaId,
+      esGt,
+      libroPracticadas,
+      hechasOrdenes: hechas,
+      todasOrdenes,
+      facturasBuzon,
+      directosExtra,
+    }),
+    [empresaId, esGt, libroPracticadas, hechas, todasOrdenes, facturasBuzon, directosExtra],
+  );
+
+  // La lista unificada de Realizadas: búsqueda, fechas, filtros de Tesorería / Impuesto / Origen y orden.
   const baseLista = useMemo(() => {
     const txt = norm(fTexto);
-    const xs = vista === 'pendientes' ? pendientes : hechas;
-    return xs.filter(({ orden: o, proveedorNombre }) => {
-      if (vista === 'hechas') {
-        const fin = (o.retencion_finalizada_en ?? '').slice(0, 10);
-        if (fDesde && fin && fin < fDesde) return false;
-        if (fHasta && fin && fin > fHasta) return false;
-        if (fDesde && !fin) return false;
-      }
-      if (txt) {
-        const hay = norm(`${o.oc_codigo ?? ''} ${o.codigo} ${proveedorNombre} ${o.numero_administracion ?? ''}`);
-        if (!hay.includes(txt)) return false;
-      }
+    return itemsRealizados.filter((item) => {
+      const fin = (item.fechaRealizada ?? '').slice(0, 10);
+      if (fDesde && fin && fin < fDesde) return false;
+      if (fHasta && fin && fin > fHasta) return false;
+      if (fDesde && !fin) return false;
+      if (txt && !item.busquedaTexto.includes(txt)) return false;
       return true;
     });
-  }, [vista, pendientes, hechas, fDesde, fHasta, fTexto]);
+  }, [itemsRealizados, fDesde, fHasta, fTexto]);
 
-  const filtrosLista = useMemo<FiltroLista<RetencionItem>[]>(() => [
+  const filtrosLista = useMemo<FiltroLista<ItemRealizado>[]>(() => [
     {
       campo: 'tesoreria', etiqueta: 'Tesorería', valor: fTesoreria,
       opciones: [['pagada', 'Pagada'], ['por_pagar', 'Por pagar']],
-      pasa: ({ orden: o }, v) => (v === 'pagada' ? !!o.retencion_pagada : !o.retencion_pagada),
+      pasa: (item, v) => (v === 'pagada' ? item.pagada : !item.pagada),
     },
-    ...(vista === 'hechas' ? [{
+    {
       campo: 'tipo', etiqueta: 'Tipo de retención', valor: fTipo,
-      opciones: soloImpuestosActivos(TIPOS_RETENCION, impuestosActivos).map((t): [string, string] => [t.key, t.label]),
-      pasa: ({ orden: o }: RetencionItem, v: string) =>
-        comprobantesDeOrden(o).some((c) => c.tipo === v) || Boolean(registradas.get(o.id)?.has(v as TipoImpuesto)),
-    }] : []),
-  ], [vista, fTesoreria, fTipo, registradas, impuestosActivos]);
+      opciones: soloImpuestosActivos(TIPOS_IMPUESTO, impuestosActivos).map((t): [string, string] => [t.key, t.label]),
+      pasa: (item, v) => item.tipos.includes(v as TipoImpuesto),
+    },
+    {
+      campo: 'origen', etiqueta: 'Origen', valor: fOrigenRealizada,
+      opciones: [
+        ['oc', 'OC'],
+        ['servicio_directo', 'Servicio'],
+        ['compra_directa', 'Compra directa'],
+        ['buzon', 'Buzón Móvil'],
+        ['manual', 'Manual'],
+      ],
+      pasa: (item, v) => item.origenTipo === v,
+    },
+  ], [fTesoreria, fTipo, fOrigenRealizada, impuestosActivos]);
 
   const filas = useMemo(() => {
-    const fecha = ({ orden: o }: RetencionItem) => String((vista === 'hechas' ? o.retencion_finalizada_en : o.metodo_pago_en) ?? '');
     const xs = aplicarFiltros(baseLista, filtrosLista);
-    const reciente = (a: RetencionItem, b: RetencionItem) => fecha(b).localeCompare(fecha(a));
+    const reciente = (a: ItemRealizado, b: ItemRealizado) => String(b.fechaRealizada).localeCompare(String(a.fechaRealizada));
     xs.sort(orden === 'antiguo' ? (a, b) => -reciente(a, b)
-      : orden === 'proveedor' ? (a, b) => a.proveedorNombre.localeCompare(b.proveedorNombre) || reciente(a, b)
+      : orden === 'proveedor' ? (a, b) => (a.proveedorNombre ?? '').localeCompare(b.proveedorNombre ?? '') || reciente(a, b)
         : reciente);
     return xs;
-  }, [vista, baseLista, filtrosLista, orden]);
+  }, [baseLista, filtrosLista, orden]);
   const pagina = useMemo(() => paginar(filas, pag, tam), [filas, pag, tam]);
 
   const controles: ControlFiltro[] = filtrosLista.map((f) => ({
@@ -525,8 +562,30 @@ export function RetencionesPage() {
   }));
   const ponerFiltro = (campo: string, v: string) => {
     if (campo === 'tesoreria') setFTesoreria(v);
-    else if (campo === 'tipo') setFTipo(v as '' | TipoRetencion);
+    else if (campo === 'tipo') setFTipo(v as '' | TipoImpuesto);
+    else if (campo === 'origen') setFOrigenRealizada(v);
   };
+
+  const configParaPdf = useMemo(
+    () => (empresaFicha ? configDesdeFicha(configFiscal, empresaFicha) : configFiscal),
+    [configFiscal, empresaFicha],
+  );
+
+  async function abrirComprobantePdf(r: RetencionPracticada) {
+    await conEsperaOperacion('Preparando comprobante… Espera un momento.', async () => {
+      try {
+        const { verComprobanteRetencionPdf } = await import('@/modules/libroFiscal/comprobanteRetencionPdf');
+        const formato = await formatoParaImprimir(tipoAGt(r.tipo), diaVE(r.fecha || r.facturaFecha || r.createdAt) || null, hoyVE());
+        await verComprobanteRetencionPdf(r, configParaPdf, formato, {
+          incluirLogo: configParaPdf.incluirLogo !== false,
+          incluirFirma: configParaPdf.incluirFirma !== false,
+          incluirSello: configParaPdf.incluirSello !== false,
+        });
+      } catch (e) {
+        toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante PDF', 'error');
+      }
+    });
+  }
 
   const conteosPorEmpresa = useMemo(() => {
     const map: Record<string, number> = {};
@@ -551,7 +610,7 @@ export function RetencionesPage() {
         <BannerRecordatorioJornada
           moduloLabel="Retenciones"
           rec={recJornada}
-          onAbrirReporte={() => setVerReporteDia(true)}
+          onAbrirReporte={() => { setVista('reportes'); setVerReporteDia(true); }}
           onAbrirConfig={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
         />
       )}
@@ -568,11 +627,6 @@ export function RetencionesPage() {
         )}
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
-          <BotonReporteDia
-            avisoActivo={recJornada.avisoActivo}
-            onClick={() => setVerReporteDia(true)}
-            onConfigClick={recJornada.puedeConfigurar ? () => setVerConfigAviso(true) : undefined}
-          />
           {buzonVisible && puedeVista('retenciones') && (
             <Link to="/app/retenciones/telefono" className="btn btn-ghost" style={{ textDecoration: 'none', position: 'relative' }} title={buzonNuevas > 0 ? `${buzonNuevas} factura(s) nueva(s) en el buzón` : 'Abrir vista móvil de facturas'} onClick={marcarBuzonVisto}>
               📱 Teléfono
@@ -588,7 +642,9 @@ export function RetencionesPage() {
               Por hacer{colaPorHacer.length ? ` (${colaPorHacer.length})` : ''}
             </button>
             <button className={vista === 'agrupada' || vista === 'libro' ? 'active' : ''} onClick={() => setVista('agrupada')}>📋 Control de Retenciones</button>
-            <button className={vista === 'hechas' ? 'active' : ''} onClick={() => setVista('hechas')}>Realizadas</button>
+            <button className={vista === 'hechas' ? 'active' : ''} onClick={() => setVista('hechas')}>
+              Realizadas{itemsRealizados.length ? ` (${itemsRealizados.length})` : ''}
+            </button>
             <button
               className={vista === 'reintegros' ? 'active' : ''}
               onClick={() => setVista('reintegros')}
@@ -618,12 +674,14 @@ export function RetencionesPage() {
       {/* ── Libro fiscal consolidado (con switch interno entre vista por factura, lista o por impuesto) ── */}
       {(vista === 'agrupada' || vista === 'libro') && (
         <LibroFiscalView
+          reportesEnPestana
           canWrite={canWrite}
           actor={actor}
           actorName={actorName}
           empresaId={empresaId}
           empresaFicha={empresaFicha}
           foco={focoLibro}
+          onRegistrarBuzon={abrirDesdeBuzon}
           colaPendientes={colaPorHacer}
           directosExtra={directosExtra}
         />
@@ -659,7 +717,7 @@ export function RetencionesPage() {
       )}
 
       {/* ── Auditoría Fiscal (concisa y explícita) ── */}
-      {vista === 'auditoria' && <AuditoriaRetenciones />}
+      {vista === 'auditoria' && <AuditoriaRetenciones exportable={false} />}
 
       {/* ── Reintegros pendientes de proveedores (post-pago) ── */}
       {vista === 'reintegros' && (
@@ -705,8 +763,8 @@ export function RetencionesPage() {
       <>
       <div className="card" style={{ marginBottom: '.75rem' }}>
         <BarraLista
-          q={fTexto} onQ={setFTexto} placeholder="Buscar por N° de OC, OP o proveedor"
-          resultados={filas.length} unidad="OC"
+          q={fTexto} onQ={setFTexto} placeholder="Buscar por OC, servicio, factura, comprobante o proveedor"
+          resultados={filas.length} unidad="retenciones"
           filtros={controles} onFiltro={ponerFiltro}
           orden={{ valor: orden, opciones: [['reciente', 'Más reciente primero'], ['antiguo', 'Más antiguo primero'], ['proveedor', 'Proveedor (A–Z)']] }}
           onOrden={(v) => setOrden(v as typeof orden)}
@@ -724,55 +782,104 @@ export function RetencionesPage() {
           <table className="table" style={{ fontSize: '.86rem' }}>
             <thead>
               <tr>
-                <th>N°OC</th><th>OP</th><th>Proveedor</th><th>Condición</th><th>Retención</th>
-                <th style={{ textAlign: 'right' }}>Total $</th><th>Tesorería</th>
+                <th>Documento</th><th>Factura / Ref.</th><th>Proveedor</th><th>Retenciones aplicadas</th>
+                <th style={{ textAlign: 'right' }}>Total factura</th><th>Tesorería / Estado</th>
                 <th>Realizada</th><th></th>
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
               {!loading && !filas.length && (
-                <tr><td colSpan={9}><EmptyState icon="🧾" message="Sin retenciones en el historial con esos filtros" /></td></tr>
+                <tr><td colSpan={8}><EmptyState icon="🧾" message="Sin retenciones realizadas con esos filtros" /></td></tr>
               )}
-              {!loading && pagina.filas.map(({ orden: o, proveedorNombre }) => {
-                const kanban = badgeEstatusKanban(o.estado);
-                const impOc = badgeImpuestoOrden(o);
-                const estRet = estadoRetencionDeOrden(o, impuestosPendientesDeOrden(o, registradas, practica, configFiscal, impuestosActivos), registradas.get(o.id), pagosOc.get(o.id) ?? null);
-                const badgeRet = badgeEstadoRetencion(estRet);
+              {!loading && pagina.filas.map((item) => {
+                const o = item.ordenItem?.orden;
+                const kanban = o ? badgeEstatusKanban(o.estado) : null;
+                const impOc = o ? badgeImpuestoOrden(o) : null;
+                const estRet = o
+                  ? estadoRetencionDeOrden(o, impuestosPendientesDeOrden(o, registradas, practica, configFiscal, impuestosActivos), registradas.get(o.id), pagosOc.get(o.id) ?? null)
+                  : null;
+                const badgeRet = estRet ? badgeEstadoRetencion(estRet) : null;
+                const abrirItem = () => {
+                  if (item.ordenItem) {
+                    setSel({ ...item.ordenItem, retencionesLibro: item.retenciones });
+                  } else {
+                    setRealizadaSel(item);
+                  }
+                };
                 return (
-                  <tr key={o.id} className="row-selectable" style={{ cursor: 'pointer' }} onClick={() => setSel({ orden: o, proveedorNombre })}>
+                  <tr key={item.id} className="row-selectable" style={{ cursor: 'pointer' }} onClick={abrirItem}>
                     <td className="mono">
-                      <div>{o.oc_codigo ?? '—'}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap' }}>
+                        <span className="badge">{item.etiquetaOrigen}</span>
+                        <strong>{item.codigo}</strong>
+                      </div>
                       <div style={{ display: 'flex', gap: '.25rem', marginTop: '2px', flexWrap: 'wrap' }}>
-                        <span className={badgeRet.className} title={badgeRet.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
-                          {badgeRet.label}
-                        </span>
-                        <span className={kanban.className} title={kanban.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
-                          {kanban.label}
-                        </span>
-                        <span className={impOc.className} title={impOc.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
-                          {impOc.label}
-                        </span>
+                        {badgeRet && (
+                          <span className={badgeRet.className} title={badgeRet.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
+                            {badgeRet.label}
+                          </span>
+                        )}
+                        {kanban && (
+                          <span className={kanban.className} title={kanban.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
+                            {kanban.label}
+                          </span>
+                        )}
+                        {impOc && (
+                          <span className={impOc.className} title={impOc.tooltip} style={{ fontSize: '.65rem', padding: '1px 4px' }}>
+                            {impOc.label}
+                          </span>
+                        )}
                       </div>
                     </td>
-                    <td className="mono">{o.codigo}</td>
-                  <td>{proveedorNombre}</td>
-                  <td>{labelCondicionPago(o.condiciones_pago)}</td>
-                  <td>{labelRetencionModo(o.retencion_modo)}{o.retencion_momento && <div className="muted" style={{ fontSize: '.74rem' }}>{labelRetencionMomento(o.retencion_momento)}</div>}</td>
-                  <td className="mono" style={{ textAlign: 'right' }}>{money(o.total)}</td>
-                  <td>{o.retencion_pagada ? <span className="badge" style={{ color: 'var(--success)' }}>{textoPago(estRet)}</span> : <span className="muted">Por pagar</span>}</td>
-                  <td className="muted">{o.retencion_finalizada_en ? dateTime(o.retencion_finalizada_en) : '—'}</td>
-                  <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
-                    <button className="btn btn-sm btn-primary" onClick={() => setSel({ orden: o, proveedorNombre })}>Ver</button>
-                  </td>
-                </tr>
+                    <td className="mono">{item.facturaNumero || item.codigoSecundario || '—'}</td>
+                    <td>
+                      <div>{item.proveedorNombre}</div>
+                      {item.proveedorRif && <div className="muted mono" style={{ fontSize: '.74rem' }}>{item.proveedorRif}</div>}
+                    </td>
+                    <td>
+                      {item.retenciones.length > 0 ? (
+                        <div style={{ display: 'flex', gap: '.25rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                          {item.retenciones.map((r) => (
+                            <span key={r.id} className="badge info" style={{ fontSize: '.7rem', padding: '1px 5px' }} title={r.numeroComprobante ? `Comprobante ${r.numeroComprobante}` : undefined}>
+                              {rotuloCortoImpuesto(r.tipo)} · {money(r.montoRetenido, r.moneda)}
+                            </span>
+                          ))}
+                        </div>
+                      ) : item.tipos.length > 0 ? (
+                        <div style={{ display: 'flex', gap: '.25rem', flexWrap: 'wrap' }}>
+                          {item.tipos.map((t) => (
+                            <span key={t} className="badge" style={{ fontSize: '.7rem', padding: '1px 5px' }}>{rotuloCortoImpuesto(t)}</span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="muted">{o ? labelRetencionModo(o.retencion_modo) : 'Retenida'}</span>
+                      )}
+                    </td>
+                    <td className="mono" style={{ textAlign: 'right' }}>{money(item.total, item.moneda)}</td>
+                    <td>
+                      {o ? (
+                        o.retencion_pagada && estRet
+                          ? <span className="badge" style={{ color: 'var(--success)' }}>{textoPago(estRet)}</span>
+                          : <span className="muted">Por pagar</span>
+                      ) : (
+                        <span className={`badge ${item.declarada ? 'success' : 'info'}`}>
+                          {item.declarada ? '✓ Declarada' : 'Registrada'}
+                        </span>
+                      )}
+                    </td>
+                    <td className="muted">{item.fechaRealizada ? dateTime(item.fechaRealizada) : '—'}</td>
+                    <td style={{ textAlign: 'right' }} onClick={(e) => e.stopPropagation()}>
+                      <button type="button" className="btn btn-sm btn-primary" onClick={abrirItem}>Ver</button>
+                    </td>
+                  </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
         {!loading && (
-          <Paginador pagina={pagina} tam={tam} unidad="OC" onPagina={setPag} onTam={(t) => { setTam(t); setPag(1); }} />
+          <Paginador pagina={pagina} tam={tam} unidad="retenciones" onPagina={setPag} onTam={(t) => { setTam(t); setPag(1); }} />
         )}
       </div>
       </>
@@ -781,9 +888,20 @@ export function RetencionesPage() {
       {sel && (
         <RetencionModal
           item={sel} soporte={sel.soporteCola} canWrite={canWrite} actor={actor} impuestosActivos={impuestosActivos}
+          retencionesLibro={sel.retencionesLibro ?? libroPracticadas.filter((r) => !r.anulada && r.docKind === 'oc' && r.docId === sel.orden.id)}
+          empresaAgente={empresaActual?.nombre || configParaPdf.razonSocial || EMPRESA_NOMBRE}
+          onVerComprobantePdf={abrirComprobantePdf}
           tieneResueltosEnLibro={Boolean(registradas.get(sel.orden.id)?.size) || impuestosPendientesDeOrden(sel.orden, registradas, practica, configFiscal, impuestosActivos).length === 0}
           onClose={() => setSel(null)}
           onSaved={async () => { setSel(null); await reload(); }}
+        />
+      )}
+      {realizadaSel && (
+        <DetalleRealizadaModal
+          item={realizadaSel}
+          empresaAgente={empresaActual?.nombre || configParaPdf.razonSocial || EMPRESA_NOMBRE}
+          onVerComprobantePdf={abrirComprobantePdf}
+          onClose={() => setRealizadaSel(null)}
         />
       )}
       {parametros && (
@@ -802,6 +920,8 @@ export function RetencionesPage() {
           puedeBorrarRegimen={isAdmin}
           onClose={() => {
             setParametros(false);
+            cargarPractica();
+            cargarImpuestosActivos();
             void reload();
           }}
         />
@@ -854,8 +974,12 @@ export function RetencionesPage() {
   );
 }
 
-function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro, impuestosActivos, onClose, onSaved }: {
-  item: RetencionItem; soporte?: SoporteCola; canWrite: boolean; actor: string; tieneResueltosEnLibro?: boolean; impuestosActivos?: ImpuestosActivos | null; onClose: () => void; onSaved: () => void;
+function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro, impuestosActivos, retencionesLibro = [], empresaAgente = EMPRESA_NOMBRE, onVerComprobantePdf, onClose, onSaved }: {
+  item: RetencionItem; soporte?: SoporteCola; canWrite: boolean; actor: string; tieneResueltosEnLibro?: boolean; impuestosActivos?: ImpuestosActivos | null;
+  retencionesLibro?: RetencionPracticada[];
+  empresaAgente?: string;
+  onVerComprobantePdf?: (r: RetencionPracticada) => Promise<void> | void;
+  onClose: () => void; onSaved: () => void;
 }) {
   const o = item.orden;
   const yaFinalizada = !!o.retencion_finalizada;
@@ -946,6 +1070,32 @@ function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro,
         </div>
       </div>
 
+      {/* Comprobantes emitidos en el Control de Retenciones */}
+      {retencionesLibro.length > 0 && (
+        <div className="card" style={{ margin: '0 0 .75rem' }}>
+          <div className="card-title" style={{ marginBottom: '.4rem' }}>Comprobantes emitidos (Control de Retenciones)</div>
+          <div style={{ display: 'grid', gap: '.4rem' }}>
+            {retencionesLibro.map((r) => (
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap', fontSize: '.85rem' }}>
+                <span>
+                  <span className="badge info">{rotuloCortoImpuesto(r.tipo)}</span>{' '}
+                  <strong className="mono">{r.numeroComprobante || 'Sin correlativo'}</strong>{' '}
+                  <span className="muted">
+                    · Retenido: <strong className="mono">{money(r.montoRetenido, r.moneda)}</strong>
+                    {r.facturaNumero ? ` · Fact. ${r.facturaNumero}` : ''}
+                  </span>
+                </span>
+                {onVerComprobantePdf && r.numeroComprobante && (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void onVerComprobantePdf(r)}>
+                    📄 Ver PDF
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Comprobantes ya cargados (descarga) */}
       {comprobantes.length > 0 && (
         <div className="card" style={{ margin: '0 0 .75rem' }}>
@@ -976,21 +1126,29 @@ function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro,
           ))}
         </form>
       )}
-      {yaFinalizada && (
+      {(yaFinalizada || retencionesLibro.length > 0) && (
         <>
-          <div className="muted" style={{ fontSize: '.84rem', marginBottom: '.65rem' }}>✓ Retención finalizada{o.retencion_finalizada_en ? ` el ${dateTime(o.retencion_finalizada_en)}` : ''}.</div>
+          <div className="muted" style={{ fontSize: '.84rem', marginBottom: '.65rem' }}>
+            ✓ Retención {yaFinalizada ? 'finalizada' : 'registrada en Control de Retenciones'}{o.retencion_finalizada_en ? ` el ${dateTime(o.retencion_finalizada_en)}` : ''}.
+          </div>
           <div className="card" style={{ margin: '0 0 .75rem', background: 'rgba(255, 255, 255, 0.02)' }}>
             <div className="card-title" style={{ marginBottom: '.4rem', fontSize: '.84rem', color: '#25d366' }}>
               📲 Resumen para WhatsApp (volver a copiar o compartir)
             </div>
             {(() => {
-              const monedaOrden = (o as unknown as { moneda?: string }).moneda || 'USD';
-              return (
-                <CompartirWhatsapp
-                  texto={mensajeRetencion({
-                    empresaAgente: EMPRESA_NOMBRE,
+              const monedaOrden = o.total_moneda === 'Bs' ? 'Bs' : 'USD';
+              const textoWa = retencionesLibro.length > 0
+                ? mensajeRetencion(datosMensajeDeRetenciones(retencionesLibro, {
+                    empresaAgente,
+                    aplicables: retencionesLibro.map((r) => r.tipo),
+                    pagada: !!o.retencion_pagada,
+                    montoPagado: o.retencion_pagada ? o.total : null,
+                    monedaPago: monedaOrden,
+                  }))
+                : mensajeRetencion({
+                    empresaAgente,
                     proveedorNombre: item.proveedorNombre || 'Proveedor',
-                    proveedorRif: (o as unknown as { rif?: string | null }).rif || null,
+                    proveedorRif: null,
                     ocNumero: o.oc_codigo ?? o.codigo,
                     facturaNumero: o.factura_recepcion_nombre || null,
                     moneda: monedaOrden,
@@ -1004,13 +1162,101 @@ function RetencionModal({ item, soporte, canWrite, actor, tieneResueltosEnLibro,
                     pagada: !!o.retencion_pagada,
                     montoPagado: o.retencion_pagada ? o.total : null,
                     monedaPago: monedaOrden,
-                  })}
-                />
-              );
+                  });
+              return <CompartirWhatsapp texto={textoWa} />;
             })()}
           </div>
         </>
       )}
+    </Modal>
+  );
+}
+
+function DetalleRealizadaModal({ item, empresaAgente, onVerComprobantePdf, onClose }: {
+  item: ItemRealizado;
+  empresaAgente: string;
+  onVerComprobantePdf: (r: RetencionPracticada) => Promise<void> | void;
+  onClose: () => void;
+}) {
+  const textoWa = useMemo(() => {
+    if (item.retenciones.length > 0) {
+      return mensajeRetencion(datosMensajeDeRetenciones(item.retenciones, {
+        empresaAgente,
+        aplicables: item.tipos,
+        pagada: item.pagada,
+      }));
+    }
+    return mensajeRetencion({
+      empresaAgente,
+      proveedorNombre: item.proveedorNombre,
+      proveedorRif: item.proveedorRif,
+      ocNumero: item.codigo,
+      facturaNumero: item.facturaNumero,
+      moneda: item.moneda,
+      montoTotal: item.total,
+      aplicadas: [],
+      pagada: item.pagada,
+    });
+  }, [item, empresaAgente]);
+
+  return (
+    <Modal
+      title={`Retención realizada · ${item.etiquetaOrigen} ${item.codigo}`}
+      size="lg"
+      onClose={onClose}
+      footer={<button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>}
+    >
+      <div className="card" style={{ margin: '0 0 .75rem' }}>
+        <div className="card-title" style={{ marginBottom: '.4rem' }}>Detalle del documento</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '.45rem .9rem', fontSize: '.86rem' }}>
+          <div><span className="muted">Origen:</span> <strong>{item.etiquetaOrigen}</strong></div>
+          <div><span className="muted">Código:</span> <strong className="mono">{item.codigo}</strong></div>
+          <div><span className="muted">Factura:</span> <strong className="mono">{item.facturaNumero || '—'}</strong></div>
+          <div><span className="muted">Proveedor:</span> <strong>{item.proveedorNombre}</strong></div>
+          <div><span className="muted">RIF:</span> <strong className="mono">{item.proveedorRif || '—'}</strong></div>
+          <div><span className="muted">Total factura:</span> <strong className="mono">{money(item.total, item.moneda)}</strong></div>
+          <div><span className="muted">Total retenido:</span> <strong className="mono">{money(item.totalRetenido, item.moneda)}</strong></div>
+          <div><span className="muted">Fecha:</span> <span>{item.fechaRealizada ? dateTime(item.fechaRealizada) : '—'}</span></div>
+        </div>
+      </div>
+
+      {item.retenciones.length > 0 ? (
+        <div className="card" style={{ margin: '0 0 .75rem' }}>
+          <div className="card-title" style={{ marginBottom: '.4rem' }}>Comprobantes de retención emitidos</div>
+          <div style={{ display: 'grid', gap: '.45rem' }}>
+            {item.retenciones.map((r) => (
+              <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap', fontSize: '.85rem' }}>
+                <div>
+                  <span className="badge info">{rotuloCortoImpuesto(r.tipo)}</span>{' '}
+                  <strong className="mono">{r.numeroComprobante || 'Sin correlativo'}</strong>{' '}
+                  <span className="muted">
+                    · Base: <span className="mono">{money(r.baseImponible, r.moneda)}</span> · {r.porcentaje}% →{' '}
+                    <strong>{money(r.montoRetenido, r.moneda)}</strong>
+                  </span>
+                </div>
+                {r.numeroComprobante && (
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => void onVerComprobantePdf(r)}>
+                    📄 Ver PDF
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="card" style={{ margin: '0 0 .75rem' }}>
+          <span className="muted" style={{ fontSize: '.85rem' }}>
+            Factura marcada como retenida en Buzón Móvil. Si no tiene comprobantes generados en Control de Retenciones, puedes consultarlos en el Buzón.
+          </span>
+        </div>
+      )}
+
+      <div className="card" style={{ margin: 0, background: 'rgba(255, 255, 255, 0.02)' }}>
+        <div className="card-title" style={{ marginBottom: '.4rem', fontSize: '.84rem', color: '#25d366' }}>
+          📲 Resumen para WhatsApp
+        </div>
+        <CompartirWhatsapp texto={textoWa} />
+      </div>
     </Modal>
   );
 }

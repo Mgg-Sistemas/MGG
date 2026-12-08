@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { previewArchivo } from '@/shared/lib/reportePreview';
+vi.mock('@/shared/lib/reportePreview', () => ({ previewArchivo: vi.fn() }));
+vi.mock('@/shared/lib/esperaOperacion', () => ({ conEsperaOperacion: async (_mensaje: string, accion: () => Promise<unknown>) => accion() }));
 
 // Cola de respuestas de la base y registro de lo que se pidió (datos inventados; nada va a la base real).
 const cola: { data?: unknown; error?: unknown }[] = [];
@@ -40,9 +43,9 @@ vi.mock('@/shared/lib/supabase', () => {
   };
 });
 
-import { cargarFacturaBuzon, crearFacturaBuzon, faltaEnFacturaBuzon, listFacturasBuzon, actualizarEstatusFacturaBuzon, eliminarFacturaBuzon, rotuloNumeroFactura, numeralFactura, ultimaCreacionBuzon, type NuevaFacturaBuzonInput } from './facturasBuzon.repository';
+import { cargarFacturaBuzon, crearFacturaBuzon, actualizarFacturaBuzon, faltaEnFacturaBuzon, listFacturasBuzon, actualizarEstatusFacturaBuzon, eliminarFacturaBuzon, rotuloNumeroFactura, numeralFactura, ultimaCreacionBuzon, type NuevaFacturaBuzonInput } from './facturasBuzon.repository';
 import { listEmpresasReceptoras, guardarEmpresaReceptora, eliminarEmpresaReceptora, faltaEnEmpresa, claveDeEmpresa } from './empresasReceptoras.repository';
-import { obtenerUrlAdjunto, prepararImagenesParaSubida } from './adjuntosBuzon';
+import { obtenerUrlAdjunto, prepararImagenesParaSubida, previsualizarAdjuntoBuzon, type AdjuntoFacturaItem } from './adjuntosBuzon';
 
 const FACTURA: NuevaFacturaBuzonInput = {
   empresaId: 'empresa-prueba-uno',
@@ -289,4 +292,54 @@ describe('Buzón · sello de creación más reciente (C-i: avisar por sello, no 
     const despues = ultimaCreacionBuzon([f('2026-10-20T10:00:00Z'), f('2026-10-22T10:00:00Z')]);
     expect(despues > antes).toBe(true);
   });
+});
+
+describe('corregir factura del buzón', () => {
+  const pendiente = async () => {
+    cola.push({ data: [filaDe({ estatus: 'en_revision', updated_at: '2026-12-01T10:00:00Z' })] });
+    return (await listFacturasBuzon())[0];
+  };
+  it('corrige moneda y monto sin duplicar la factura ni reemplazar soportes, autor o fecha de carga', async () => {
+    const original = await pendiente();
+    cola.push({ data: [] });
+    cola.push({ data: [filaDe({ moneda: 'Bs', monto_total: 691137.60, monto_bs: 691137.60 })] });
+    const corregida = await actualizarFacturaBuzon(original, { ...FACTURA, moneda: 'Bs', montoTotal: 691137.60, tasa: null });
+    expect(corregida.montoBs).toBe(691137.60);
+    const cambio = llamadas.find((l) => l.que === 'retencion_facturas_externas.update')?.args[0] as Record<string, unknown>;
+    expect(cambio).toMatchObject({ moneda: 'Bs', monto_total: 691137.60, monto_bs: 691137.60, monto_usd: null });
+    for (const campo of ['adjuntos', 'created_at', 'created_by', 'created_by_name', 'empresa_id', 'estatus', 'id']) expect(cambio).not.toHaveProperty(campo);
+    expect(llamadas.some((l) => l.que.endsWith('.insert'))).toBe(false);
+    expect(llamadas).toContainEqual({ que: 'retencion_facturas_externas.eq', args: ['updated_at', original.updatedAt] });
+  });
+  it('no anuncia éxito si otra persona modificó la factura o la RLS no permite editar', async () => {
+    const original = await pendiente();
+    cola.push({ data: [] }); cola.push({ data: [] });
+    await expect(actualizarFacturaBuzon(original, FACTURA)).rejects.toThrow(/No se guardó la corrección/);
+  });
+  it('no cambia facturas que ya tienen un documento fiscal asociado', async () => {
+    const original = await pendiente();
+    cola.push({ data: [{ id: 'documento-fiscal' }] });
+    await expect(actualizarFacturaBuzon(original, FACTURA)).rejects.toThrow(/Control de Retenciones/);
+    expect(llamadas.some((l) => l.que.endsWith('.update'))).toBe(false);
+  });
+  it('bloquea estados retenidos y errores al verificar documentos fiscales', async () => {
+    const original = await pendiente();
+    await expect(actualizarFacturaBuzon({ ...original, estatus: 'retenida' }, FACTURA)).rejects.toThrow(/Solo se editan/);
+    cola.push({ error: { code: '42501', message: 'permission denied' } });
+    await expect(actualizarFacturaBuzon(original, FACTURA)).rejects.toThrow();
+    expect(llamadas.some((l) => l.que.endsWith('.update'))).toBe(false);
+  });
+  it('exige una tasa válida para montos en dólares', async () => {
+    const original = await pendiente();
+    await expect(actualizarFacturaBuzon(original, { ...FACTURA, tasa: null })).rejects.toThrow(/tasa positiva/);
+    expect(llamadas.some((l) => l.que.endsWith('.update'))).toBe(false);
+  });
+});
+
+it('abre imágenes y PDF en el preview interno usando enlaces firmados frescos', async () => {
+  const adjunto = { id: 'adjunto-prueba', facturaId: 'id-prueba', tipo: 'imagen', path: 'id-prueba/soporte.jpg', nombreOriginal: 'soporte.jpg' } as AdjuntoFacturaItem;
+  await previsualizarAdjuntoBuzon(adjunto);
+  expect(previewArchivo).toHaveBeenLastCalledWith('https://firmado/id-prueba/soporte.jpg', 'soporte.jpg');
+  await previsualizarAdjuntoBuzon({ ...adjunto, tipo: 'pdf', path: 'id-prueba/soporte.pdf', nombreOriginal: 'soporte.pdf' });
+  expect(previewArchivo).toHaveBeenLastCalledWith('https://firmado/id-prueba/soporte.pdf', 'soporte.pdf');
 });

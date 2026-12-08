@@ -10,8 +10,11 @@ import { useRealtime } from '@/shared/lib/useRealtime';
 import {
   condicionVigente, consultarCondicion, faltaEnCondicion, listCondiciones,
   registrarCondicion, actualizarCondicion, eliminarCondicion, aplicarRegimenMaestro,
-  type CondicionAgente, type CondicionRegistrada,
+  guardarImpuestosEmpresa, impuestosVigentesDeCondiciones, IMPUESTOS_CONFIG_EMPRESA,
+  type CondicionAgente, type CondicionRegistrada, type ImpuestosEmpresaMap,
 } from './agenteCondiciones.repository';
+import { esEmpresaPrincipal } from '../retenciones/empresaActual';
+import { listImpuestos } from './impuestos.repository';
 import type { ClaveImpuesto } from './entes.repository';
 import { regimenPorEmpresaDisponible } from './disponibilidad';
 import { fechaCorta } from './parametrosR1';
@@ -19,7 +22,6 @@ import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { rotuloAutor, rotuloMotivo } from './rotulos';
 import { getConfigRetencion } from './retencionesFiscal.repository';
 import { listEmpresasReceptoras } from '@/modules/retenciones/empresasReceptoras.repository';
-import { esEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 
 /** Hoy en Venezuela (no en UTC: después de las 20:00 ya sería mañana). */
 const hoyIso = hoyVenezuela;
@@ -62,6 +64,7 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
 }) {
   const [historial, setHistorial] = useState<CondicionRegistrada[] | null>(null);
   const [fallbackEspecial, setFallbackEspecial] = useState<boolean>(false);
+  const [fallbackDefaults, setFallbackDefaults] = useState<Partial<ImpuestosEmpresaMap> | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   // D2: el régimen por empresa. Incluso sin retencion_agente_condiciones.empresa_id,
   // aplicarRegimenMaestro sincroniza retencion_empresas_receptoras / retencion_config.
@@ -70,66 +73,101 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
   const porEmpresa = empresas.length > 1;
   const [empresaId, setEmpresaId] = useState<string | null>(empresaIdInicial ?? empresas[0]?.id ?? null);
 
+  useEffect(() => {
+    if (empresaIdInicial) setEmpresaId(empresaIdInicial);
+  }, [empresaIdInicial]);
+
   const cargar = useCallback(async () => {
     try {
-      const lista = await listCondiciones(d2 && porEmpresa ? empresaId : null);
-      setHistorial(lista);
       const esPrinc = !empresaId || esEmpresaPrincipal({ id: empresaId });
+      const todas = await listCondiciones(d2 && porEmpresa && !esPrinc ? empresaId : null);
+      const filtradas = d2 && porEmpresa && esPrinc
+        ? todas.filter((c) => !c.empresaId || esEmpresaPrincipal({ id: c.empresaId }))
+        : todas;
+      setHistorial(filtradas);
       if (esPrinc) {
-        const cfg = await getConfigRetencion().catch(() => null);
-        setFallbackEspecial(Boolean(cfg?.esContribuyenteEspecial));
+        const [cfg, imps] = await Promise.all([
+          getConfigRetencion().catch(() => null),
+          listImpuestos().catch(() => []),
+        ]);
+        const esp = Boolean(cfg?.esContribuyenteEspecial);
+        setFallbackEspecial(esp);
+        const mapa = new Map(imps.map((i) => [i.clave.toUpperCase(), i.activo]));
+        setFallbackDefaults({
+          ISLR: mapa.has('ISLR') ? mapa.get('ISLR') === true : (cfg?.retieneIslr !== false),
+          MUNICIPAL: mapa.has('MUNICIPAL') ? mapa.get('MUNICIPAL') === true : (cfg?.retieneMunicipal ?? esp),
+          IVA: esp || Boolean(cfg?.esAgenteRetencionIva),
+          IGTF: esp && (mapa.has('IGTF') ? mapa.get('IGTF') === true : true),
+          ESTADAL: mapa.has('REGIONAL') ? mapa.get('REGIONAL') === true : (mapa.has('ESTADAL') ? mapa.get('ESTADAL') === true : Boolean(cfg?.retieneEstadal)),
+        });
       } else {
         const emps = await listEmpresasReceptoras().catch(() => []);
         const emp = emps.find((e) => e.id === empresaId || e.clave === empresaId);
         setFallbackEspecial(Boolean(emp?.esContribuyenteEspecial));
+        setFallbackDefaults(undefined);
       }
       setError(null);
     } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo leer el régimen.'); }
   }, [d2, porEmpresa, empresaId]);
   useEffect(() => { void cargar(); }, [cargar]);
-  useRealtime(['retencion_agente_condiciones', 'retencion_config', 'retencion_empresas_receptoras'], () => { void cargar(); });
+  useRealtime(['retencion_agente_condiciones', 'retencion_config', 'retencion_empresas_receptoras', 'retencion_impuestos'], () => { void cargar(); });
 
   const hoy = hoyIso();
   const empresaNombre = empresas.find((e) => e.id === empresaId)?.nombre ?? 'Mineral Group Guayana C.A.';
 
-  // Condiciones vigentes hoy: si retencion_agente_condiciones está vacío/no existe en MGG, usar retencion_config / empresa receptora
+  // Condiciones vigentes hoy: si retencion_agente_condiciones está vacío/no existe en MGG, usar retencion_config / retencion_impuestos
   const vIva = historial ? condicionVigente(historial, 'IVA', 'agente_retencion', hoy) : null;
   const vEsp = historial ? condicionVigente(historial, null, 'contribuyente_especial', hoy) : null;
   const esEspecialActual = vEsp ? Boolean(vEsp.valor) : fallbackEspecial;
   const esOrdinarioActual = !esEspecialActual;
+  const impuestosActuales = historial
+    ? impuestosVigentesDeCondiciones(historial, esEspecialActual, hoy, fallbackDefaults)
+    : null;
 
   const [targetRegimen, setTargetRegimen] = useState<'ordinario' | 'especial'>('ordinario');
   const [fechaDesde, setFechaDesde] = useState(hoy);
   const [motivo, setMotivo] = useState('');
   const [fuente, setFuente] = useState('');
   const [guardandoRegimen, setGuardandoRegimen] = useState(false);
+  const [impuestosEdit, setImpuestosEdit] = useState<ImpuestosEmpresaMap>({
+    ISLR: true, MUNICIPAL: false, IVA: false, IGTF: false, ESTADAL: false,
+  });
+  const [motivoImp, setMotivoImp] = useState('');
+  const [guardandoImp, setGuardandoImp] = useState(false);
 
-  // Sincronizar targetRegimen cuando carga o cambia la empresa
+  // Sincronizar targetRegimen e impuestos activos cuando carga o cambia la empresa
   useEffect(() => {
     if (historial) {
       setTargetRegimen(esEspecialActual ? 'especial' : 'ordinario');
       setFechaDesde(hoy);
+      setImpuestosEdit(impuestosVigentesDeCondiciones(historial, esEspecialActual, hoy, fallbackDefaults));
     }
-  }, [historial, esEspecialActual, hoy]);
+  }, [historial, esEspecialActual, hoy, fallbackDefaults]);
 
   async function handleAplicarRegimen() {
     if (!fechaDesde) {
       toast('Indica la fecha de vigencia del régimen.', 'warning');
       return;
     }
-    const mot = motivo.trim() || (targetRegimen === 'especial'
+    const esp = targetRegimen === 'especial';
+    const mot = motivo.trim() || (esp
       ? 'Designación como Contribuyente Especial por el SENIAT'
       : 'Contribuyente Ordinario (No retiene IVA)');
     setGuardandoRegimen(true);
     try {
       await aplicarRegimenMaestro({
         empresaId: porEmpresa ? empresaId : null,
-        esEspecial: targetRegimen === 'especial',
+        esEspecial: esp,
         desde: fechaDesde,
         motivo: mot,
-        fuente: fuente.trim() || (targetRegimen === 'especial' ? 'Providencia SENIAT' : null),
+        fuente: fuente.trim() || (esp ? 'Providencia SENIAT' : null),
+        impuestos: {
+          ...impuestosEdit,
+          IVA: esp,
+          IGTF: esp,
+        },
       });
-      toast(`Régimen aplicado con éxito: ${empresaNombre} ahora opera como ${targetRegimen === 'especial' ? 'Contribuyente Especial' : 'Contribuyente Ordinario'}.`, 'success');
+      toast(`Régimen aplicado con éxito: ${empresaNombre} ahora opera como ${esp ? 'Contribuyente Especial' : 'Contribuyente Ordinario'}.`, 'success');
       setMotivo('');
       setFuente('');
       await cargar();
@@ -138,6 +176,26 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
       toast(e instanceof Error ? e.message : 'No se pudo aplicar el régimen.', 'error');
     } finally {
       setGuardandoRegimen(false);
+    }
+  }
+
+  async function handleGuardarImpuestosEmpresa() {
+    setGuardandoImp(true);
+    try {
+      await guardarImpuestosEmpresa({
+        empresaId: porEmpresa ? empresaId : null,
+        impuestos: impuestosEdit,
+        desde: hoy,
+        motivo: motivoImp.trim() || `Configuración de impuestos activos para ${empresaNombre}`,
+      });
+      toast(`Impuestos actualizados para ${empresaNombre}.`, 'success');
+      setMotivoImp('');
+      await cargar();
+      onRegimenCambiado?.();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudieron guardar los impuestos.', 'error');
+    } finally {
+      setGuardandoImp(false);
     }
   }
 
@@ -182,9 +240,38 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
               </div>
               <div className="muted" style={{ fontSize: '.8rem', marginTop: '.25rem', lineHeight: 1.4 }}>
                 {esEspecialActual
-                  ? 'La empresa es Agente de Retención de IVA (75 % / 100 %) y perceptor de IGTF (3 %). Retiene ISLR e ISAE Municipal.'
-                  : 'La empresa NO retiene IVA a sus proveedores (el IVA se paga íntegro) y no percibe IGTF · Retiene ISLR (Decreto 1.808) e ISAE Municipal.'}
+                  ? 'La empresa es Contribuyente Especial ante el SENIAT.'
+                  : 'La empresa opera como Contribuyente Ordinario (por defecto no retiene IVA ni percibe IGTF).'}
               </div>
+              {impuestosActuales && (
+                <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '.45rem' }}>
+                  <span className="muted" style={{ fontSize: '.74rem', fontWeight: 600 }}>Impuestos activos hoy:</span>
+                  {IMPUESTOS_CONFIG_EMPRESA.map((imp) => {
+                    const activo = impuestosActuales[imp.clave];
+                    return (
+                      <span
+                        key={imp.clave}
+                        style={{
+                          fontSize: '.7rem',
+                          fontWeight: 700,
+                          padding: '2px 7px',
+                          borderRadius: 999,
+                          background: activo ? 'rgba(16, 185, 129, 0.14)' : 'rgba(255, 255, 255, 0.04)',
+                          color: activo ? '#10b981' : '#94a3b8',
+                          border: `1px solid ${activo ? 'rgba(16, 185, 129, 0.4)' : 'rgba(255, 255, 255, 0.08)'}`,
+                        }}
+                      >
+                        {activo ? '✓' : '✕'} {imp.corto}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              {esOrdinarioActual && impuestosActuales && (impuestosActuales.IVA || impuestosActuales.IGTF) && (
+                <div style={{ marginTop: '.45rem', fontSize: '.76rem', color: '#f59e0b', fontWeight: 600 }}>
+                  ⚠️ Discrepancia detectada: es Contribuyente Ordinario pero aún tiene {impuestosActuales.IVA ? 'IVA' : ''}{impuestosActuales.IVA && impuestosActuales.IGTF ? ' e ' : ''}{impuestosActuales.IGTF ? 'IGTF' : ''} activo. Desactívalo abajo o reaplica «Ordinario» para alinear con las demás empresas ordinarias.
+                </div>
+              )}
             </div>
             <div style={{ textAlign: 'right', fontSize: '.76rem', color: 'var(--text-muted)' }}>
               <div>Vigente desde: <strong>{fechaCorta(vIva?.desde ?? vEsp?.desde ?? '2026-10-01')}</strong></div>
@@ -239,8 +326,8 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
                   <span><strong>Sí retiene ISLR:</strong> Practica retenciones según Decreto 1.808 a personas jurídicas y naturales.</span>
                 </li>
                 <li>
-                  <span style={{ color: 'var(--success, #10b981)', fontWeight: 800 }}>✓</span>
-                  <span><strong>Sí retiene ISAE Municipal:</strong> Practica retención de actividades económicas de la Alcaldía de Caroní (1 %).</span>
+                  <span style={{ color: 'var(--primary, #f59e0b)', fontWeight: 800 }}>•</span>
+                  <span><strong>ISAE Municipal configurable:</strong> Puedes activarlo o desactivarlo por cada empresa ordinaria según su jurisdicción.</span>
                 </li>
               </ul>
             </button>
@@ -334,6 +421,87 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
                 {guardandoRegimen ? 'Aplicando cambios…' : `⚡ Aplicar como ${targetRegimen === 'especial' ? 'Especial' : 'Ordinario'}`}
               </button>
             </div>
+          </div>
+
+          {/* Configuración por impuesto para diferenciar empresas (p. ej. entre ordinarias) */}
+          <div className="card" style={{ marginTop: '1rem', background: 'var(--bg-2)', border: '1px solid var(--border)', padding: '.95rem 1.05rem', borderRadius: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.5rem', marginBottom: '.6rem' }}>
+              <div>
+                <strong style={{ fontSize: '.92rem', display: 'block' }}>
+                  🎛️ Impuestos activos que practica {empresaNombre}
+                </strong>
+                <span className="muted" style={{ fontSize: '.78rem' }}>
+                  Diferencia exactamente qué tributos se muestran en Control de Retenciones, Por hacer y + Retener factura para esta empresa (incluso entre dos empresas ordinarias).
+                </span>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '.55rem', marginBottom: '.75rem' }}>
+              {IMPUESTOS_CONFIG_EMPRESA.map((imp) => {
+                const marcado = impuestosEdit[imp.clave];
+                const alertaOrdinario = esOrdinarioActual && imp.requiereEspecialHabitual && marcado;
+                return (
+                  <label
+                    key={imp.clave}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '.55rem',
+                      padding: '.55rem .7rem',
+                      borderRadius: 8,
+                      cursor: puedeEditar ? 'pointer' : 'default',
+                      border: `1.5px solid ${alertaOrdinario ? '#f59e0b' : marcado ? 'rgba(16, 185, 129, 0.45)' : 'var(--border)'}`,
+                      background: alertaOrdinario
+                        ? 'rgba(245, 158, 11, 0.08)'
+                        : marcado
+                        ? 'rgba(16, 185, 129, 0.07)'
+                        : 'rgba(255, 255, 255, 0.02)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={marcado}
+                      disabled={!puedeEditar || guardandoImp}
+                      onChange={(e) => setImpuestosEdit((prev) => ({ ...prev, [imp.clave]: e.target.checked }))}
+                      style={{ marginTop: '.2rem' }}
+                    />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontWeight: 700, fontSize: '.82rem', color: 'var(--text)' }}>
+                        {imp.titulo}
+                      </div>
+                      <div className="muted" style={{ fontSize: '.73rem', lineHeight: 1.35, marginTop: '.12rem' }}>
+                        {imp.descripcion}
+                      </div>
+                      {alertaOrdinario && (
+                        <div style={{ fontSize: '.7rem', color: '#f59e0b', fontWeight: 600, marginTop: '.2rem' }}>
+                          ⚠️ Empresa Ordinario: solo mantener activo si tiene designación expresa.
+                        </div>
+                      )}
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            {puedeEditar && (
+              <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <input
+                  className="input"
+                  style={{ flex: '1 1 240px' }}
+                  value={motivoImp}
+                  onChange={(e) => setMotivoImp(e.target.value)}
+                  placeholder={`Motivo (ej. Diferenciación fiscal de ${empresaNombre})`}
+                />
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={guardandoImp}
+                  onClick={() => void handleGuardarImpuestosEmpresa()}
+                >
+                  {guardandoImp ? 'Guardando impuestos…' : `💾 Guardar impuestos de ${empresaNombre}`}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Desplegable de Auditoría Detallada */}

@@ -16,6 +16,14 @@ import type { SemillaRetencion } from './LibroFiscal';
 export function semillaFacturaDesdeBuzon(fac: FacturaBuzon, contraparteId: string | null = null): SemillaFactura {
   return {
     direccion: 'practicada',
+    buzonId: fac.id,
+    adjunto: fac.adjuntos?.[0]
+      ? {
+          nombre: fac.adjuntos[0].nombre || fac.adjuntos[0].nombreOriginal || 'Factura del buzón',
+          bucket: 'retenciones-facturas-externas',
+          path: fac.adjuntos[0].path,
+        }
+      : undefined,
     contraparteId,
     tipoDocumento: fac.tipoDocumento,
     contraparteNombre: fac.proveedorNombre,

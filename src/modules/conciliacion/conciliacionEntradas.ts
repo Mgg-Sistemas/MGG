@@ -14,6 +14,8 @@ import {
   mismaReferencia, TOLERANCIA_BS, type DatosDrive, type ResultadoDrive,
 } from './conciliacionDrive';
 import type { RetencionFiscalOc } from './conciliacion';
+import { cargarConciliacion } from './conciliacion.repository';
+import { ID_EMPRESA_PRINCIPAL } from '@/modules/retenciones/empresaActual';
 
 export const EVENTO_REINTEGRO_RETENCION = 'reintegro_retencion';
 export const EVENTO_DRIVE_ENTRADA = 'drive_conciliacion_entrada';
@@ -354,4 +356,94 @@ export function tarjetasEntradas(filas: FilaEntradaRetencion[]) {
     pendientes: { count: pendientes.length, cantidad: pendientes.length, bs: r2(montoPendienteBs), montoBs: r2(montoPendienteBs) },
     drive: { cuadran, cuadra: cuadran, noCuadran, noCuadra: noCuadran, sin, sinCotejar: sin },
   };
+}
+
+export interface ReintegroEsperandoOrden {
+  id: string;
+  ordenId: string;
+  codigoOc: string | null;
+  proveedor: string;
+  fechaReintegro: string | null;
+  moneda: string;
+  montoBs: number;
+  montoUsd: number | null;
+  montoRetenidoBs: number;
+  montoRetenidoUsd: number | null;
+  tipoRetencion: string;
+  facturas: string[];
+  estado: 'esperando_reintegro' | 'reintegrado';
+  referencia: string | null;
+  cuentaBanco: string | null;
+  empresaId: string;
+}
+
+const ESTADOS_IGNORADOS_REINTEGRO = new Set(['cancelada', 'rechazada', 'desistida_proveedor', 'borrador']);
+
+/**
+ * Determina si una orden corresponde a retención post-pago sujeta a reintegro del proveedor.
+ * Las retenciones `antes` / `antes_de_pagar` ya fueron descontadas por Tesorería al pagar y NO generan reintegro.
+ */
+export function esOrdenReintegroPostPago(
+  o: Partial<Pick<Orden, 'retencion_momento' | 'retencion_modo' | 'historial'>> | null | undefined,
+): boolean {
+  if (!o) return false;
+  if (reintegroDeOrden(o.historial)) return true;
+  if (o.retencion_momento === 'antes' || o.retencion_momento === 'antes_de_pagar') return false;
+  return (
+    o.retencion_momento === 'despues'
+    || o.retencion_momento === 'despues_de_pagar'
+    || o.retencion_modo === 'completo_reembolso'
+  );
+}
+
+/**
+ * Verifica que una OC pagada al 100% califique como deuda activa de reintegro (no sin pago registrado).
+ */
+export function esOrdenEsperandoReintegro(o: Partial<Orden> | null | undefined): boolean {
+  if (!o) return false;
+  if (o.estado && ESTADOS_IGNORADOS_REINTEGRO.has(o.estado)) return false;
+  if (!o.pagada_en && !o.retencion_pagada && o.estado !== 'pagada' && !reintegroDeOrden(o.historial)) return false;
+  return esOrdenReintegroPostPago(o);
+}
+
+/** Carga órdenes con retención post-pago desde Conciliación de Entradas de MGG. */
+export async function cargarOrdenesEsperandoReintegro(): Promise<ReintegroEsperandoOrden[]> {
+  const datos = await cargarConciliacion().catch(() => null);
+  if (!datos) return [];
+  const out: ReintegroEsperandoOrden[] = [];
+  let item = 1;
+  for (const f of datos.filas) {
+    const o = datos.ordenes.get(f.id);
+    if (!o) continue;
+    if (!(f.retencion.lleva || ordenLlevaRetencion(o))) continue;
+    if (!esOrdenEsperandoReintegro(o)) continue;
+    const tasaEfectiva = f.tasa ?? datos.tasaHoy ?? null;
+    const fila = armarFilaEntrada(o, f.proveedor, tasaEfectiva, item++, datos.fiscalesPorOrden.get(o.id) ?? [], f.facturas);
+    const empRaw = (o as unknown as { empresa_id?: string | null }).empresa_id;
+    const empresaId = empRaw?.trim() || ID_EMPRESA_PRINCIPAL;
+    const reint = fila.reintegro;
+    const fechaBase =
+      (reint?.fechaReintegro && /^\d{4}-\d{2}-\d{2}/.test(reint.fechaReintegro) ? reint.fechaReintegro.slice(0, 10) : null) ||
+      (o.retencion_finalizada_en ? o.retencion_finalizada_en.slice(0, 10) : null) ||
+      (o.created_at ? o.created_at.slice(0, 10) : null);
+    out.push({
+      id: `espera-${o.id}`,
+      ordenId: o.id,
+      codigoOc: o.oc_codigo ?? o.codigo,
+      proveedor: f.proveedor,
+      fechaReintegro: fechaBase,
+      moneda: 'Bs',
+      montoBs: Number(fila.montoRetencionBs ?? 0) || 0,
+      montoUsd: fila.montoRetencionUsd != null ? Number(fila.montoRetencionUsd) : null,
+      montoRetenidoBs: Number(fila.montoRetencionBs ?? 0) || 0,
+      montoRetenidoUsd: fila.montoRetencionUsd != null ? Number(fila.montoRetencionUsd) : null,
+      tipoRetencion: fila.tiposRetencion.join(' + ') || 'Retención',
+      facturas: fila.facturaNumero ? [fila.facturaNumero] : [],
+      estado: fila.tieneReintegro || fila.estadoReintegro === 'reintegrada' ? 'reintegrado' : 'esperando_reintegro',
+      referencia: reint?.referencia ?? null,
+      cuentaBanco: reint?.banco ?? null,
+      empresaId,
+    });
+  }
+  return out;
 }

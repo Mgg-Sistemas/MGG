@@ -64,7 +64,7 @@ function valorLegible(v: unknown): string {
   return String(v);
 }
 
-export function AuditoriaRetenciones() {
+export function AuditoriaRetenciones({ exportable = true }: { exportable?: boolean } = {}) {
   const [disponible, setDisponible] = useState<boolean | null>(null);
   const [filas, setFilas] = useState<FilaHistorial[] | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -166,9 +166,11 @@ export function AuditoriaRetenciones() {
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()} disabled={cargando}>
             {cargando ? 'Actualizando…' : '🔄 Actualizar'}
           </button>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={exportarCsv} disabled={!filtrados.length}>
-            ↓ Exportar CSV
-          </button>
+          {exportable && (
+            <button type="button" className="btn btn-sm btn-ghost" onClick={exportarCsv} disabled={!filtrados.length}>
+              ↓ Exportar CSV
+            </button>
+          )}
         </div>
       </div>
 

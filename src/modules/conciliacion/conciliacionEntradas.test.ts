@@ -10,6 +10,7 @@ import {
   filtrarEntradas,
   ordenLlevaRetencion,
   reintegroDeOrden,
+  esOrdenEsperandoReintegro,
   tarjetasEntradas,
   type DatosDriveEntrada,
   type DatosReintegroRetencion,
@@ -339,5 +340,15 @@ describe('conciliacionEntradas · filtros y métricas de tarjetas', () => {
     expect(t.drive.cuadra).toBe(1);
     expect(t.drive.noCuadra).toBe(1);
     expect(t.drive.sinCotejar).toBe(1);
+  });
+
+  it('no crea una deuda de reintegro si la OC aún no tiene pago registrado', () => {
+    const pendiente = mockOc({
+      estado: 'oc_emitida',
+      pagada_en: null,
+      retencion_pagada: false,
+      retencion_momento: 'despues',
+    });
+    expect(esOrdenEsperandoReintegro(pendiente)).toBe(false);
   });
 });

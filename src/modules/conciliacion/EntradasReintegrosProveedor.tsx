@@ -1,3 +1,4 @@
+import { ReintegrosRetencionesAcceso } from '@/modules/retenciones/ReintegrosRetencionesAcceso';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
@@ -51,6 +52,7 @@ export function EntradasReintegrosProveedor() {
     } catch (e) { ventana?.close(); setError(mensajeError(e, 'No se pudo abrir el comprobante')); }
   }
   return <section>
+    <ReintegrosRetencionesAcceso conciliacion />
     <h2>📥 Entradas por reintegro</h2>
     <p className="muted">Ingresos confirmados por Tesorería, vinculados al reintegro del proveedor y a su movimiento de caja.</p>
     <div className="kpi-grid">{Object.entries(totales).map(([m, total]) => <div className="card" key={m}><div className="card-title">Total recibido · {m}</div><strong>{money(total, m)}</strong></div>)}</div>

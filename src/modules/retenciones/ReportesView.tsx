@@ -1,3 +1,5 @@
+import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
+import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 /* ============================================================
    Golden Touch · Retenciones · Reportes
    Estructura visual de la maqueta v8 §sec-reportes, con datos reales del
@@ -28,6 +30,9 @@ import { BotonReporteDia } from '@/shared/ui/RecordatorioJornada';
 interface PlantillaReporte { id: string; nombre: string; titulo: string }
 
 const PLANTILLAS_SISTEMA: PlantillaReporte[] = [
+  { id: 'traza_auditoria', nombre: 'Traza de auditoría · CSV', titulo: 'Traza de auditoría' },
+  { id: 'resumen_buzon', nombre: 'Resumen del Buzón por empresa', titulo: 'Resumen del Buzón por empresa' },
+  { id: 'facturas_cargadas', nombre: 'Facturas cargadas en el mes · Buzón', titulo: 'Facturas cargadas en el mes' },
   { id: 'estatus_empresas', nombre: '📊 Estatus general de empresas', titulo: 'Estatus general y consolidado de empresas' },
   { id: 'relacion_iva', nombre: 'Relación quincenal de IVA', titulo: 'Relación quincenal de IVA' },
   { id: 'relacion_islr', nombre: 'Relación mensual de ISLR', titulo: 'Relación mensual de ISLR' },
@@ -389,7 +394,11 @@ export function ReportesView({
       </aside>
 
       {/* ── Constructor del reporte o Estatus General de Empresas ── */}
-      {plantillaId === 'estatus_empresas' && !propiaId ? (
+      {plantillaId === 'traza_auditoria' && !propiaId ? (
+        <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}><AuditoriaRetenciones /></section>
+      ) : ['facturas_cargadas', 'resumen_buzon'].includes(plantillaId) && !propiaId ? (
+        <ReporteFacturasCargadas resumenGeneral={plantillaId === 'resumen_buzon'} empresaId={empresaId} empresaNombre={empresaNombre} config={config} />
+      ) : plantillaId === 'estatus_empresas' && !propiaId ? (
         <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
           <ReporteEstatusGeneralEmpresas
             actor={actor}
@@ -520,6 +529,8 @@ export function ReportesView({
               <span>Ordenar por</span>
               <select className="lfv8-select" value={ordenRep} onChange={(e) => setOrdenRep(e.target.value as OrdenReporte)}>
                 <option value="fecha">Fecha</option>
+                <option value="comprobante">N° comprobante (menor primero)</option>
+                <option value="comprobante_desc">N° comprobante (mayor primero)</option>
                 <option value="proveedor">Proveedor</option>
                 <option value="retenido">Monto retenido (mayor primero)</option>
               </select>

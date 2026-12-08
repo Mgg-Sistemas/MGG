@@ -1,3 +1,4 @@
+import { ReintegrosRetencionesAcceso } from '@/modules/retenciones/ReintegrosRetencionesAcceso';
 import { rotuloAnticipo, rotuloDestinoBinance } from '@/modules/pedidos/anticipoTesoreria';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ReintegrosProveedor } from '@/modules/pedidos/ReintegrosProveedor';
@@ -252,6 +253,7 @@ export function TesoreriaMovilView() {
       </header>
       <div className="tesoreria-movil-acciones">
         <ReintegrosProveedor tesoreria canWrite={canWrite} />
+      <ReintegrosRetencionesAcceso canWrite={canWrite} />
         <button type="button" className="btn btn-primary" onClick={() => setModal('pendientes')}>Pagar OC y SV</button>
         {canWrite && <button type="button" className="btn btn-ghost" disabled={!cajas.length} onClick={() => setModal('conversor')}>💱 Convertir</button>}
       </div>
@@ -464,6 +466,7 @@ export function TesoreriaPage() {
 
       {vista === 'tasas' && <TasasView />}
       <ReintegrosProveedor tesoreria canWrite={canWrite} />
+      <ReintegrosRetencionesAcceso canWrite={canWrite} />
 
       {vista === 'tesoreria' && (
       <>

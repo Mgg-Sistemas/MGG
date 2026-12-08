@@ -29,6 +29,17 @@ export function leerMonto(v: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * Limpia caracteres no numéricos al teclear o pegar en campos de monto/porcentaje
+ * (solo dígitos, puntos y comas; máximo una coma decimal).
+ */
+export function limpiarEntradaMonto(v: string): string {
+  const limpio = String(v ?? '').replace(/[^\d.,]/g, '');
+  const idxComa = limpio.indexOf(',');
+  if (idxComa === -1) return limpio;
+  return limpio.slice(0, idxComa + 1) + limpio.slice(idxComa + 1).replace(/,/g, '');
+}
+
 /** Un número que el sistema pone en un campo de texto, para que leerMonto lo lea igual: coma decimal, sin miles. */
 export function numeroATexto(n: number | null | undefined): string {
   if (n == null || !Number.isFinite(Number(n))) return '';

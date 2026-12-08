@@ -594,3 +594,18 @@ body.dock-activo .modal:not(.modal-sm) { height: calc(94vh - 52px); max-height: 
   .rrhh-titulo { font-size: 1.4rem; }
   .rrhh-nomina-btn { padding: .35rem .7rem; font-size: .85rem; }
 }
+
+/* Retenciones: formularios centrados, con desplazamiento dentro de la ventana. */
+body .modal.modal-en-ventana {
+  width: min(720px, calc(100vw - 1.5rem));
+  max-width: calc(100vw - 1.5rem);
+  height: auto;
+  max-height: calc(100dvh - 5rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+body .modal.modal-en-ventana.modal-lg { width: min(1000px, calc(100vw - 1.5rem)); }
+body .modal.modal-en-ventana.modal-xl { width: min(1280px, calc(100vw - 1.5rem)); }
+body.dock-activo .modal.modal-en-ventana { height: auto; max-height: calc(100dvh - 6rem); }
+

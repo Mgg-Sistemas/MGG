@@ -25,6 +25,13 @@ import { esEmpresaGt } from './empresaActual';
 import { EmpresaEditor } from './EmpresaEditor';
 import { getConfigRetencion, guardarConfigRetencion, type ConfigRetencion } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import { ImagenRetencion } from '@/modules/libroFiscal/ImagenRetencion';
+import {
+  listCondiciones,
+  impuestosVigentesDeCondiciones,
+  IMPUESTOS_CONFIG_EMPRESA,
+  type CondicionRegistrada,
+} from '@/modules/libroFiscal/agenteCondiciones.repository';
+import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 
 export interface EditorFichasFiscalesEmpresaProps {
   puedeEditar: boolean;
@@ -41,6 +48,7 @@ export function EditorFichasFiscalesEmpresa({
   const [busqueda, setBusqueda] = useState('');
   const [multiempresaActivo, setMultiempresaActivo] = useState(true);
   const [cfgRetencion, setCfgRetencion] = useState<ConfigRetencion | null>(null);
+  const [condicionesTodas, setCondicionesTodas] = useState<CondicionRegistrada[]>([]);
 
   // Modos de edición inline
   const [creandoNueva, setCreandoNueva] = useState(false);
@@ -48,12 +56,14 @@ export function EditorFichasFiscalesEmpresa({
   const [modoEditor, setModoEditor] = useState<'completo' | 'fiscal'>('completo');
 
   const cargar = useCallback(async () => {
-    const [hay, lista, cfg] = await Promise.all([
+    const [hay, lista, cfg, conds] = await Promise.all([
       fichaFiscalEmpresaDisponible().catch(() => false),
       listEmpresasReceptoras().catch(() => [] as EmpresaReceptora[]),
       getConfigRetencion().catch(() => null),
+      listCondiciones().catch(() => [] as CondicionRegistrada[]),
     ]);
     setDisponible(hay);
+    setCondicionesTodas(conds);
     if (cfg) {
       setMultiempresaActivo(cfg.multiempresaActivo !== false);
       setCfgRetencion(cfg);
@@ -522,6 +532,64 @@ export function EditorFichasFiscalesEmpresa({
                       {e.municipio && <span> · Municipio: {e.municipio}</span>}
                       {e.alicuotaMunicipal != null && <span> · ISAE: {e.alicuotaMunicipal}%</span>}
                     </div>
+                    {(() => {
+                      const condsEmp = condicionesTodas.filter((c) =>
+                        esGt
+                          ? (!c.empresaId || esEmpresaGt({ id: c.empresaId }))
+                          : (c.empresaId === e.id || c.empresaId === e.clave),
+                      );
+                      const impEmp = impuestosVigentesDeCondiciones(
+                        condsEmp,
+                        e.esContribuyenteEspecial === true,
+                        hoyVenezuela(),
+                        esGt && cfgRetencion ? {
+                          ISLR: cfgRetencion.retieneIslr !== false,
+                          MUNICIPAL: cfgRetencion.retieneMunicipal === true,
+                          IVA: cfgRetencion.esContribuyenteEspecial === true,
+                          IGTF: cfgRetencion.esContribuyenteEspecial === true,
+                          ESTADAL: cfgRetencion.retieneEstadal === true,
+                        } : undefined,
+                      );
+                      const activosLista = IMPUESTOS_CONFIG_EMPRESA.filter((x) => impEmp[x.clave]);
+                      const mismatch = e.esContribuyenteEspecial !== true && (impEmp.IVA || impEmp.IGTF);
+                      return (
+                        <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '.3rem' }}>
+                          <span
+                            style={{
+                              fontSize: '.66rem',
+                              fontWeight: 700,
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                              background: e.esContribuyenteEspecial ? 'rgba(234, 179, 8, 0.14)' : 'rgba(56, 189, 248, 0.1)',
+                              color: e.esContribuyenteEspecial ? '#eab308' : '#38bdf8',
+                            }}
+                          >
+                            {e.esContribuyenteEspecial ? '⭐ Especial' : '🏢 Ordinario'}
+                          </span>
+                          {activosLista.map((x) => (
+                            <span
+                              key={x.clave}
+                              style={{
+                                fontSize: '.65rem',
+                                fontWeight: 600,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                background: mismatch && x.requiereEspecialHabitual ? 'rgba(245, 158, 11, 0.15)' : 'rgba(16, 185, 129, 0.12)',
+                                color: mismatch && x.requiereEspecialHabitual ? '#f59e0b' : '#10b981',
+                                border: mismatch && x.requiereEspecialHabitual ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid rgba(16, 185, 129, 0.25)',
+                              }}
+                            >
+                              {x.corto}
+                            </span>
+                          ))}
+                          {mismatch && (
+                            <span style={{ fontSize: '.66rem', color: '#f59e0b', fontWeight: 600 }}>
+                              ⚠️ Revisar en Ficha fiscal
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
 

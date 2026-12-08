@@ -23,7 +23,7 @@ import type { RetencionItem } from './retenciones.repository';
 import { soporteDeItem, urlSoporteCola } from './soporteCola';
 import type { FacturaBuzon } from './facturasBuzon.repository';
 import type { ObjetivoNoAplica } from '@/modules/libroFiscal/NoAplicaModal';
-import { tipoAGt } from './colaPorHacer';
+import { tipoAGt } from '@/modules/libroFiscal/retencionesFiscal.repository';
 
 export interface ColaPorHacerViewProps {
   items: ItemColaPorHacer[];
@@ -504,38 +504,30 @@ export function ColaPorHacerView({
                   </>
                 )}
 
-                {/* Acción no aplica / no es apta para retener */}
-                {onNoAplica && canWrite && (it.rawOrdenItem || it.rawFacturaOrigen?.origen.tipo === 'oc') && pends.length > 0 && (
-                  <>
-                    {pends.map((k) => {
-                      const o = it.rawOrdenItem?.orden;
-                      const ordenId = o?.id || (it.rawFacturaOrigen?.origen.tipo === 'oc' ? it.rawFacturaOrigen.origen.id : '');
-                      const lbl = IMPUESTOS_PENDIENTES.find((t) => t.key === k)?.label ?? k;
-                      const btnTexto = pends.length === 1 ? `🚫 No es apta` : `🚫 ${lbl}: no aplica`;
-                      return (
-                        <button
-                          key={`na-${k}`}
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.3)' }}
-                          title={`Indicar que a esta orden no le corresponde retención de ${lbl} (no es apta)`}
-                          onClick={() => onNoAplica({
-                            ordenId,
-                            codigo: o?.oc_codigo ?? o?.codigo ?? it.codigo,
-                            proveedorId: o?.proveedor_id ?? null,
-                            proveedorNombre: it.proveedorNombre,
-                            moneda: o?.total_moneda === 'Bs' ? 'Bs' : it.moneda,
-                            total: o?.total ?? it.total ?? null,
-                            impuestoClave: tipoAGt(k),
-                            impuestoNombre: lbl,
-                            fechaDocumento: it.fecha ?? '',
-                          })}
-                        >
-                          {btnTexto}
-                        </button>
-                      );
+                {/* Una sola acción, tanto para Compras como para Buzón Móvil. */}
+                {onNoAplica && canWrite && pends.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.3)' }}
+                    onClick={() => onNoAplica({
+                      ordenId: it.rawBuzon?.id ?? it.rawOrdenItem?.orden.id ?? it.rawFacturaOrigen?.origen.id ?? '',
+                      origenTipo: it.rawFacturaOrigen?.origen.tipo ?? 'oc',
+                      codigo: it.codigo,
+                      proveedorId: it.rawOrdenItem?.orden.proveedor_id ?? null,
+                      proveedorNombre: it.proveedorNombre,
+                      moneda: it.moneda,
+                      total: it.total,
+                      impuestoClave: tipoAGt(pends[0]),
+                      impuestoNombre: IMPUESTOS_PENDIENTES.find((t) => t.key === pends[0])?.label ?? pends[0],
+                      impuestos: pends.map((k) => ({ clave: tipoAGt(k), nombre: IMPUESTOS_PENDIENTES.find((t) => t.key === k)?.label ?? k })),
+                      fechaDocumento: it.fecha,
+                      buzon: it.rawBuzon,
+                      empresaId: it.empresaId,
                     })}
-                  </>
+                  >
+                    🚫 No aplica
+                  </button>
                 )}
 
                 {/* Ver detalle / orden si aplica */}
@@ -566,9 +558,9 @@ export function ColaPorHacerView({
                     type="button"
                     className="btn btn-sm btn-ghost"
                     onClick={() => onVerEnLibro(it)}
-                    title={`Abrir el libro filtrado por ${it.codigo}${it.proveedorRif ? ` · ${it.proveedorRif}` : ''}`}
+                    title={`Abrir Control de Retenciones para ${it.codigo}${it.proveedorRif ? ` · ${it.proveedorRif}` : ''}`}
                   >
-                    Ver en libro
+                    Ver en Control de Retenciones
                   </button>
                 )}
               </span>

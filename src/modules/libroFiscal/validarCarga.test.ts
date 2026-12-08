@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  etiquetaDocumentoRespaldo, faltaEnLaCarga, leerMonto, numeroATexto, textoLeido,
+  etiquetaDocumentoRespaldo, faltaEnLaCarga, leerMonto, limpiarEntradaMonto, numeroATexto, textoLeido,
   validarArchivoFacturaObligatorio, validarDocumentoRespaldo,
 } from './validarCarga';
 
@@ -137,5 +137,12 @@ describe('validación de archivo obligatorio de factura', () => {
     expect(validarArchivoFacturaObligatorio(false, pdf)).toBeNull();
     expect(validarArchivoFacturaObligatorio(false, img)).toBeNull();
     expect(validarArchivoFacturaObligatorio(false, jpg)).toBeNull();
+  });
+
+  it('limpiarEntradaMonto filtra letras y símbolos y permite solo una coma decimal', () => {
+    expect(limpiarEntradaMonto('336()/&/UHVILYVLIYV.55,66')).toBe('336.55,66');
+    expect(limpiarEntradaMonto('Bs 3.616,25')).toBe('3.616,25');
+    expect(limpiarEntradaMonto('22601.55')).toBe('22601.55');
+    expect(limpiarEntradaMonto('12,34,56')).toBe('12,3456');
   });
 });

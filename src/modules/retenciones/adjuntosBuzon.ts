@@ -11,6 +11,17 @@
 import { supabase } from '@/shared/lib/supabase';
 import { comprimirImagen } from '@/shared/lib/comprimirImagen';
 import { errorStorage } from '@/modules/libroFiscal/erroresRetencion';
+import { previewArchivo } from '@/shared/lib/reportePreview';
+import { conEsperaOperacion } from '@/shared/lib/esperaOperacion';
+
+/** Pide un enlace firmado fresco y abre el visor interno, tanto en PC como en teléfono. */
+export async function previsualizarAdjuntoBuzon(adj: AdjuntoFacturaItem): Promise<void> {
+  await conEsperaOperacion('Abriendo soporte de la factura…', async () => {
+    const url = await obtenerUrlAdjunto(adj.path);
+    const nombre = adj.nombreOriginal || adj.nombre || (adj.tipo === 'imagen' ? 'Soporte.jpg' : 'Soporte.pdf');
+    previewArchivo(url, nombre);
+  });
+}
 
 export const MAX_IMAGENES_FACTURA = 4;
 export const MAX_PDFS_FACTURA = 2;

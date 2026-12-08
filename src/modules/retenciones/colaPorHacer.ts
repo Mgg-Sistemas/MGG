@@ -245,6 +245,8 @@ export function construirColaPorHacer({
     if (!b.adjuntos || b.adjuntos.length === 0) continue;
 
     const soporte = resolverSoporteFisicoClave(`buzon-${b.id}`, null, soportesFisicos);
+    const pendientesBuzon = impsBuzon.filter((k) => !registradas.get(`buzon-${b.id}`)?.has(k));
+    if (!pendientesBuzon.length && registradas.get(`buzon-${b.id}`)?.size) continue;
 
     items.push({
       id: `buzon-${b.id}`,
@@ -263,8 +265,8 @@ export function construirColaPorHacer({
       archivoNombre: b.adjuntos[0]?.nombre || b.adjuntos[0]?.nombreOriginal || 'Soporte adjunto',
       archivoPath: b.adjuntos[0]?.path,
       adjuntosCount: b.adjuntos.length,
-      impuestosPendientes: impsBuzon,
-      retencionesCargadasCount: 0,
+      impuestosPendientes: pendientesBuzon,
+      retencionesCargadasCount: impsBuzon.length - pendientesBuzon.length,
       totalImpuestosCount: impsBuzon.length,
       soporteFisico: soporte,
       rawBuzon: b,
@@ -298,13 +300,13 @@ export function construirColaPorHacer({
 
         const pends = orden
           ? impuestosPendientesDeOrden(orden, registradas, practica, configFiscal, impuestosActivos)
-          : impsBuzon;
+          : impsBuzon.filter((k) => !registradas.get(fc.origen.id)?.has(k));
 
         // Si la orden ya está finalizada o no tiene impuestos pendientes y ya tiene registros en el libro, saltar
         if (orden && orden.retencion_finalizada && pends.length === 0) {
           continue;
         }
-        if (orden && pends.length === 0 && registradas.get(orden.id)?.size) {
+        if (pends.length === 0 && registradas.get(fc.origen.id)?.size) {
           continue;
         }
 
@@ -339,7 +341,9 @@ export function construirColaPorHacer({
           archivoBucket: fc.bucket,
           adjuntosCount: 1,
           impuestosPendientes: pends,
-          retencionesCargadasCount: Math.max(0, totalImp - pends.length),
+          retencionesCargadasCount: orden
+            ? Math.max(0, totalImp - pends.length)
+            : impsBuzon.filter((k) => registradas.get(fc.origen.id)?.has(k)).length,
           totalImpuestosCount: totalImp,
           soporteFisico: soporte,
           rawFacturaOrigen: fc,

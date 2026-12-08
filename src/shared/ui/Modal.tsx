@@ -26,14 +26,21 @@ interface ModalProps {
   style?: React.CSSProperties;
 }
 
-/** Una ventana dentro de otra minimizada se esconde con ella. */
+/** Ventana dentro de otra minimizada se esconde con ella. */
 const PadreOculto = createContext(false);
+const VentanasContext = createContext(false);
+
+/** Limita las ventanas del módulo, incluidos los portales, sin cambiar otros módulos. */
+export function ModalesEnVentana({ children }: { children: ReactNode }) {
+  return <VentanasContext.Provider value>{children}</VentanasContext.Provider>;
+}
 
 export function Modal({ title, size = 'md', compact = false, onClose, onMinimizar, minimizable, children, footer, className, style }: ModalProps) {
   // A pedido: el modal SOLO se cierra con la ✕ (o los botones explícitos del footer).
   // No se cierra al hacer clic afuera (backdrop) ni con la tecla Escape, para evitar
   // perder lo cargado por un clic accidental.
   const tam = compact ? 'sm' : size;
+  const enVentana = useContext(VentanasContext);
   const sizeClass = tam === 'sm' ? 'modal-sm' : tam === 'lg' ? 'modal-lg' : tam === 'xl' ? 'modal-xl' : '';
 
   const id = useId();
@@ -82,7 +89,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
   return createPortal(
     <PadreOculto.Provider value={oculto}>
       <div className={`modal-backdrop${className ? ` ${className}-backdrop` : ''}`} style={oculto ? { display: 'none' } : undefined}>
-        <div className={`modal ${sizeClass}${className ? ` ${className}` : ''}`} style={style}>
+        <div className={`modal ${compact ? 'modal-compact' : enVentana ? 'modal-en-ventana' : ''} ${sizeClass}${className ? ` ${className}` : ''}`.trim()} style={style}>
           <div className="modal-header">
             <h3 style={{ margin: 0 }}>{title ?? ''}</h3>
             <div style={{ display: 'flex', gap: '.35rem' }}>

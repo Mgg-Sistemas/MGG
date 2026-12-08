@@ -7,181 +7,36 @@
    ============================================================ */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { cargarConciliacion } from '@/modules/conciliacion/conciliacion.repository';
-import { armarFilaEntrada, ordenLlevaRetencion, reintegroDeOrden } from '@/modules/conciliacion/conciliacionEntradas';
-import type { Orden } from '@/shared/lib/types';
-import { listRetenciones, type RetencionPracticada } from '@/modules/libroFiscal/retencionesFiscal.repository';
-import { Modal } from '@/shared/ui/Modal';
+import { Link } from 'react-router-dom';
+import { useRealtime } from '@/shared/lib/useRealtime';
+import { urlAdjuntoOc } from '@/modules/pedidos/pedidos.repository';
+import { previewArchivo } from '@/shared/lib/reportePreview';
 import { toast } from '@/shared/ui/Toast';
-import { esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
+import { esEmpresaPrincipal, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from './empresaActual';
+import { CobrarReintegroRetencion } from './CobrarReintegroRetencion';
+import {
+  listarReintegrosRetenciones,
+  sincronizarReintegrosRetenciones,
+  TABLA_REINTEGROS_RETENCIONES,
+} from './reintegrosRetenciones.repository';
+import type { EstadoReintegro, ReintegroRetencion } from './reintegrosRetenciones';
+export {
+  esOrdenReintegroPostPago,
+  cargarOrdenesEsperandoReintegro,
+  type ReintegroEsperandoOrden,
+} from '@/modules/conciliacion/conciliacionEntradas';
+export {
+  leerReintegrosLocales,
+  leerReintegrosManuales,
+  guardarReintegrosManuales,
+  registrarReintegroManual,
+  type ReintegroManual,
+  type ReintegroPersistido,
+} from './reintegrosLocales';
 
 const fmtMonto = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const usd = (n: number | null) => (n == null ? '—' : `$ ${fmtMonto(n)}`);
 const bs = (n: number | null) => (n == null ? '—' : `Bs ${fmtMonto(n)}`);
-
-export interface ReintegroEsperandoOrden {
-  id: string;
-  ordenId: string;
-  codigoOc: string | null;
-  proveedor: string;
-  fechaReintegro: string | null;
-  moneda: string;
-  montoBs: number;
-  montoUsd: number | null;
-  montoRetenidoBs: number;
-  montoRetenidoUsd: number | null;
-  tipoRetencion: string;
-  facturas: string[];
-  estado: 'esperando_reintegro' | 'reintegrado';
-  referencia: string | null;
-  cuentaBanco: string | null;
-  empresaId: string;
-}
-
-/** Determina si una orden corresponde a retención post-pago sujeta a reintegro del proveedor.
- *  Las retenciones `antes` / `antes_de_pagar` ya fueron descontadas por Tesorería al pagar y NO generan reintegro. */
-export function esOrdenReintegroPostPago(
-  o: Partial<Pick<Orden, 'retencion_momento' | 'retencion_modo' | 'historial'>> | null | undefined,
-): boolean {
-  if (!o) return false;
-  if (reintegroDeOrden(o.historial)) return true;
-  if (o.retencion_momento === 'antes' || o.retencion_momento === 'antes_de_pagar') return false;
-  return (
-    o.retencion_momento === 'despues'
-    || o.retencion_momento === 'despues_de_pagar'
-    || o.retencion_modo === 'completo_reembolso'
-  );
-}
-
-/** Carga órdenes con retención post-pago desde Conciliación de Entradas de MGG. */
-export async function cargarOrdenesEsperandoReintegro(): Promise<ReintegroEsperandoOrden[]> {
-  const datos = await cargarConciliacion().catch(() => null);
-  if (!datos) return [];
-  const out: ReintegroEsperandoOrden[] = [];
-  let item = 1;
-  for (const f of datos.filas) {
-    const o = datos.ordenes.get(f.id);
-    if (!o) continue;
-    if (!(f.retencion.lleva || ordenLlevaRetencion(o))) continue;
-    if (!esOrdenReintegroPostPago(o)) continue;
-    const tasaEfectiva = f.tasa ?? datos.tasaHoy ?? null;
-    const fila = armarFilaEntrada(o, f.proveedor, tasaEfectiva, item++, datos.fiscalesPorOrden.get(o.id) ?? [], f.facturas);
-    const empRaw = (o as unknown as { empresa_id?: string | null }).empresa_id;
-    const empresaId = empRaw?.trim() || ID_EMPRESA_PRINCIPAL;
-    const reint = fila.reintegro;
-    const fechaBase =
-      (reint?.fechaReintegro && /^\d{4}-\d{2}-\d{2}/.test(reint.fechaReintegro) ? reint.fechaReintegro.slice(0, 10) : null) ||
-      (o.retencion_finalizada_en ? o.retencion_finalizada_en.slice(0, 10) : null) ||
-      (o.created_at ? o.created_at.slice(0, 10) : null);
-    out.push({
-      id: `espera-${o.id}`,
-      ordenId: o.id,
-      codigoOc: o.oc_codigo ?? o.codigo,
-      proveedor: f.proveedor,
-      fechaReintegro: fechaBase,
-      moneda: 'Bs',
-      montoBs: Number(fila.montoRetencionBs ?? 0) || 0,
-      montoUsd: fila.montoRetencionUsd != null ? Number(fila.montoRetencionUsd) : null,
-      montoRetenidoBs: Number(fila.montoRetencionBs ?? 0) || 0,
-      montoRetenidoUsd: fila.montoRetencionUsd != null ? Number(fila.montoRetencionUsd) : null,
-      tipoRetencion: fila.tiposRetencion.join(' + ') || 'Retención',
-      facturas: fila.facturaNumero ? [fila.facturaNumero] : [],
-      estado: fila.tieneReintegro || fila.estadoReintegro === 'reintegrada' ? 'reintegrado' : 'esperando_reintegro',
-      referencia: reint?.referencia ?? null,
-      cuentaBanco: reint?.banco ?? null,
-      empresaId,
-    });
-  }
-  return out;
-}
-
-export interface ReintegroPersistido {
-  id: string;
-  ordenId?: string | null;
-  codigoOc?: string | null;
-  fechaReintegro: string;
-  referencia: string;
-  cuentaBanco: string;
-  montoBs: number;
-  nota?: string | null;
-  registradoEn: string;
-}
-
-export interface ReintegroManual {
-  id: string;
-  empresaId: string | null;
-  ordenId?: string | null;
-  codigoOc?: string | null;
-  numeroComprobante?: string | null;
-  proveedor: string;
-  proveedorRif?: string | null;
-  proveedorTelefono?: string | null;
-  facturas: string[];
-  fechaEmision: string;
-  fechaReintegro?: string | null;
-  moneda: string;
-  montoBs: number;
-  montoUsd?: number | null;
-  tipoRetencion: string;
-  estado: 'esperando_reintegro' | 'reintegrado';
-  referencia?: string | null;
-  cuentaBanco?: string | null;
-  nota?: string | null;
-  registradoEn: string;
-  registradoPor?: string | null;
-}
-
-const CLAVE_LOCAL_REINTEGROS = 'mgg.retenciones.reintegros';
-const CLAVE_REINTEGROS_MANUALES = 'mgg.retenciones.pendientes_reintegro';
-
-export function leerReintegrosLocales(): ReintegroPersistido[] {
-  try {
-    const raw = localStorage.getItem(CLAVE_LOCAL_REINTEGROS);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function guardarReintegrosLocales(items: ReintegroPersistido[]) {
-  try {
-    localStorage.setItem(CLAVE_LOCAL_REINTEGROS, JSON.stringify(items));
-  } catch {
-    // best-effort
-  }
-}
-
-export function leerReintegrosManuales(): ReintegroManual[] {
-  try {
-    const raw = localStorage.getItem(CLAVE_REINTEGROS_MANUALES);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-export function guardarReintegrosManuales(items: ReintegroManual[]): void {
-  try {
-    localStorage.setItem(CLAVE_REINTEGROS_MANUALES, JSON.stringify(items));
-  } catch {
-    // best-effort
-  }
-}
-
-export function registrarReintegroManual(
-  item: Omit<ReintegroManual, 'id' | 'registradoEn' | 'estado'> & { id?: string; estado?: 'esperando_reintegro' | 'reintegrado' },
-): ReintegroManual {
-  const items = leerReintegrosManuales();
-  const nuevo: ReintegroManual = {
-    ...item,
-    id: item.id || `reint-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-    estado: item.estado || 'esperando_reintegro',
-    registradoEn: new Date().toISOString(),
-  };
-  items.unshift(nuevo);
-  guardarReintegrosManuales(items);
-  return nuevo;
-}
 
 /**
  * Calcula con rigor matemático los días transcurridos entre la fecha de emisión y hoy.
@@ -200,44 +55,17 @@ export function calcularDiasEspera(fechaStr?: string | null): number {
   return Math.floor((hoyMs - fechaMs) / 86400000);
 }
 
-export interface ReintegroItemFila {
-  id: string;
-  ordenId?: string | null;
-  codigoOc?: string | null;
-  numeroComprobante?: string | null;
-  proveedor: string;
-  proveedorRif?: string | null;
-  proveedorTelefono?: string | null;
-  facturas: string[];
-  fechaEmision: string;
-  fechaReintegro?: string | null;
-  moneda: string;
-  montoBs: number;
-  montoUsd?: number | null;
-  tipoRetencion: string;
-  estado: 'esperando_reintegro' | 'reintegrado';
-  referencia?: string | null;
-  cuentaBanco?: string | null;
-  diasEspera: number;
-  empresaId?: string | null;
-}
+export interface ReintegroItemFila extends ReintegroRetencion { diasEspera: number }
 
 export interface ReintegrosPendientesViewProps {
   empresaId?: string | null;
   empresaNombre?: string;
   canWrite: boolean;
   actorName?: string | null;
+  tesoreria?: boolean;
+  todasEmpresas?: boolean;
+  estadoInicial?: EstadoReintegro | 'todas';
 }
-
-const CUENTAS_RECEPTORAS = [
-  'Banco Digital de los Trabajadores (BDT) - Cuenta Corriente',
-  'Banesco Banco Universal - Cuenta Corriente',
-  'Banco de Venezuela (BDV) - Cuenta Corriente',
-  'Banco Mercantil - Cuenta Corriente',
-  'Bancamiga - Cuenta Corriente',
-  'Caja Principal / Efectivo',
-  'Otra Cuenta Bancaria',
-];
 
 export interface ReintegroPendienteResumen {
   empresaId: string;
@@ -245,231 +73,66 @@ export interface ReintegroPendienteResumen {
   montoUsd: number;
 }
 
-/** Carga el resumen cuantitativo de todos los reintegros aún en estado 'esperando_reintegro'
- *  combinando órdenes de Conciliación (MGG) y registros manuales (multi-empresa). */
+/** Carga el resumen cuantitativo de todos los reintegros aún en estado 'esperando_reintegro'. */
 export async function cargarResumenReintegrosPendientes(): Promise<ReintegroPendienteResumen[]> {
-  const locales = leerReintegrosLocales();
-  const localesSet = new Set<string>();
-  for (const loc of locales) {
-    if (loc.ordenId) localesSet.add(`id:${loc.ordenId}`);
-    if (loc.codigoOc) localesSet.add(`oc:${loc.codigoOc.trim().toUpperCase()}`);
-    localesSet.add(loc.id);
-  }
-
-  const ordenesEspera = await cargarOrdenesEsperandoReintegro().catch(() => [] as ReintegroEsperandoOrden[]);
-  const out: ReintegroPendienteResumen[] = [];
-
-  for (const oe of ordenesEspera) {
-    const claveId = oe.ordenId ? `id:${oe.ordenId}` : '';
-    const claveOc = oe.codigoOc ? `oc:${oe.codigoOc.trim().toUpperCase()}` : '';
-    const yaReintegrado = Boolean(
-      (claveId && localesSet.has(claveId))
-      || (claveOc && localesSet.has(claveOc))
-      || localesSet.has(oe.id)
-      || oe.estado === 'reintegrado',
-    );
-    if (yaReintegrado) continue;
-    out.push({
-      empresaId: esIdEmpresaPrincipal(oe.empresaId) ? ID_EMPRESA_PRINCIPAL : oe.empresaId,
-      montoBs: Number(oe.montoRetenidoBs ?? oe.montoBs ?? 0) || 0,
-      montoUsd: Number(oe.montoRetenidoUsd ?? oe.montoUsd ?? 0) || 0,
-    });
-  }
-
-  for (const m of leerReintegrosManuales()) {
-    if (m.estado !== 'esperando_reintegro') continue;
-    const emp = esIdEmpresaPrincipal(m.empresaId) ? ID_EMPRESA_PRINCIPAL : (m.empresaId || ID_EMPRESA_PRINCIPAL);
-    out.push({
-      empresaId: emp,
-      montoBs: Number(m.montoBs ?? 0) || 0,
-      montoUsd: Number(m.montoUsd ?? 0) || 0,
-    });
-  }
-
-  return out;
+  return (await listarReintegrosRetenciones())
+    .filter((r) => r.estado === 'esperando_reintegro')
+    .map((r) => ({ empresaId: r.empresaId || ID_EMPRESA_PRINCIPAL, montoBs: r.montoBs, montoUsd: r.montoUsd || 0 }));
 }
 
 export function ReintegrosPendientesView({
   empresaId,
   empresaNombre,
   canWrite,
+  tesoreria = false,
+  todasEmpresas = false,
+  estadoInicial = 'esperando_reintegro',
 }: ReintegrosPendientesViewProps) {
   const [cargando, setCargando] = useState(true);
   const [filas, setFilas] = useState<ReintegroItemFila[]>([]);
   const [busqueda, setBusqueda] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState<'esperando_reintegro' | 'reintegrado' | 'todas'>('esperando_reintegro');
+  const [filtroEstado, setFiltroEstado] = useState<EstadoReintegro | 'todas'>(estadoInicial);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
 
-  // Modal para registrar reintegro
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
-  const [regFecha, setRegFecha] = useState(new Date().toISOString().slice(0, 10));
-  const [regCuenta, setRegCuenta] = useState(CUENTAS_RECEPTORAS[0]);
-  const [regRef, setRegRef] = useState('');
-  const [regMontoBs, setRegMontoBs] = useState('');
-  const [regNota, setRegNota] = useState('');
-  const [guardando, setGuardando] = useState(false);
+  const [errorCarga, setErrorCarga] = useState('');
+  const esPrincipal = !empresaId || esIdEmpresaPrincipal(empresaId) || esEmpresaPrincipal({ id: empresaId });
 
-  const esPrincipal = esIdEmpresaPrincipal(empresaId);
-
-  const cargarDatos = useCallback(async () => {
+  const cargarDatos = useCallback(async (migrar = false) => {
     setCargando(true);
+    setErrorCarga('');
     try {
-      const locales = leerReintegrosLocales();
-      const localesMap = new Map<string, ReintegroPersistido>();
-      for (const loc of locales) {
-        if (loc.ordenId) localesMap.set(`id:${loc.ordenId}`, loc);
-        if (loc.codigoOc) localesMap.set(`oc:${loc.codigoOc.trim().toUpperCase()}`, loc);
-        localesMap.set(loc.id, loc);
-      }
-
-      // 1. Órdenes con retención 'despues_de_pagar' (empresa anfitriona MGG)
-      const ordenesEspera = esPrincipal
-        ? await cargarOrdenesEsperandoReintegro().catch(() => [] as ReintegroEsperandoOrden[])
-        : [];
-
-      // 2. Comprobantes emitidos en libro fiscal practicado (agrupando múltiples tributos por OC)
-      const libroRet = await listRetenciones({ direccion: 'practicada' }).catch(() => [] as RetencionPracticada[]);
-      const retPorOrdenId = new Map<string, {
-        primera: RetencionPracticada;
-        comprobantes: string[];
-        facturas: string[];
-        tipos: string[];
-        montoBs: number;
-        montoUsd: number;
-      }>();
-      for (const r of libroRet) {
-        if (!r.docId || r.anulada) continue;
-        const cur = retPorOrdenId.get(r.docId) ?? {
-          primera: r,
-          comprobantes: [],
-          facturas: [],
-          tipos: [],
-          montoBs: 0,
-          montoUsd: 0,
-        };
-        if (r.numeroComprobante && !cur.comprobantes.includes(r.numeroComprobante)) cur.comprobantes.push(r.numeroComprobante);
-        if (r.facturaNumero && !cur.facturas.includes(r.facturaNumero)) cur.facturas.push(r.facturaNumero);
-        const tipoUp = r.tipo.toUpperCase();
-        if (!cur.tipos.includes(tipoUp)) cur.tipos.push(tipoUp);
-        const bsFila = r.montoBs != null && r.montoBs > 0
-          ? r.montoBs
-          : (r.moneda === 'Bs' ? r.montoRetenido : (r.tasa && r.tasa > 0 ? Math.round(r.montoRetenido * r.tasa * 100) / 100 : 0));
-        const usdFila = r.moneda === 'USD'
-          ? r.montoRetenido
-          : (r.tasa && r.tasa > 0 ? Math.round((bsFila / r.tasa) * 100) / 100 : 0);
-        cur.montoBs = Math.round((cur.montoBs + bsFila) * 100) / 100;
-        cur.montoUsd = Math.round((cur.montoUsd + usdFila) * 100) / 100;
-        retPorOrdenId.set(r.docId, cur);
-      }
-
-      const resultado: ReintegroItemFila[] = [];
-
-      // Procesar órdenes de MGG (cuando la empresa activa es MGG)
-      if (esPrincipal) {
-        for (const oe of ordenesEspera) {
-          const claveId = oe.ordenId ? `id:${oe.ordenId}` : '';
-          const claveOc = oe.codigoOc ? `oc:${oe.codigoOc.trim().toUpperCase()}` : '';
-          const loc = (claveId && localesMap.get(claveId)) || (claveOc && localesMap.get(claveOc)) || localesMap.get(oe.id);
-
-          const retInfo = oe.ordenId ? retPorOrdenId.get(oe.ordenId) : undefined;
-          const retAsoc = retInfo?.primera ?? null;
-          const fechaValida = (oe.fechaReintegro && /^\d{4}-\d{2}-\d{2}$/.test(oe.fechaReintegro.slice(0, 10)))
-            ? oe.fechaReintegro.slice(0, 10)
-            : (retAsoc?.fecha && /^\d{4}-\d{2}-\d{2}$/.test(retAsoc.fecha.slice(0, 10)))
-            ? retAsoc.fecha.slice(0, 10)
-            : (retAsoc?.facturaFecha && /^\d{4}-\d{2}-\d{2}$/.test(retAsoc.facturaFecha.slice(0, 10)))
-            ? retAsoc.facturaFecha.slice(0, 10)
-            : null;
-
-          const diasEspera = calcularDiasEspera(fechaValida);
-          const esReintegrado = !!loc || oe.estado === 'reintegrado';
-          const baseMontoBs = (oe.montoRetenidoBs || oe.montoBs) > 0
-            ? (oe.montoRetenidoBs || oe.montoBs)
-            : (retInfo?.montoBs ?? 0);
-          const baseMontoUsd = (oe.montoRetenidoUsd ?? oe.montoUsd ?? 0) > 0
-            ? (oe.montoRetenidoUsd ?? oe.montoUsd ?? null)
-            : (retInfo && retInfo.montoUsd > 0 ? retInfo.montoUsd : null);
-
-          resultado.push({
-            id: oe.id,
-            ordenId: oe.ordenId,
-            codigoOc: oe.codigoOc,
-            numeroComprobante: retInfo?.comprobantes.join(', ') || null,
-            proveedor: oe.proveedor,
-            proveedorRif: retAsoc?.contraparteRif ?? null,
-            proveedorTelefono: null,
-            facturas: retInfo?.facturas.length ? retInfo.facturas : oe.facturas,
-            fechaEmision: fechaValida || '—',
-            fechaReintegro: loc?.fechaReintegro ?? oe.fechaReintegro ?? null,
-            moneda: oe.moneda || 'Bs',
-            montoBs: loc?.montoBs ?? baseMontoBs,
-            montoUsd: baseMontoUsd,
-            tipoRetencion: oe.tipoRetencion && oe.tipoRetencion !== 'RETENCIÓN'
-              ? oe.tipoRetencion
-              : (retInfo?.tipos.join(' + ') || 'Retención'),
-            estado: esReintegrado ? 'reintegrado' : 'esperando_reintegro',
-            referencia: loc?.referencia ?? oe.referencia ?? null,
-            cuentaBanco: loc?.cuentaBanco ?? oe.cuentaBanco ?? null,
-            diasEspera,
-            empresaId: ID_EMPRESA_PRINCIPAL,
-          });
+      if (migrar && canWrite && !tesoreria) {
+        try {
+          await sincronizarReintegrosRetenciones();
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : 'revisa la conexión y los permisos.';
+          // Si la tabla/RPC aún no está desplegada en MGG, `listarReintegrosRetenciones` usa el respaldo local sin alarmar al operador.
+          if (!/Could not find|does not exist|42P01|PGRST205|PGRST202/i.test(msg)) {
+            setErrorCarga(`No se completó la migración. Los originales locales se conservan: ${msg}`);
+          }
         }
       }
-
-      // 3. Reintegros registrados para la empresa activa
-      const manuales = leerReintegrosManuales().filter((m) => {
-        if (esPrincipal) {
-          return esIdEmpresaPrincipal(m.empresaId);
-        }
-        return m.empresaId === empresaId;
-      });
-
-      for (const m of manuales) {
-        resultado.push({
-          id: m.id,
-          ordenId: m.ordenId,
-          codigoOc: m.codigoOc,
-          numeroComprobante: m.numeroComprobante,
-          proveedor: m.proveedor,
-          proveedorRif: m.proveedorRif,
-          proveedorTelefono: m.proveedorTelefono,
-          facturas: m.facturas,
-          fechaEmision: m.fechaEmision || '—',
-          fechaReintegro: m.fechaReintegro,
-          moneda: m.moneda || 'Bs',
-          montoBs: m.montoBs,
-          montoUsd: m.montoUsd,
-          tipoRetencion: m.tipoRetencion || 'Retención',
-          estado: m.estado,
-          referencia: m.referencia,
-          cuentaBanco: m.cuentaBanco,
-          diasEspera: calcularDiasEspera(m.fechaEmision),
-          empresaId: m.empresaId,
-        });
-      }
-
-      setFilas(resultado);
+      const registros = await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
+      setFilas(registros.map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
     } catch (e) {
-      console.error('Error al cargar reintegros pendientes:', e);
-      toast('Error al consultar reintegros de proveedores', 'error');
+      setErrorCarga(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de la base.');
     } finally {
       setCargando(false);
     }
-  }, [esPrincipal, empresaId]);
+  }, [empresaId, todasEmpresas, canWrite, tesoreria]);
 
-  useEffect(() => {
-    void cargarDatos();
-  }, [cargarDatos]);
+  useEffect(() => { void cargarDatos(true); }, [cargarDatos]);
+  useRealtime([TABLA_REINTEGROS_RETENCIONES], () => { void cargarDatos(); });
 
-  // Filtrado por empresa actual + filtros de cabecera
   const filtradas = useMemo(() => {
     return filas.filter((f) => {
-      if (esPrincipal) {
-        if (f.empresaId && !esIdEmpresaPrincipal(f.empresaId)) {
+      if (!todasEmpresas && esPrincipal) {
+        if (f.empresaId && !esIdEmpresaPrincipal(f.empresaId) && !esEmpresaPrincipal({ id: f.empresaId })) {
           return false;
         }
-      } else {
+      } else if (!todasEmpresas) {
         if (f.empresaId !== empresaId) {
           return false;
         }
@@ -495,7 +158,7 @@ export function ReintegrosPendientesView({
 
       return true;
     });
-  }, [filas, esPrincipal, empresaId, filtroEstado, desde, hasta, busqueda]);
+  }, [filas, esPrincipal, todasEmpresas, empresaId, filtroEstado, desde, hasta, busqueda]);
 
   const kpis = useMemo(() => {
     const pendientes = filtradas.filter((f) => f.estado === 'esperando_reintegro');
@@ -522,77 +185,12 @@ export function ReintegrosPendientesView({
     };
   }, [filtradas]);
 
-  const abrirModal = (item: ReintegroItemFila) => {
-    setModalItem(item);
-    setRegFecha(item.fechaReintegro || new Date().toISOString().slice(0, 10));
-    setRegCuenta(item.cuentaBanco || CUENTAS_RECEPTORAS[0]);
-    setRegRef(item.referencia || '');
-    setRegMontoBs(String(item.montoBs));
-    setRegNota('');
-  };
-
-  const handleGuardarReintegro = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!modalItem) return;
-
-    const monto = parseFloat(regMontoBs.replace(/\./g, '').replace(',', '.'));
-    if (isNaN(monto) || monto <= 0) {
-      toast('Ingresa un monto válido para el reintegro', 'error');
-      return;
-    }
-    if (!regRef.trim()) {
-      toast('Ingresa el número de referencia bancaria o recibo', 'error');
-      return;
-    }
-
-    setGuardando(true);
-    try {
-      if (modalItem.id.startsWith('reint-')) {
-        const items = leerReintegrosManuales();
-        const idx = items.findIndex((x) => x.id === modalItem.id);
-        if (idx !== -1) {
-          items[idx].estado = 'reintegrado';
-          items[idx].fechaReintegro = regFecha;
-          items[idx].referencia = regRef.trim();
-          items[idx].cuentaBanco = regCuenta;
-          items[idx].nota = regNota.trim() || null;
-          items[idx].montoBs = monto;
-          guardarReintegrosManuales(items);
-        }
-      } else {
-        const nuevoReintegro: ReintegroPersistido = {
-          id: modalItem.id,
-          ordenId: modalItem.ordenId,
-          codigoOc: modalItem.codigoOc,
-          fechaReintegro: regFecha,
-          referencia: regRef.trim(),
-          cuentaBanco: regCuenta,
-          montoBs: monto,
-          nota: regNota.trim() || null,
-          registradoEn: new Date().toISOString(),
-        };
-
-        const existentes = leerReintegrosLocales().filter((x) => x.id !== modalItem.id && x.codigoOc !== modalItem.codigoOc);
-        existentes.unshift(nuevoReintegro);
-        guardarReintegrosLocales(existentes);
-      }
-
-      toast(`✅ Reintegro de ${modalItem.proveedor} registrado con éxito (${bs(monto)})`, 'success');
-      setModalItem(null);
-      await cargarDatos();
-    } catch (err) {
-      toast(err instanceof Error ? err.message : 'Error al guardar el reintegro', 'error');
-    } finally {
-      setGuardando(false);
-    }
-  };
-
   const copiarMensajeCobro = (item: ReintegroItemFila) => {
     const ordenDoc = item.codigoOc
       ? `orden *${item.codigoOc}*`
       : item.numeroComprobante
-      ? `retención con comprobante *N° ${item.numeroComprobante}*`
-      : `factura ${item.facturas.join(', ') || 'de compra'}`;
+        ? `retención con comprobante *N° ${item.numeroComprobante}*`
+        : `factura ${item.facturas.join(', ') || 'de compra'}`;
 
     const txt = [
       `*🔔 AVISO DE REINTEGRO PENDIENTE · ${empresaNombre || 'MINERAL GROUP GUAYANA'}*`,
@@ -613,6 +211,11 @@ export function ReintegrosPendientesView({
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
+      {errorCarga && <p role="alert" className="aviso error">{errorCarga}</p>}
+      <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => void cargarDatos(true)}>
+        {cargando ? 'Consultando…' : canWrite && !tesoreria ? 'Actualizar y sincronizar registros locales' : 'Actualizar reintegros'}
+      </button>
+
       {/* ── Banner explicativo normativo / operativo ── */}
       <div
         style={{
@@ -631,7 +234,7 @@ export function ReintegrosPendientesView({
             Devoluciones pendientes de proveedores (Reintegros post-pago)
           </div>
           <div style={{ fontSize: '.82rem', color: '#cbd5e1', lineHeight: 1.45 }}>
-            Retenciones emitidas después de haber pagado la orden de compra al 100%. El proveedor debe reembolsar el monto retenido en banco o caja. Al recibir los fondos, pulse <strong>«Registrar reintegro»</strong> para cuadrar el libro fiscal y conciliación bancaria.
+            Retenciones emitidas después de haber pagado la orden de compra al 100%. El proveedor debe reembolsar el monto retenido en banco o caja. Al recibir los fondos, Tesorería debe confirmar el ingreso con caja, cuenta, referencia y comprobante. Los históricos importados se cotejan con un ingreso existente, sin volver a acreditar dinero.
           </div>
         </div>
       </div>
@@ -743,6 +346,13 @@ export function ReintegrosPendientesView({
             </button>
             <button
               type="button"
+              className={filtroEstado === 'por_verificar' ? 'active' : ''}
+              onClick={() => setFiltroEstado('por_verificar')}
+            >
+              Históricos por verificar ({filas.filter((r) => r.estado === 'por_verificar').length})
+            </button>
+            <button
+              type="button"
               className={filtroEstado === 'todas' ? 'active' : ''}
               onClick={() => setFiltroEstado('todas')}
             >
@@ -819,7 +429,7 @@ export function ReintegrosPendientesView({
         <div className="card text-center" style={{ padding: '2.5rem' }}>
           <p className="muted">Consultando reintegros de retenciones post-pago…</p>
         </div>
-      ) : filtradas.length === 0 ? (
+      ) : errorCarga && !filas.length ? null : filtradas.length === 0 ? (
         <div
           className="card text-center"
           style={{
@@ -834,7 +444,7 @@ export function ReintegrosPendientesView({
           </div>
           <p className="muted" style={{ maxWidth: '420px', margin: '.4rem auto 0', fontSize: '.82rem' }}>
             {filtroEstado === 'esperando_reintegro'
-              ? 'Todos los proveedores con retenciones emitidas post-pago han devuelto los importes correspondientes.'
+              ? 'No hay pendientes registrados que coincidan con estos filtros. Revisa también los históricos por verificar.'
               : 'No se encontraron registros con los filtros seleccionados.'}
           </p>
         </div>
@@ -904,11 +514,6 @@ export function ReintegrosPendientesView({
                           {usd(item.montoUsd)}
                         </div>
                       )}
-                      {item.montoBs === 0 && !(item.montoUsd && item.montoUsd > 0) && (
-                        <div style={{ fontSize: '.7rem', color: '#94a3b8' }}>
-                          Sin monto cargado en OC / Libro
-                        </div>
-                      )}
                     </td>
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'center', verticalAlign: 'middle' }}>
@@ -936,6 +541,8 @@ export function ReintegrosPendientesView({
                         <span style={{ fontSize: '.74rem', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                           Esperando
                         </span>
+                      ) : item.estado === 'por_verificar' ? (
+                        <span className="badge warning">Histórico por verificar</span>
                       ) : (
                         <div>
                           <span style={{ fontSize: '.74rem', color: '#22c55e', background: 'rgba(34, 197, 94, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
@@ -946,26 +553,46 @@ export function ReintegrosPendientesView({
                               Ref: <span className="mono">{item.referencia}</span>
                             </div>
                           )}
+                          {item.fechaReintegro && (
+                            <small className="muted">Ingreso: {item.fechaReintegro}{item.cuenta ? ` · Cuenta: ${item.cuenta}` : ''}</small>
+                          )}
                         </div>
                       )}
                     </td>
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', gap: '.35rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                        {canWrite && esPendiente && (
+                        {tesoreria && canWrite && item.estado !== 'reintegrado' && (
                           <button
                             type="button"
                             className="btn btn-xs btn-primary"
-                            onClick={() => abrirModal(item)}
+                            onClick={() => setModalItem(item)}
                             title="Registrar devolución bancaria o en caja"
                           >
-                            ✏️ Registrar reintegro
+                            {item.estado === 'por_verificar' ? 'Cotejar ingreso' : 'Registrar ingreso'}
                           </button>
                         )}
 
+                        {!tesoreria && item.estado !== 'reintegrado' && (
+                          <Link className="btn btn-xs btn-ghost" to="/app/tesoreria">Ver en Tesorería</Link>
+                        )}
+                        {item.comprobantePath && (
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-ghost"
+                            onClick={() =>
+                              void urlAdjuntoOc(item.comprobantePath!)
+                                .then((u) => previewArchivo(u, 'Comprobante del ingreso.pdf'))
+                                .catch(() => toast('No se pudo abrir el comprobante.', 'error'))
+                            }
+                          >
+                            Ver comprobante
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="btn btn-xs btn-ghost"
+                          disabled={!esPendiente}
                           onClick={() => copiarMensajeCobro(item)}
                           title="Copiar texto de reclamo para WhatsApp / Correo"
                         >
@@ -981,128 +608,12 @@ export function ReintegrosPendientesView({
         </div>
       )}
 
-      {/* ── Modal para Registrar Reintegro ── */}
       {modalItem && (
-        <Modal
-          title="Registrar Reintegro de Proveedor"
+        <CobrarReintegroRetencion
+          item={modalItem}
           onClose={() => setModalItem(null)}
-        >
-          <form onSubmit={handleGuardarReintegro} style={{ display: 'grid', gap: '.85rem' }}>
-            <div
-              style={{
-                background: 'rgba(34, 197, 94, 0.08)',
-                border: '1px solid rgba(34, 197, 94, 0.3)',
-                padding: '.8rem',
-                borderRadius: '8px',
-                fontSize: '.82rem',
-              }}
-            >
-              <div style={{ fontWeight: 700, color: '#22c55e', marginBottom: '.2rem' }}>
-                Ingreso por devolución de retención post-pago
-              </div>
-              <div className="muted" style={{ lineHeight: 1.4 }}>
-                El proveedor <strong>{modalItem.proveedor}</strong> reembolsa los fondos correspondientes a la retención de la orden <strong>{modalItem.codigoOc || 'S/N'}</strong>.
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Cuenta Receptora *
-                </label>
-                <select
-                  className="input"
-                  style={{ width: '100%' }}
-                  value={regCuenta}
-                  onChange={(e) => setRegCuenta(e.target.value)}
-                  required
-                >
-                  {CUENTAS_RECEPTORAS.map((c) => (
-                    <option key={c} value={c}>{c}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Monto Reintegrado (Bs) *
-                </label>
-                <input
-                  className="input mono"
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  style={{ width: '100%' }}
-                  value={regMontoBs}
-                  onChange={(e) => setRegMontoBs(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.6rem' }}>
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  Fecha del Reintegro *
-                </label>
-                <input
-                  className="input"
-                  type="date"
-                  style={{ width: '100%' }}
-                  value={regFecha}
-                  onChange={(e) => setRegFecha(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div>
-                <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                  N° Referencia Bancaria / Recibo *
-                </label>
-                <input
-                  className="input mono"
-                  type="text"
-                  style={{ width: '100%' }}
-                  value={regRef}
-                  onChange={(e) => setRegRef(e.target.value)}
-                  placeholder="Ej. REF-09823412"
-                  required
-                />
-              </div>
-            </div>
-
-            <div>
-              <label style={{ display: 'block', fontSize: '.8rem', fontWeight: 600, marginBottom: '.2rem' }}>
-                Nota u Observación (opcional)
-              </label>
-              <textarea
-                className="input"
-                style={{ width: '100%', minHeight: '60px' }}
-                value={regNota}
-                onChange={(e) => setRegNota(e.target.value)}
-                placeholder="Detalle adicional del reintegro o comprobante de depósito…"
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '.5rem', justifyContent: 'flex-end', marginTop: '.5rem' }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => setModalItem(null)}
-                disabled={guardando}
-              >
-                Cancelar
-              </button>
-              <button
-                type="submit"
-                className="btn btn-primary"
-                disabled={guardando}
-              >
-                {guardando ? 'Guardando…' : 'Confirmar Reintegro'}
-              </button>
-            </div>
-          </form>
-        </Modal>
+          onSaved={() => cargarDatos()}
+        />
       )}
     </div>
   );

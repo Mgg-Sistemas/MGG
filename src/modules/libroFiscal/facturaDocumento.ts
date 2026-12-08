@@ -7,7 +7,7 @@
    Y si vale la pena ofrecer «Borrar»: solo una factura sin retenciones
    (ni anuladas); decisiones y notas las revisa la base (RET_DOCUMENTO_NO_LIBRE).
    ============================================================ */
-import { limiteEntregaComprobante } from './retencionesCalculo';
+import { limiteEntregaComprobante, type TipoImpuesto } from './retencionesCalculo';
 
 /** Lo que falta en los datos fiscales de una factura; null si están bien. `hoy` en AAAA-MM-DD. */
 export function faltaEnDatosFactura(d: { nro?: string | null; control?: string | null; fecha?: string | null }, hoy: string): string | null {
@@ -103,6 +103,87 @@ export function avisoRetenidoSuperaBase(retenido: number, base: number, iva: num
   const superaBase = base > 0 && retenido > base + 0.005;
   const superaIva = iva > 0 && retenido > iva + 0.005;
   if (superaBase || superaIva) return 'El retenido supera la base o el IVA: verifica el comprobante.';
+  return null;
+}
+
+/**
+ * Decreto 1.808 (ISLR/ISAE practicadas): si la factura discrimina IVA, la base gravable
+ * no puede incluir el IVA (debe ser <= Total - IVA + 0,01). Bloquea tanto si la base
+ * iguala al total como si queda apenas por debajo (ej. 26.217,00 sobre total 26.217,80).
+ */
+export function errorBaseIncluyeIvaDecreto1808(params: {
+  tipo: TipoImpuesto;
+  direccion: 'practicada' | 'recibida';
+  base: number;
+  totalFactura: number;
+  ivaFactura: number;
+  exento?: number;
+}): string | null {
+  if (params.direccion !== 'practicada') return null;
+  if (params.tipo !== 'islr' && params.tipo !== 'municipal') return null;
+  if (!(params.totalFactura > 0) || !(params.ivaFactura > 0)) return null;
+  const exento = Math.max(0, Number(params.exento) || 0);
+  const baseNeta = Math.max(0, Math.round((params.totalFactura - params.ivaFactura - exento) * 100) / 100);
+  const maxPermitido = Math.round((params.totalFactura - params.ivaFactura) * 100) / 100;
+  if (params.base > maxPermitido + 0.01) {
+    const fmt = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `La base imponible (Bs ${fmt(params.base)}) supera el subtotal sin IVA permitido (Bs ${fmt(baseNeta)} = Total menos IVA${exento > 0 ? ' y exento' : ''}). Ajusta la base gravable según el Decreto 1.808.`;
+  }
+  return null;
+}
+
+/**
+ * Detecta cuando en una factura de monto considerable (sin exento) se escribe la alícuota
+ * porcentual (ej. 16 u 8) en el campo del monto del IVA en Bs.
+ */
+export function avisoIvaPareceAlicuota(
+  totalFactura: number,
+  ivaMontoEscrito: number,
+  alicuotaIvaPct = 16,
+  exento = 0,
+): { mensaje: string; ivaSugerido: number } | null {
+  if (!(totalFactura > 500) || !(ivaMontoEscrito > 0) || exento > 0) return null;
+  const candidatos = new Set([16, 8, Math.round(alicuotaIvaPct)]);
+  if (!candidatos.has(ivaMontoEscrito)) return null;
+  const ivaSugerido = Math.round(((totalFactura * ivaMontoEscrito) / (100 + ivaMontoEscrito)) * 100) / 100;
+  if (!(ivaSugerido > ivaMontoEscrito * 5)) return null;
+  const fmt = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return {
+    ivaSugerido,
+    mensaje: `Escribiste «${ivaMontoEscrito}» como monto del IVA. Si es el ${ivaMontoEscrito}%, el monto aproximado del IVA de esta factura sería Bs ${fmt(ivaSugerido)} (no el porcentaje).`,
+  };
+}
+
+/**
+ * Detecta si se escribió el subtotal (base sin IVA) en lugar del Total bruto de la factura:
+ * ocurre cuando Total × alícuota% coincide exactamente con el IVA ingresado.
+ */
+export function avisoTotalPareceSubtotal(
+  totalFactura: number,
+  ivaFactura: number,
+  exento = 0,
+  alicuotaIvaPct = 16,
+): { totalSugerido: number; mensaje: string } | null {
+  if (!(totalFactura > 0) || !(ivaFactura > 0) || !(alicuotaIvaPct > 0)) return null;
+  const baseSinExento = Math.max(0, totalFactura - Math.max(0, Number(exento) || 0));
+  const ivaEsperadoDeBase = Math.round(((baseSinExento * alicuotaIvaPct) / 100) * 100) / 100;
+  if (Math.abs(ivaEsperadoDeBase - ivaFactura) > 0.05) return null;
+  const totalSugerido = Math.round((totalFactura + ivaFactura) * 100) / 100;
+  const fmt = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return {
+    totalSugerido,
+    mensaje: `Ojo: ${fmt(ivaFactura)} es exactamente el ${alicuotaIvaPct}% de ${fmt(totalFactura)}. Si ${fmt(totalFactura)} es el subtotal sin IVA, el Total bruto de la factura sería ${fmt(totalSugerido)}.`,
+  };
+}
+
+/** Valida que IVA + Exento no excedan el Total bruto de la factura cuando el Total es > 0. */
+export function errorDesgloseExcedeTotal(totalFactura: number, ivaFactura: number, exento = 0): string | null {
+  if (!(totalFactura > 0)) return null;
+  const suma = Math.round((Math.max(0, ivaFactura) + Math.max(0, exento)) * 100) / 100;
+  if (suma > totalFactura + 0.01) {
+    const fmt = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `El IVA + exento (${fmt(suma)}) supera el Total de la factura (${fmt(totalFactura)}). Verifica los importes.`;
+  }
   return null;
 }
 
