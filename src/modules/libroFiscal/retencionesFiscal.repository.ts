@@ -1258,15 +1258,15 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
     }
     if (!numero.texto && llevaNumeroPropio(input)) {
       try {
-        const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
-        if (!sigErr && sigNum) {
-          numero = { entero: null, texto: String(sigNum) };
+        const { data: sigTipo, error: sigTipoErr } = await supabase.rpc('siguiente_comprobante_retencion', {
+          p_tipo: input.tipo.toLowerCase(),
+          p_periodo: periodoFinal,
+        });
+        if (!sigTipoErr && sigTipo) {
+          numero = { entero: null, texto: String(sigTipo) };
         } else {
-          const { data: sigTipo, error: sigTipoErr } = await supabase.rpc('siguiente_comprobante_retencion', {
-            p_tipo: input.tipo.toLowerCase(),
-            p_periodo: periodoFinal,
-          });
-          if (!sigTipoErr && sigTipo) numero = { entero: null, texto: String(sigTipo) };
+          const { data: sigNum, error: sigErr } = await supabase.rpc('siguiente_comprobante_retencion', { p_periodo: periodoFinal });
+          if (!sigErr && sigNum) numero = { entero: null, texto: String(sigNum) };
         }
       } catch { /* fallback */ }
     }
