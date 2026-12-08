@@ -271,6 +271,11 @@ export function conceptoConAlicuotaEmpresa<T extends { tipo: string; porcentaje:
   config: Pick<ConfigRetencion, 'alicuotaMunicipal'> & Partial<Pick<ConfigRetencion, 'municipio'>>,
 ): T {
   if (!concepto || concepto.tipo !== 'municipal' || config.alicuotaMunicipal == null) return concepto;
+  if (config.alicuotaMunicipal <= 0 && concepto.porcentaje > 0) {
+    return concepto.nombre && config.municipio
+      ? { ...concepto, nombre: `ISAE · ${config.municipio}` }
+      : concepto;
+  }
   return {
     ...concepto,
     porcentaje: config.alicuotaMunicipal,

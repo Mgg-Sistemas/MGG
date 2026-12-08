@@ -52,4 +52,23 @@ describe('ISAE usa la tarifa que se ve en la ficha fiscal (MGG)', () => {
     });
     expect(conceptoConAlicuotaEmpresa(concepto, otra)).toMatchObject({ porcentaje: 2, nombre: 'ISAE · Otro municipio' });
   });
+
+  it('MGG en Caroní resuelve 2 % por defecto si municipal_alicuota aún está en 0 y la ficha no fijó otra tasa', async () => {
+    respuestas.push(
+      { data: null, error: null }, // retencion_config
+      { data: { value: { municipal_alicuota: 0, municipio: 'Caroní', retiene_municipal: true } }, error: null }, // config
+      { data: { alicuota_municipal: null, municipio: 'Caroní' }, error: null }, // retencion_empresas_receptoras
+    );
+    const config = await getConfigRetencion();
+    const concepto = conceptoConAlicuotaEmpresa(conceptosLocales({ municipal_alicuota: 0, municipio: 'Caroní' })[0], config);
+    expect(config.alicuotaMunicipal).toBe(2);
+    expect(concepto).toMatchObject({ porcentaje: 2, nombre: 'ISAE · Caroní' });
+    expect(calcularRetencionLocal({ montoPago: 1000, concepto }, 'municipal').montoRetenido).toBe(20);
+  });
+
+  it('conceptoConAlicuotaEmpresa no pisa un concepto municipal activo (2 %) con un 0 residual', () => {
+    const catalogoActivo = { tipo: 'municipal', nombre: 'ISAE', porcentaje: 2 };
+    expect(conceptoConAlicuotaEmpresa(catalogoActivo, { alicuotaMunicipal: 0, municipio: 'Caroní' }))
+      .toMatchObject({ porcentaje: 2, nombre: 'ISAE · Caroní' });
+  });
 });

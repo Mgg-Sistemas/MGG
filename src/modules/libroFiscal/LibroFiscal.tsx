@@ -2973,7 +2973,9 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
 
   const recargar = useCallback(async () => {
     const [c, l, cs] = await Promise.all([getConfigRetencion(), getAlicuotasLocales(), listConceptos(false)]);
-    setCfg(c); setLocales(l); setConceptos(cs);
+    setCfg(c);
+    setLocales({ municipal: l.municipal > 0 ? l.municipal : (c.alicuotaMunicipal ?? l.municipal), estadal: l.estadal });
+    setConceptos(cs);
   }, []);
   useEffect(() => {
     void recargar().catch((e) => setError(e instanceof Error ? e.message : 'No se pudieron leer los parámetros.'));

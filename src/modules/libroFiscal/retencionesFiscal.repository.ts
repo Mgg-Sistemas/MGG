@@ -146,6 +146,7 @@ export function jsonDeConfig(c: ConfigRetencion, previo: JsonParametros | null |
     ...(previo ?? {}),
     empresa_rif: c.rif ?? '', empresa_nombre: c.razonSocial ?? '', agente_direccion: c.direccionFiscal ?? '',
     municipio: c.municipio ?? '',
+    ...(c.alicuotaMunicipal != null ? { municipal_alicuota: n(c.alicuotaMunicipal) } : {}),
     empresa_email: c.email ?? '',
     licencia_municipal: c.licenciaMunicipal ?? '',
     agente_retencion_iva: c.esAgenteRetencionIva,
@@ -187,6 +188,7 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
   const json = await leerJsonParametros().catch(() => null);
   const cfg = configDeJson(json);
   // La ficha fiscal en `retencion_empresas_receptoras` también gobierna el ISAE de MGG.
+  let tieneAlicuotaFicha = false;
   if (await hayTabla('retencion_empresas_receptoras')) {
     try {
       const { data: ficha } = await supabase
@@ -194,7 +196,10 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
         .select('alicuota_municipal, municipio')
         .eq('id', 'empresa-mgg')
         .maybeSingle();
-      if (ficha?.alicuota_municipal != null) cfg.alicuotaMunicipal = n(ficha.alicuota_municipal);
+      if (ficha?.alicuota_municipal != null) {
+        cfg.alicuotaMunicipal = n(ficha.alicuota_municipal);
+        tieneAlicuotaFicha = true;
+      }
       if (ficha?.municipio) cfg.municipio = String(ficha.municipio);
     } catch {
       /* tabla opcional o sin fila anfitriona aún */
@@ -206,6 +211,10 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
     cfg.direccionFiscal = texto(mggData.direccion_fiscal) ?? cfg.direccionFiscal;
     cfg.municipio = texto(mggData.municipio) ?? cfg.municipio;
     cfg.estado = texto(mggData.estado) ?? cfg.estado;
+    if (!tieneAlicuotaFicha && mggData.alicuota_municipal != null) {
+      cfg.alicuotaMunicipal = n(mggData.alicuota_municipal);
+      tieneAlicuotaFicha = true;
+    }
     if (mggData.es_contribuyente_especial != null) {
       cfg.esContribuyenteEspecial = !!mggData.es_contribuyente_especial;
       cfg.esAgenteRetencionIva = json?.agente_retencion_iva != null
@@ -224,6 +233,14 @@ export async function getConfigRetencion(): Promise<ConfigRetencion> {
     if (mggData.retiene_estadal != null && json?.retiene_estadal == null) {
       cfg.retieneEstadal = !!mggData.retiene_estadal;
     }
+  }
+  if (
+    cfg.retieneMunicipal
+    && !tieneAlicuotaFicha
+    && !(n(cfg.alicuotaMunicipal) > 0)
+    && /caron[ií]/i.test(cfg.municipio ?? '')
+  ) {
+    cfg.alicuotaMunicipal = 2;
   }
   if (await hayTabla('retencion_agente_condiciones')) {
     try {
@@ -298,6 +315,10 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
   if (error) throw errorRetencion(error, 'No se pudieron guardar los parámetros fiscales.');
   if (!data?.length) throw new Error('Los parámetros fiscales aún no se pueden guardar con este permiso: falta aplicar un cambio pendiente en la base.');
 
+  const alicuotaMunicipalGuardar = locales && !opciones?.conservarParametros
+    ? n(locales.municipal)
+    : c.alicuotaMunicipal;
+
   // En MGG nativo también sincronizamos retencion_config para mantener 1 sola verdad fiscal
   if (await hayTabla(T_CONFIG_MGG)) {
     try {
@@ -315,10 +336,23 @@ export async function guardarConfigRetencion(c: ConfigRetencion, locales?: Alicu
         pct_igtf: n(c.pctIgtf),
         retiene_municipal: c.retieneMunicipal === true,
         retiene_estadal: c.retieneEstadal === true,
+        ...(alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
       };
       await supabase.from(T_CONFIG_MGG).upsert(filaMgg, { onConflict: 'id' });
     } catch {
       /* si alguna columna opcional difiere o solo tiene permiso en config, no bloquea */
+    }
+  }
+  if (await hayTabla('retencion_empresas_receptoras')) {
+    try {
+      const patchEmp: Record<string, unknown> = {
+        retiene_municipal: c.retieneMunicipal === true,
+        ...(c.municipio?.trim() ? { municipio: c.municipio.trim() } : {}),
+        ...(alicuotaMunicipalGuardar != null ? { alicuota_municipal: n(alicuotaMunicipalGuardar) } : {}),
+      };
+      await supabase.from('retencion_empresas_receptoras').update(patchEmp).eq('id', 'empresa-mgg');
+    } catch {
+      /* tabla opcional o columna pendiente */
     }
   }
 }
@@ -1032,15 +1066,20 @@ async function retencionVigenteDeLaFactura(input: NuevaRetencion): Promise<Reten
 export const llevaNumeroPropio = (i: Pick<NuevaRetencion, 'direccion' | 'tipo'> & { montoRetenido?: number }) =>
   i.direccion === 'practicada' && i.tipo !== 'igtf' && (i.montoRetenido == null || i.montoRetenido > 0);
 
+const uuidONull = (v: string | null | undefined): string | null => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  return s && ES_UUID.test(s) ? s : null;
+};
+
 /** La fila nativa de MGG para una retención nueva. */
 export function filaMggDeNueva(input: NuevaRetencion, numero: { entero: number | null; texto: string | null }, conEmpresaId = false): Record<string, unknown> {
   return {
     tipo: input.tipo.toLowerCase(),
     direccion: input.direccion,
     doc_kind: input.docKind ?? 'manual',
-    doc_id: input.docId ?? null,
+    doc_id: uuidONull(input.docId),
     doc_codigo: input.docCodigo ?? null,
-    contraparte_id: input.direccion === 'practicada' ? input.contraparteId ?? null : null,
+    contraparte_id: input.direccion === 'practicada' ? uuidONull(input.contraparteId) : null,
     contraparte_rif: input.contraparteRif ? normalizarRif(input.contraparteRif) : null,
     contraparte_nombre: input.contraparteNombre?.trim() || null,
     contraparte_sujeto: input.contraparteSujeto ?? null,
@@ -1050,7 +1089,7 @@ export function filaMggDeNueva(input: NuevaRetencion, numero: { entero: number |
     periodo: input.periodo,
     quincena: input.quincena ?? null,
     numero_comprobante: numero.texto ?? null,
-    concepto_id: input.conceptoId && !input.conceptoId.includes(':') ? input.conceptoId : null,
+    concepto_id: uuidONull(input.conceptoId),
     concepto_nombre: input.conceptoNombre?.trim() || null,
     moneda: input.moneda || 'Bs',
     tasa: input.tasa ?? null,
