@@ -115,22 +115,41 @@ begin
 end;
 $do$;
 
--- Verificación inmediata del resultado:
+-- Verificación inmediata del resultado (usa to_jsonb para tolerar columnas opcionales):
 select 'retencion_conceptos' as tabla,
-       jsonb_agg(jsonb_build_object('id', id, 'codigo', codigo, 'nombre', nombre, 'porcentaje', porcentaje, 'activo', activo)) as resultado
-from public.retencion_conceptos
+       jsonb_agg(jsonb_build_object(
+         'id', to_jsonb(t)->'id',
+         'codigo', to_jsonb(t)->'codigo',
+         'nombre', to_jsonb(t)->'nombre',
+         'porcentaje', to_jsonb(t)->'porcentaje',
+         'activo', to_jsonb(t)->'activo'
+       )) as resultado
+from public.retencion_conceptos t
 where tipo = 'municipal'
 union all
 select 'retencion_empresas_receptoras',
-       jsonb_agg(jsonb_build_object('id', id, 'municipio', municipio, 'retiene_municipal', retiene_municipal, 'alicuota_municipal', alicuota_municipal))
-from public.retencion_empresas_receptoras
+       jsonb_agg(jsonb_build_object(
+         'id', to_jsonb(t)->'id',
+         'municipio', to_jsonb(t)->'municipio',
+         'retiene_municipal', to_jsonb(t)->'retiene_municipal',
+         'alicuota_municipal', to_jsonb(t)->'alicuota_municipal'
+       ))
+from public.retencion_empresas_receptoras t
 where id = 'empresa-mgg' or lower(coalesce(clave, '')) = 'mgg'
 union all
 select 'retencion_config',
-       jsonb_agg(jsonb_build_object('municipio', municipio, 'retiene_municipal', retiene_municipal, 'alicuota_municipal', alicuota_municipal))
-from public.retencion_config
+       jsonb_agg(jsonb_build_object(
+         'municipio', to_jsonb(t)->'municipio',
+         'retiene_municipal', to_jsonb(t)->'retiene_municipal',
+         'alicuota_municipal', to_jsonb(t)->'alicuota_municipal'
+       ))
+from public.retencion_config t
 union all
 select 'config (retenciones.parametros)',
-       jsonb_agg(jsonb_build_object('municipio', value->'municipio', 'retiene_municipal', value->'retiene_municipal', 'municipal_alicuota', value->'municipal_alicuota'))
+       jsonb_agg(jsonb_build_object(
+         'municipio', value->'municipio',
+         'retiene_municipal', value->'retiene_municipal',
+         'municipal_alicuota', value->'municipal_alicuota'
+       ))
 from public.config
 where key = 'retenciones.parametros';
