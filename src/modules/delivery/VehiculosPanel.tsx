@@ -392,13 +392,13 @@ function VehiculoForm({ vehiculo, tipos, grupos, canal, onClose, onSaved }: {
     ...equipos.map((eq) => ({
       value: eq.id,
       label: eq.equipo,
-      hint: [eq.placa, eq.codigo].filter(Boolean).join(' · ') || undefined,
-      keywords: [eq.marca ?? '', eq.modelo ?? '', eq.codigo ?? '', eq.placa ?? ''].filter(Boolean),
+      hint: [eq.placa, eq.serial, eq.tipo].filter(Boolean).join(' · ') || undefined,
+      keywords: [eq.marca ?? '', eq.modelo ?? '', eq.serial ?? '', eq.tipo ?? '', eq.placa ?? ''].filter(Boolean),
     })),
   ], [equipos]);
 
   const esDeptoDelivery = (u: Usuario): boolean => {
-    const texto = `${u.departamento ?? ''} ${u.role ?? ''} ${u.cargo ?? ''}`.toLowerCase();
+    const texto = `${u.departamento ?? ''} ${u.role ?? ''}`.toLowerCase();
     return /delivery|transporte|chofer|motoriz|carga/.test(texto);
   };
 
@@ -414,7 +414,7 @@ function VehiculoForm({ vehiculo, tipos, grupos, canal, onClose, onSaved }: {
           value: u.email,
           label: nom,
           hint: [u.email, depto].filter(Boolean).join(' · '),
-          keywords: [u.email, u.departamento ?? '', u.role ?? '', u.cargo ?? ''].filter(Boolean),
+          keywords: [u.email, u.departamento ?? '', u.role ?? ''].filter(Boolean),
           group: esDeptoDelivery(u) ? 'Delivery / Transporte' : (u.departamento?.trim() || 'Otros departamentos'),
         };
       }),
