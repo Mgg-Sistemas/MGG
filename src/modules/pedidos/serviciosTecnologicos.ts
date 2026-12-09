@@ -35,7 +35,7 @@ export function validarPagoTecnologico(
       const item = r as Record<string, unknown>;
       return esServicioTecnologico(item.nombre, item.descripcion, item.servicio_tipo, item.tipo);
     });
-  if (aplica && monedas.some((moneda) => moneda && !['USD', '$', 'US$'].includes(moneda.trim().toUpperCase()))) {
-    throw new Error('Este servicio tecnológico se paga únicamente en USD.');
+  if (aplica && monedas.some((moneda) => moneda && !['USD', '$', 'US$', 'USDT'].includes(moneda.trim().toUpperCase()))) {
+    throw new Error('Este servicio tecnológico se paga únicamente en USD o USDT.');
   }
 }
