@@ -10,6 +10,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from '@/shared/ui/Toast';
 import { ConfirmDialog } from '@/shared/ui/Modal';
+import { SearchSelect, type SearchOption } from '@/shared/ui/SearchSelect';
+import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
+import type { Usuario } from '@/shared/lib/types';
 import { CANALES_DELIVERY, type CanalDelivery, type PedidoDelivery } from './delivery';
 import {
   COLORES_VEHICULO, ESTADOS_VEHICULO, ESTADOS_VEHICULO_LISTA, ICONOS_VEHICULO,
@@ -373,11 +376,50 @@ function VehiculoForm({ vehiculo, tipos, grupos, canal, onClose, onSaved }: {
     activo: vehiculo?.activo ?? true,
   });
   const [equipos, setEquipos] = useState<MaquinariaEquipo[]>([]);
+  const [usuarios, setUsuarios] = useState<Usuario[]>([]);
+  const [soloDeptoDelivery, setSoloDeptoDelivery] = useState(true);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
     listEquipos().then(setEquipos).catch(() => setEquipos([]));
+    listUsuarios()
+      .then((us) => setUsuarios(us.filter((u) => u.estado === 'activo')))
+      .catch(() => setUsuarios([]));
   }, []);
+
+  const opcionesMaquinaria = useMemo<SearchOption[]>(() => [
+    { value: '', label: 'Sin enlace (propio de Delivery)' },
+    ...equipos.map((eq) => ({
+      value: eq.id,
+      label: eq.equipo,
+      hint: [eq.placa, eq.codigo].filter(Boolean).join(' · ') || undefined,
+      keywords: [eq.marca ?? '', eq.modelo ?? '', eq.codigo ?? '', eq.placa ?? ''].filter(Boolean),
+    })),
+  ], [equipos]);
+
+  const esDeptoDelivery = (u: Usuario): boolean => {
+    const texto = `${u.departamento ?? ''} ${u.role ?? ''} ${u.cargo ?? ''}`.toLowerCase();
+    return /delivery|transporte|chofer|motoriz|carga/.test(texto);
+  };
+
+  const opcionesConductores = useMemo<SearchOption[]>(() => {
+    const conDepto = usuarios.filter(esDeptoDelivery);
+    const base = soloDeptoDelivery && conDepto.length > 0 ? conDepto : usuarios;
+    return [
+      { value: '', label: 'Sin conductor habitual' },
+      ...base.map((u) => {
+        const nom = [u.nombre, u.apellido].filter(Boolean).join(' ').trim() || u.email;
+        const depto = u.departamento?.trim() || u.role;
+        return {
+          value: u.email,
+          label: nom,
+          hint: [u.email, depto].filter(Boolean).join(' · '),
+          keywords: [u.email, u.departamento ?? '', u.role ?? '', u.cargo ?? ''].filter(Boolean),
+          group: esDeptoDelivery(u) ? 'Delivery / Transporte' : (u.departamento?.trim() || 'Otros departamentos'),
+        };
+      }),
+    ];
+  }, [usuarios, soloDeptoDelivery]);
 
   const set = <K extends keyof typeof form>(k: K, v: (typeof form)[K]) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -469,17 +511,48 @@ function VehiculoForm({ vehiculo, tipos, grupos, canal, onClose, onSaved }: {
                 {ESTADOS_VEHICULO_LISTA.map((k) => <option key={k} value={k}>{ESTADOS_VEHICULO[k].label}</option>)}
               </select>
             </div>
-            <div className="form-row"><label>Conductor habitual (correo)</label><input className="input" value={form.conductor_habitual_email} onChange={(e) => set('conductor_habitual_email', e.target.value)} placeholder="opcional" /></div>
+            <div className="form-row">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                <label style={{ marginBottom: 0 }}>Conductor habitual</label>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  style={{ padding: '0 6px', height: 20, fontSize: '.7rem' }}
+                  onClick={() => setSoloDeptoDelivery((v) => !v)}
+                  title="Cambia entre filtrar por Delivery/Transporte o ver todos los departamentos (ej. transporte-2)"
+                >
+                  {soloDeptoDelivery ? '🛵 Delivery / Transp. (ver todos)' : '👥 Todos los deptos.'}
+                </button>
+              </div>
+              <SearchSelect
+                options={opcionesConductores}
+                value={form.conductor_habitual_email}
+                onChange={(val) => set('conductor_habitual_email', val)}
+                placeholder="Buscar conductor, correo o depto…"
+                emptyText="Sin coincidencias (puedes escribir el correo)"
+                allowCreate
+                createLabel={(q) => `Usar «${q}»`}
+              />
+            </div>
           </div>
           <div className="form-row"><label>Enlace opcional con Maquinaria (solo lectura)</label>
-            <select className="input" value={form.maquinaria_equipo_id} onChange={(e) => {
-              const id = e.target.value;
-              const eq = equipos.find((x) => x.id === id);
-              setForm((f) => ({ ...f, maquinaria_equipo_id: id, origen: id ? 'maquinaria' : 'delivery', placa: f.placa || eq?.placa || '', marca: f.marca || eq?.marca || '', modelo: f.modelo || eq?.modelo || '' }));
-            }}>
-              <option value="">Sin enlace</option>
-              {equipos.map((eq) => <option key={eq.id} value={eq.id}>{eq.equipo}{eq.placa ? ` · ${eq.placa}` : ''}</option>)}
-            </select>
+            <SearchSelect
+              options={opcionesMaquinaria}
+              value={form.maquinaria_equipo_id}
+              onChange={(id) => {
+                const eq = equipos.find((x) => x.id === id);
+                setForm((f) => ({
+                  ...f,
+                  maquinaria_equipo_id: id,
+                  origen: id ? 'maquinaria' : 'delivery',
+                  placa: f.placa || eq?.placa || '',
+                  marca: f.marca || eq?.marca || '',
+                  modelo: f.modelo || eq?.modelo || '',
+                }));
+              }}
+              placeholder="Buscar equipo por nombre, placa, marca o código…"
+              emptyText="No se encontró ningún equipo"
+            />
             <small className="muted">Se copia el dato al crear; Maquinaria no se modifica.</small>
           </div>
           <div className="form-row"><label>Notas</label><textarea className="input" rows={2} value={form.notas} onChange={(e) => set('notas', e.target.value)} /></div>
