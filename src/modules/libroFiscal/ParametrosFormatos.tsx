@@ -73,7 +73,7 @@ export function ParametrosFormatos({ puedeEditar }: { puedeEditar: boolean }) {
           <tbody>
             {IMPUESTOS.map((imp) => {
               const { vigente, proxima, historial: h } = versionesDe(formatos, imp.clave, hoy);
-              const abierta = h.find((f) => !f.hasta) ?? null;
+              const abierta = h.find((f) => !f.hasta && !f.deFabrica) ?? null;
               return (
                 <tr key={imp.clave}>
                   <td><strong>{imp.nombre}</strong></td>
@@ -87,7 +87,7 @@ export function ParametrosFormatos({ puedeEditar }: { puedeEditar: boolean }) {
                     {puedeEditar && (
                       <>
                         <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditar({ modo: 'nueva', imp, base: vigente ?? abierta, abierta })}>Versión nueva</button>
-                        {vigente && !vigente.deFabrica && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditar({ modo: 'corregir', imp, base: vigente, abierta: vigente })}>Corregir</button>}
+                        {vigente && !vigente.deFabrica && !vigente.usadoEn && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditar({ modo: 'corregir', imp, base: vigente, abierta: vigente })}>Corregir</button>}
                         {abierta && !abierta.deFabrica && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditar({ modo: 'fabrica', imp, base: null, abierta })}>Volver a fábrica</button>}
                       </>
                     )}

@@ -26,7 +26,7 @@ vi.mock('./disponibilidad', () => ({
 }));
 
 import { aplicarFormato, columnasCatalogo, columnasFabrica, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
-import { corregirFormato, filaContenido, formatoParaImprimir, nuevaVersionFormato, volverAFabrica } from './formatos.repository';
+import { aFormato, corregirFormato, filaContenido, formatoParaImprimir, nuevaVersionFormato, volverAFabrica } from './formatos.repository';
 import { montoExentoColumna, montoSinDerechoColumna, valoresDeColumnas } from './comprobanteRetencionPdf';
 import { retencionDeMuestra } from './formatoMuestra';
 
@@ -174,27 +174,26 @@ describe('formatos en la base (R8)', () => {
     expect(await formatoParaImprimir('IVA', '2026-10-21', '2026-10-21')).toBeNull();
   });
 
-  it('MGG v2 (sin columnas/desde/impuesto_clave): guarda en definicion, vigente_desde e impuesto en minúsculas y adapta aliases de retencion_formato_campos', async () => {
+  it('MGG v2 (definicion + papel carta + textos array + retencion_formato_campos): guarda y normaliza ida y vuelta', async () => {
     faltanCols.add('retencion_formatos.columnas');
     faltanCols.add('retencion_formatos.desde');
     faltanCols.add('retencion_formatos.impuesto_clave');
     faltanCols.add('retencion_formatos.hasta');
-    cola.push({
-      data: [
-        { campo: 'factura_numero', imprimible: true },
-        { campo: 'base_imponible', imprimible: true },
-        { campo: 'monto_retenido', imprimible: true },
-      ],
+    rpc.mockResolvedValueOnce({
+      data: ['factura_numero', 'base_imponible', 'monto_retenido', 'impuesto', 'monto_total_documento'],
       error: null,
     }); // leerCamposImprimiblesMgg
+    cola.push({ data: null, error: null }); // cerrarSolapamientosMgg anterior
+    cola.push({ data: null, error: null }); // cerrarSolapamientosMgg futuro
     cola.push({ data: [{ id: 'mgg-fmt-1' }], error: null }); // insert
-    cola.push({ data: null, error: null }); // cerrarVersionAnteriorMgg update
     const contenidoMgg = {
       ...contenido,
       columnas: [
         { campo: 'factura', rotulo: 'DOCUMENTO', visible: true, orden: 1, ancho: null },
         { campo: 'base', rotulo: 'BASE IMPONIBLE', visible: true, orden: 2, ancho: null },
-        { campo: 'monto', rotulo: 'MONTO RETENIDO', visible: true, orden: 3, ancho: null },
+        { campo: 'causado', rotulo: 'IMPUESTO CAUSADO', visible: true, orden: 3, ancho: null },
+        { campo: 'total_factura', rotulo: 'TOTAL FACTURA', visible: true, orden: 4, ancho: null },
+        { campo: 'monto', rotulo: 'MONTO RETENIDO', visible: true, orden: 5, ancho: null },
       ],
     };
     const id = await nuevaVersionFormato('ISLR', 'comprobante', '2026-12-09', 'Formato corporativo', contenidoMgg);
@@ -205,17 +204,27 @@ describe('formatos en la base (R8)', () => {
       documento: 'comprobante',
       vigente_desde: '2026-12-09',
       motivo: 'Formato corporativo',
+      fuente: 'Formato corporativo',
+      de_fabrica: false,
+      activo: true,
     });
     expect(ins.columnas).toBeUndefined();
     expect(ins.impuesto_clave).toBeUndefined();
     expect(ins.definicion).toMatchObject({
       orientacion: 'vertical',
-      textos: { encabezado: 'TÍTULO PROPIO' },
+      papel: 'carta',
+      textos: { encabezado: ['TÍTULO PROPIO'] },
+      rotulos: { total: 'TOTAL' },
       columnas: [
         { campo: 'factura_numero', rotulo: 'DOCUMENTO', visible: true, orden: 1, ancho: null },
         { campo: 'base_imponible', rotulo: 'BASE IMPONIBLE', visible: true, orden: 2, ancho: null },
-        { campo: 'monto_retenido', rotulo: 'MONTO RETENIDO', visible: true, orden: 3, ancho: null },
+        { campo: 'impuesto', rotulo: 'IMPUESTO CAUSADO', visible: true, orden: 3, ancho: null },
+        { campo: 'monto_total_documento', rotulo: 'TOTAL FACTURA', visible: true, orden: 4, ancho: null },
+        { campo: 'monto_retenido', rotulo: 'MONTO RETENIDO', visible: true, orden: 5, ancho: null },
       ],
     });
+    const leido = aFormato({ ...ins, id: 'mgg-fmt-1' });
+    expect(leido.textos?.encabezado).toBe('TÍTULO PROPIO');
+    expect(leido.columnas?.map((c) => c.campo)).toEqual(['factura', 'base', 'causado', 'total_factura', 'monto']);
   });
 });
