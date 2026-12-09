@@ -4,7 +4,7 @@ import type { Orden } from '@/shared/lib/types';
 const db = vi.hoisted(() => ({ from: vi.fn() }));
 vi.mock('@/shared/lib/supabase', () => ({ supabase: db }));
 
-import { corregirMetodoPago, indicarMetodoPago } from './pedidos.repository';
+import { corregirMetodoPago, indicarMetodoPago, itemsConPrecioUsdParaDivisa } from './pedidos.repository';
 
 function ordenMock(extra: Partial<Orden> = {}): Orden {
   return {
@@ -63,5 +63,33 @@ describe('pedidos.repository · propagación legible de errores Supabase', () =>
         'usuario@mgg.test',
       ),
     ).rejects.toThrow('permission denied for table ordenes [42501]');
+  });
+
+  it('corregirMetodoPago completa precio_usd con precio base al pasar a divisa cuando precio_usd viene en 0', async () => {
+    const update = vi.fn((_patch: Record<string, unknown>) => ({
+      eq: () => ({ select: () => ({ single: async () => ({ data: ordenMock(), error: null }) }) }),
+    }));
+    db.from.mockReturnValue({ update });
+
+    const orden = ordenMock({
+      pago_en_divisa: false,
+      modalidad_pago: 'bs',
+      items: [{ sku: 'CAR-001', nombre: 'RES EN CANAL', cantidad: 263.3, precio: 5.35, precio_usd: 0, comprar: true }] as Orden['items'],
+    });
+
+    await corregirMetodoPago(
+      orden,
+      [{ metodo: 'binance_usdt', moneda: 'USDT', monto: 0, datos: { correo: 'TD8bvy@wallet' } }],
+      'usuario@mgg.test',
+    );
+
+    const patch = update.mock.calls[0]?.[0] as { pago_en_divisa?: boolean; items?: Array<{ precio?: number; precio_usd?: number }> };
+    expect(patch.pago_en_divisa).toBe(true);
+    expect(patch.items?.[0]).toMatchObject({ precio: 5.35, precio_usd: 5.35 });
+
+    const sinCambios = itemsConPrecioUsdParaDivisa([
+      { sku: 'A', nombre: 'A', cantidad: 1, precio: 10, precio_usd: 8, comprar: true } as Orden['items'][number],
+    ]);
+    expect(sinCambios.actualizado).toBe(false);
   });
 });

@@ -25,7 +25,7 @@ export function CompraYReintegroDetalle({ orden, monto, moneda, estado }: { orde
   }, [orden.id]);
   const totales = pagos.reduce<Record<string, number>>((r, p) => { r[p.moneda] = (r[p.moneda] || 0) + Number(p.monto); return r; }, {});
   const monedaCompra = (orden as OrdenTarjeta & { total_moneda?: string; moneda?: string }).total_moneda || (orden as OrdenTarjeta & { moneda?: string }).moneda || 'USD';
-  const precio = (i: typeof orden.items[number]) => Number(orden.pago_en_divisa && i.precio_usd != null ? i.precio_usd : i.precio) || 0;
+  const precio = (i: typeof orden.items[number]) => Number(orden.pago_en_divisa && Number(i.precio_usd) > 0 ? i.precio_usd : i.precio) || 0;
   const comprados = orden.items.filter(i => i.comprar !== false && Number(i.cantidad) > 0 && precio(i) > 0);
   return <section className="card compras-resumen-pago">
     <div className="form-grid">

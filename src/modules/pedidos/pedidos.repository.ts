@@ -751,6 +751,24 @@ export async function aprobarOrden(o: Orden, actorEmail: string): Promise<Orden>
  * descuento queda "vinculado en toda la OC" y es el que usa el inventario al recibir.
  * Devuelve null si no hay descuento aplicable.
  */
+export function itemsConPrecioUsdParaDivisa(
+  items: ItemOrden[] | null | undefined,
+): { items: ItemOrden[]; actualizado: boolean } {
+  if (!Array.isArray(items) || !items.length) return { items: items ?? [], actualizado: false };
+  let actualizado = false;
+  const next = items.map((it) => {
+    const comprable = it.comprar !== false && (Number(it.cantidad) || 0) > 0;
+    const pUsd = Number(it.precio_usd) || 0;
+    const pBase = Number(it.precio) || 0;
+    if (comprable && pUsd <= 0 && pBase > 0) {
+      actualizado = true;
+      return { ...it, precio_usd: pBase };
+    }
+    return it;
+  });
+  return { items: next, actualizado };
+}
+
 export function reprecioPorEfectivo(
   items: ItemOrden[],
   precioEfectivo: number | null | undefined,
@@ -1070,13 +1088,15 @@ export async function aprobarOrdenConOferta(
   // Si eligió pagar en $ (divisa), re-preciamos ítems al efectivo con descuento.
   // Si eligió pagar en Bs al cambio (tasa BCV), se mantienen los precios unitarios BCV originales.
   const repEf = pagaEnDivisa ? reprecioPorEfectivo(itemsConContexto, efectivoOf) : null;
+  const itemsBaseOc = repEf ? repEf.items : itemsConContexto;
+  const itemsParaOc = pagaEnDivisa ? itemsConPrecioUsdParaDivisa(itemsBaseOc).items : itemsBaseOc;
   const subtotalOc = repEf ? repEf.total : subtotalBase;
   // Total de la OC = (Σ ítems − descuento) + IVA (si no viene adentro) + IGTF + ajuste.
   const totalOc = totalDesdePartes({ subtotal: subtotalOc, descuento: descObt, iva: ivaOf, igtf: igtfOf, iva_incluido: ivaIncluidoOf, ajuste: ajusteOf });
   const patch = {
     estado: 'oc_creada' as EstadoOrden,
     proveedor_id: ofertaProveedorId,
-    items: repEf ? repEf.items : itemsConContexto,
+    items: itemsParaOc,
     total: totalOc,
     // 04-11-2026 (SV-2026-0021): si la oferta se cotizó SOLO en $, el precio del renglón es en $;
     // una orden que venía en Bs pasa a $ (se paga igual en Bs al cambio si así se eligió).
@@ -1163,7 +1183,7 @@ export async function cambiarModalidadPagoOc(
       return usdUnit ? { ...it, precio: usdUnit } : it;
     });
     const repEf = reprecioPorEfectivo(conPreciosUsd, efectivoOf);
-    itemsActualizados = repEf ? repEf.items : conPreciosUsd;
+    itemsActualizados = itemsConPrecioUsdParaDivisa(repEf ? repEf.items : conPreciosUsd).items;
   } else {
     itemsActualizados = o.items.map((it) => {
       const orig = mapOriginalPorSku.get(it.sku);
@@ -1608,6 +1628,7 @@ export async function indicarMetodoPago(
   const tieneBsMetodo = limpios.some((m) => m.moneda === 'Bs' || m.metodo === 'transferencia' || m.metodo === 'pago_movil');
   const tieneUsdMetodo = limpios.some((m) => m.moneda === 'USD' || m.metodo === 'divisas_efectivo' || m.metodo === 'zelle' || m.metodo === 'binance_usdt');
   const modDesdeMetodo: 'usd' | 'bs' | undefined = tieneBsMetodo && !tieneUsdMetodo ? 'bs' : tieneUsdMetodo && !tieneBsMetodo ? 'usd' : undefined;
+  const itemsUsd = modDesdeMetodo === 'usd' ? itemsConPrecioUsdParaDivisa(o.items) : null;
   // Momento de la retención (flujo nuevo): 'antes' → primero Retenciones; 'despues' → Tesorería.
   const retMomento = patchRetencionMomento(o, soporte?.retencionMomento);
   const patch = {
@@ -1617,6 +1638,7 @@ export async function indicarMetodoPago(
     metodo_pago_por: actorEmail,
     metodo_pago_en: new Date().toISOString(),
     ...(modDesdeMetodo ? { modalidad_pago: modDesdeMetodo, pago_en_divisa: modDesdeMetodo === 'usd', total_divisa: modDesdeMetodo === 'usd' ? (o.total_divisa ?? o.total) : null } : {}),
+    ...(itemsUsd?.actualizado ? { items: itemsUsd.items } : {}),
     comprobante_tipo: comprobanteTipo,
     retencion_modo: retencionModo,
     retenciones: comprobanteTipo === 'factura' && soporte?.retenciones?.length ? soporte.retenciones : null,
@@ -1672,11 +1694,13 @@ export async function corregirMetodoPago(
   const tieneBsMetodo = limpios.some((m) => m.moneda === 'Bs' || m.metodo === 'transferencia' || m.metodo === 'pago_movil');
   const tieneUsdMetodo = limpios.some((m) => m.moneda === 'USD' || m.metodo === 'divisas_efectivo' || m.metodo === 'zelle' || m.metodo === 'binance_usdt');
   const modDesdeMetodo: 'usd' | 'bs' | undefined = tieneBsMetodo && !tieneUsdMetodo ? 'bs' : tieneUsdMetodo && !tieneBsMetodo ? 'usd' : undefined;
+  const itemsUsd = modDesdeMetodo === 'usd' ? itemsConPrecioUsdParaDivisa(o.items) : null;
   const patch = {
     metodo_pago: limpios,
     metodo_pago_por: actorEmail,
     metodo_pago_en: new Date().toISOString(),
     ...(modDesdeMetodo ? { modalidad_pago: modDesdeMetodo, pago_en_divisa: modDesdeMetodo === 'usd', total_divisa: modDesdeMetodo === 'usd' ? (o.total_divisa ?? o.total) : null } : {}),
+    ...(itemsUsd?.actualizado ? { items: itemsUsd.items } : {}),
     ...(numeroAdministracion !== undefined ? { numero_administracion: numeroAdministracion?.trim() || null } : {}),
     ...(entregaModalidad ? { entrega_modalidad: entregaModalidad } : {}),
     historial: appendHistorial(o, 'metodo_pago_corregido', actorEmail, {
