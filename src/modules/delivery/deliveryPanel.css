@@ -542,7 +542,7 @@
   text-overflow: ellipsis;
 }
 .dlv-tiles-dark {
-  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%);
+  filter: grayscale(100%) invert(94%) contrast(92%) brightness(86%);
 }
 @media (max-width: 1024px) {
   .dlv-metricas-compact {
@@ -707,3 +707,4 @@ a.dlv-map-tool-btn:hover {
 .dlv-radar-item.ok { border-left: 3px solid var(--success); }
 .dlv-radar-item.warn { border-left: 3px solid var(--warning); }
 .dlv-radar-item.danger { border-left: 3px solid var(--danger); }
+
