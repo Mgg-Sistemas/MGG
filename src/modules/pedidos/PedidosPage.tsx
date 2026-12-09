@@ -1,4 +1,4 @@
-import { AnticipoPagoBloque } from './AnticipoPagoBloque';
+  import { AnticipoPagoBloque } from './AnticipoPagoBloque';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
@@ -5047,19 +5047,41 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tasaConv, setTasaConv] = useState('');
+  const [tasaBase, setTasaBase] = useState('');
   const [tasaBcv, setTasaBcv] = useState(0);
   useEffect(() => {
     getTasaHoy().then((t) => {
       const v = Number(t.usd) || 0;
-      if (v > 0) { setTasaBcv(v); setTasaConv((p) => p || String(v)); }
+      if (v > 0) {
+        setTasaBcv(v);
+        setTasaConv((p) => p || String(v));
+        setTasaBase((p) => p || String(v));
+      }
     }).catch(() => { /* sin tasa */ });
   }, []);
+  function recalcularPorCambioTasa() {
+    const tAnt = Number(tasaBase.replace(',', '.')) || 0;
+    const tNueva = Number(tasaConv.replace(',', '.')) || 0;
+    if (tAnt <= 0 || tNueva <= 0) { setError('Indica tanto la tasa anterior como la nueva tasa (> 0).'); return; }
+    const factor = tAnt / tNueva;
+    setItems((prev) => prev.map((it) => {
+      const cur = Number(it.precio) || 0;
+      return { ...it, precio: Math.round(cur * factor * 10000) / 10000 };
+    }));
+    const dNum = Number(descuentoStr) || 0;
+    if (dNum > 0) {
+      const nd = Math.round(dNum * factor * 100) / 100;
+      setDescuentoStr(nd > 0 ? String(nd) : '');
+    }
+    setTasaBase(String(tNueva));
+    toast(`Precios recalculados de tasa ${tAnt.toLocaleString('es-VE')} a ${tNueva.toLocaleString('es-VE')}`, 'success');
+  }
   function convertirPreciosPorTasa(dividir: boolean) {
     const r = Number(tasaConv.replace(',', '.')) || 0;
     if (r <= 0) { setError('Indica una tasa válida (Bs/$) para convertir los precios.'); return; }
     setItems((prev) => prev.map((it) => {
       const cur = Number(it.precio) || 0;
-      return { ...it, precio: Math.round((dividir ? cur / r : cur * r) * 100) / 100 };
+      return { ...it, precio: Math.round((dividir ? cur / r : cur * r) * 10000) / 10000 };
     }));
     const dNum = Number(descuentoStr) || 0;
     if (dNum > 0) {
@@ -5202,7 +5224,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
         iva: ivaOc, igtf: igtfOc,
         iva_incluido: ivaAdentro, ajuste: ajusteOc, ajuste_motivo: ajusteOc ? ajusteMotivo : null,
         oferta_detalle: nuevoOfertaDetalle,
-        ...(esConfirmadaPagar && retTocado ? {
+        ...(esConfirmadaPagar && (retTocado || (!!retMomento && retencionesEdit.length > 0)) ? {
           retencionMomento: retMomento,
           retenciones: retMomento && retencionesEdit.length ? retencionesEdit : null,
         } : {}),
@@ -5294,14 +5316,18 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
         </div>
       )}
       <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap', marginBottom: '.55rem', padding: '.45rem .65rem', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-2)' }}>
-        <span className="muted" style={{ fontSize: '.78rem', fontWeight: 600 }}>Tasa (Bs/$):</span>
-        <input className="input mono" type="number" min={0} step="any" style={{ width: 115, padding: '.2rem .4rem', height: 'auto' }}
-          value={tasaConv} onChange={(e) => setTasaConv(e.target.value)} placeholder="0,00" disabled={saving} />
+        <span className="muted" style={{ fontSize: '.78rem', fontWeight: 600 }}>Tasa anterior:</span>
+        <input className="input mono" type="number" min={0} step="any" style={{ width: 95, padding: '.2rem .4rem', height: 'auto' }}
+          value={tasaBase} onChange={(e) => setTasaBase(e.target.value)} placeholder="937,35" disabled={saving} title="Tasa BCV con la que se calcularon los precios actuales" />
+        <span className="muted" style={{ fontSize: '.78rem', fontWeight: 600 }}>→ Nueva tasa:</span>
+        <input className="input mono" type="number" min={0} step="any" style={{ width: 95, padding: '.2rem .4rem', height: 'auto' }}
+          value={tasaConv} onChange={(e) => setTasaConv(e.target.value)} placeholder="1100" disabled={saving} title="Nueva tasa a aplicar" />
+        <button type="button" className="btn btn-sm btn-primary" onClick={recalcularPorCambioTasa} disabled={saving} title="Recalcula los precios en $ manteniendo el monto en Bs (precio × tasa anterior ÷ nueva tasa)">✓ Aplicar tasa</button>
         {tasaBcv > 0 && Number(tasaConv) !== tasaBcv && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTasaConv(String(tasaBcv))} disabled={saving}>↻ Hoy ({tasaBcv.toLocaleString('es-VE')})</button>
         )}
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(true)} disabled={saving} title="Divide los precios actuales entre la tasa">Bs → $ (÷ tasa)</button>
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(false)} disabled={saving} title="Multiplica los precios actuales por la tasa">$ → Bs (× tasa)</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(true)} disabled={saving} title="Divide los precios actuales entre la nueva tasa">Bs → $</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(false)} disabled={saving} title="Multiplica los precios actuales por la nueva tasa">$ → Bs</button>
       </div>
       <div className="table-wrap">
         <table className="table" style={{ fontSize: '.85rem' }}>

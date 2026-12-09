@@ -704,10 +704,19 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   if (input.iva_incluido !== undefined) patch.iva_incluido = ivaIncluidoOc;
   if (input.ajuste !== undefined) { patch.ajuste = ajusteOc || null; patch.ajuste_motivo = ajusteOc ? ajusteMotivoOc : null; }
   if (input.retencionMomento !== undefined) {
-    Object.assign(patch, patchRetencionMomento(o, input.retencionMomento));
+    if (input.retencionMomento === null) {
+      patch.retencion_momento = null;
+      patch.retencion_hecha_en = null;
+      patch.retencion_hecha_por = null;
+      patch.retencion_nota = null;
+    } else {
+      Object.assign(patch, patchRetencionMomento(o, input.retencionMomento));
+    }
   }
   if (input.retenciones !== undefined) {
-    patch.retenciones = input.retencionMomento && input.retenciones?.length ? input.retenciones : null;
+    const tieneRet = !!(input.retencionMomento && input.retenciones?.length);
+    patch.retenciones = tieneRet ? input.retenciones : null;
+    if (tieneRet) patch.comprobante_tipo = 'factura';
   }
   if (input.oferta_detalle !== undefined) {
     patch.oferta_detalle = input.oferta_detalle;
