@@ -209,7 +209,6 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
   const [anular, setAnular] = useState<RetencionPracticada | null>(null);
   const [motivo, setMotivo] = useState('');
-  const [registrar, setRegistrar] = useState<SemillaRetencion | null>(null);
   // Con V2R o fallback nativo: una factura con varias líneas de impuesto en un solo registro.
   const [conFacturaVarias, setConFacturaVarias] = useState(true);
   useEffect(() => { v2rDisponible().then((v) => setConFacturaVarias(Boolean(v))).catch(() => setConFacturaVarias(false)); }, []);
@@ -229,7 +228,6 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
   const [retenerSobre, setRetenerSobre] = useState<FacturaResumen | null>(null);
   const [retenerSobreAdjunto, setRetenerSobreAdjunto] = useState<{ nombre: string; bucket: string; path: string } | null>(null);
   const [modalArc, setModalArc] = useState<{ anio: number; proveedorRif: string } | null>(null);
-  const [decisionRetener, setDecisionRetener] = useState(false);
   const [asignarOrdenData, setAsignarOrdenData] = useState<AsignarOrdenModalProps | null>(null);
   const [facturaEnsambladaData, setFacturaEnsambladaData] = useState<FacturaEnsambladaModalProps | null>(null);
   const [modalWhatsappTexto, setModalWhatsappTexto] = useState<{ titulo: string; texto: string } | null>(null);
@@ -603,6 +601,58 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
   const fileInputSoporteRef = useRef<HTMLInputElement>(null);
   const retencionParaSubirRef = useRef<{ ret: RetencionPracticada; factura?: FacturaAgrupada } | null>(null);
 
+  function adjuntoDeFactura(f: FacturaAgrupada, preferida?: RetencionPracticada | null) {
+    const conArchivo = (preferida?.comprobantePath ? preferida : null)
+      ?? [...f.retenciones.values()].find((rv) => !!rv.comprobantePath);
+    if (!conArchivo?.comprobantePath) return null;
+    return {
+      nombre: conArchivo.comprobanteNombre || `Factura ${f.num}`,
+      bucket: 'compras-oc',
+      path: conArchivo.comprobantePath,
+    };
+  }
+
+  function abrirFacturaParaRetener(opts: {
+    f?: FacturaAgrupada;
+    prov?: { nombre: string | null; rif: string | null };
+    r?: RetencionPracticada | null;
+    tipoInicial?: TipoImpuesto;
+    sustituyeAComprobante?: string | null;
+  }) {
+    const { f, prov, r, tipoInicial, sustituyeAComprobante } = opts;
+    const totalBruto = f ? Math.round(f.total * 100) / 100 : (r?.facturaTotal ?? r?.baseImponible ?? 0);
+    const nro = r?.facturaNumero ?? (f && f.num !== '—' ? f.num : null);
+    const adj = f
+      ? adjuntoDeFactura(f, r)
+      : (r?.comprobantePath ? { nombre: r.comprobanteNombre || `Factura ${nro ?? ''}`.trim(), bucket: 'compras-oc', path: r.comprobantePath } : null);
+    setRetenerSobre(null);
+    setRetenerSobreAdjunto(null);
+    setSemillaCompra({
+      direccion: r?.direccion ?? 'practicada',
+      tipoInicial: tipoInicial ?? r?.tipo,
+      tipoDocumento: ((f?.tipoDocumento ?? r?.tipoDocumento ?? 'factura') as SemillaFactura['tipoDocumento']),
+      facturaAfectadaNro: f?.facturaAfectadaNro ?? r?.facturaAfectadaNro ?? null,
+      contraparteId: r?.contraparteId ?? f?.proveedorId ?? null,
+      contraparteNombre: prov?.nombre ?? r?.contraparteNombre ?? null,
+      contraparteRif: prov?.rif ?? r?.contraparteRif ?? null,
+      facturaTotal: totalBruto,
+      iva: r?.impuesto && r.impuesto > 0 ? r.impuesto : null,
+      exento: r?.exento ?? null,
+      baseImponible: r?.baseImponible && r.baseImponible > 0 ? r.baseImponible : totalBruto,
+      moneda: r?.moneda ?? f?.moneda ?? 'Bs',
+      docId: r?.docId ?? f?.docId ?? null,
+      docKind: r?.docKind ?? f?.docKind,
+      facturaNro: nro,
+      facturaControl: r?.facturaControl ?? null,
+      facturaFecha: r?.facturaFecha ?? f?.fecha ?? null,
+      nota: r?.observacion ?? null,
+      adjunto: adj,
+      facturaYaRegistrada: Boolean(r || (f && f.retenciones.size > 0)),
+      sustituyeAComprobante: sustituyeAComprobante ?? null,
+    });
+    setFacturaVarias(true);
+  }
+
   function pedirSubirSoporte(r: RetencionPracticada, factura?: FacturaAgrupada) {
     retencionParaSubirRef.current = { ret: r, factura };
     if (fileInputSoporteRef.current) {
@@ -940,7 +990,14 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
         )}
         {conR10 && <button className="btn btn-ghost" onClick={() => setVerFacturas(true)}>Facturas registradas</button>}
         {canWrite && (
-          <button className="btn btn-primary" onClick={() => setDecisionRetener(true)}
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setSemillaCompra(undefined);
+              setRetenerSobre(null);
+              setRetenerSobreAdjunto(null);
+              setFacturaVarias(true);
+            }}
             title="Practicar retención sobre una factura de compra o registrar comprobante">
             + Retener factura
           </button>
@@ -1158,13 +1215,8 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                                   <span className="lfv8-acciones" style={{ marginTop: '4px' }}>
                                     <button type="button" className="lfv8-mini"
                                       onClick={() => {
-                                        const rExistente = [...f.retenciones.values()][0];
-                                        const retencionConArchivo = [...f.retenciones.values()].find((rv) => !!rv.comprobantePath);
-                                        const retenerAdjunto = retencionConArchivo?.comprobantePath ? {
-                                          nombre: retencionConArchivo.comprobanteNombre || `Factura ${f.num}`,
-                                          bucket: 'compras-oc',
-                                          path: retencionConArchivo.comprobantePath,
-                                        } : null;
+                                        const rExistente = [...f.retenciones.values()].find((rv) => !rv.anulada) ?? [...f.retenciones.values()][0];
+                                        const retenerAdjunto = adjuntoDeFactura(f, rExistente);
                                         if (conFacturaVarias && f.documentoId) {
                                           const retenidoMap: FacturaResumen['retenido'] = {};
                                           for (const [k, rv] of f.retenciones.entries()) {
@@ -1204,27 +1256,11 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                                           setFacturaVarias(true);
                                           return;
                                         }
-                                        const totalRedondeado = Math.round(f.total * 100) / 100;
-                                        setRegistrar({
-                                          direccion: 'practicada',
+                                        abrirFacturaParaRetener({
+                                          f,
+                                          prov,
+                                          r: rExistente,
                                           tipoInicial: t.key as TipoImpuesto,
-                                          contraparteId: f.proveedorId ?? rExistente?.contraparteId,
-                                          contraparteNombre: prov.nombre ?? rExistente?.contraparteNombre,
-                                          contraparteRif: prov.rif ?? rExistente?.contraparteRif,
-                                          total: totalRedondeado,
-                                          facturaTotal: totalRedondeado,
-                                          iva: rExistente?.impuesto && rExistente.impuesto > 0 ? rExistente.impuesto : undefined,
-                                          baseImponible: rExistente?.baseImponible ?? totalRedondeado,
-                                          moneda: f.moneda,
-                                          docId: f.docId,
-                                          docKind: f.docKind,
-                                          codigo: f.doc,
-                                          facturaNumero: f.num !== '—' ? f.num : null,
-                                          facturaControl: rExistente?.facturaControl ?? null,
-                                          facturaFecha: f.fecha ?? null,
-                                          observacion: rExistente?.observacion ?? null,
-                                          adjunto: retenerAdjunto,
-                                          facturaYaRegistrada: f.retenciones.size > 0,
                                         });
                                       }}
                                       title={`Practicar retención de ${t.corto} para la Factura ${f.num}`}>
@@ -1247,7 +1283,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                               <span className="lfv8-acciones">
                                 {canWrite && !r.anulada && est === 'falta' && (
                                   <button type="button" className="lfv8-mini registrar"
-                                    onClick={() => setRegistrar({ direccion: r.direccion, contraparteId: r.contraparteId, contraparteNombre: r.contraparteNombre, contraparteRif: r.contraparteRif })}>
+                                    onClick={() => abrirFacturaParaRetener({ f, prov, r })}>
                                     Registrar
                                   </button>
                                 )}
@@ -1275,25 +1311,10 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                                     type="button"
                                     className="lfv8-mini registrar"
                                     onClick={() => {
-                                      setRegistrar({
-                                        direccion: r.direccion,
-                                        tipoInicial: r.tipo,
-                                        contraparteId: r.contraparteId ?? f.proveedorId,
-                                        contraparteNombre: r.contraparteNombre ?? prov.nombre,
-                                        contraparteRif: r.contraparteRif ?? prov.rif,
-                                        facturaNumero: r.facturaNumero ?? (f.num !== '—' ? f.num : null),
-                                        facturaControl: r.facturaControl,
-                                        facturaFecha: r.facturaFecha ?? f.fecha,
-                                        baseImponible: r.baseImponible || f.total,
-                                        facturaTotal: r.facturaTotal ?? f.total,
-                                        iva: r.impuesto,
-                                        sinDerechoCreditoIva: r.sinDerechoCreditoIva,
-                                        total: f.total,
-                                        moneda: r.moneda,
-                                        docId: r.docId ?? f.docId,
-                                        docKind: r.docKind ?? f.docKind,
-                                        codigo: r.docCodigo ?? f.doc,
-                                        porcentaje: r.porcentaje,
+                                      abrirFacturaParaRetener({
+                                        f,
+                                        prov,
+                                        r,
                                         sustituyeAComprobante: r.numeroComprobante,
                                       });
                                     }}
@@ -1539,24 +1560,8 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
                       className="lfv8-mini registrar"
                       style={{ marginLeft: '.35rem', verticalAlign: 'middle', padding: '0 .4rem', fontSize: '.7rem' }}
                       onClick={() => {
-                        setRegistrar({
-                          direccion: r.direccion,
-                          tipoInicial: r.tipo,
-                          contraparteId: r.contraparteId,
-                          contraparteNombre: r.contraparteNombre,
-                          contraparteRif: r.contraparteRif,
-                          facturaNumero: r.facturaNumero,
-                          facturaControl: r.facturaControl,
-                          facturaFecha: r.facturaFecha,
-                          baseImponible: r.baseImponible,
-                          facturaTotal: r.facturaTotal,
-                          iva: r.impuesto,
-                          sinDerechoCreditoIva: r.sinDerechoCreditoIva,
-                          moneda: r.moneda,
-                          docId: r.docId,
-                          docKind: r.docKind,
-                          codigo: r.docCodigo,
-                          porcentaje: r.porcentaje,
+                        abrirFacturaParaRetener({
+                          r,
                           sustituyeAComprobante: r.numeroComprobante,
                         });
                       }}
@@ -1713,75 +1718,6 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
         </Modal>
       )}
 
-      {decisionRetener && (
-        <Modal title="¿Qué deseas retener?" compact onClose={() => setDecisionRetener(false)}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '.75rem', padding: '.4rem 0' }}>
-            <button
-              type="button"
-              className="card"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '.35rem',
-                padding: '1rem',
-                textAlign: 'left',
-                border: '1.5px solid var(--primary)',
-                background: 'rgba(245, 158, 11, 0.05)',
-                cursor: 'pointer',
-                borderRadius: '8px',
-                transition: 'border-color .15s ease',
-              }}
-              onClick={() => {
-                setDecisionRetener(false);
-                setFacturaVarias(true);
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontWeight: 700, fontSize: '.98rem', color: 'var(--text-normal)' }}>
-                <span>📄</span>
-                <span>Factura de una compra o servicio (Practicada)</span>
-              </div>
-              <small className="muted" style={{ lineHeight: 1.4 }}>
-                Practicar retención fiscal (IVA, ISLR, ISAE) a un proveedor sobre una factura de compra. Vinculable a Orden de Compra (OC), Buzón Móvil o compra directa.
-              </small>
-            </button>
-
-            <button
-              type="button"
-              className="card"
-              style={{
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '.35rem',
-                padding: '1rem',
-                textAlign: 'left',
-                border: '1px solid var(--border)',
-                background: 'rgba(255, 255, 255, 0.02)',
-                cursor: 'pointer',
-                borderRadius: '8px',
-                transition: 'border-color .15s ease',
-              }}
-              onClick={() => {
-                setDecisionRetener(false);
-                setRegistrar({});
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '.5rem', fontWeight: 700, fontSize: '.98rem', color: 'var(--text-normal)' }}>
-                <span>📥</span>
-                <span>Registrar retención ya hecha / recibida</span>
-              </div>
-              <small className="muted" style={{ lineHeight: 1.4 }}>
-                Registrar un comprobante ya emitido o una retención que nos practicó un cliente sobre ventas para alimentar el Libro Fiscal.
-              </small>
-            </button>
-          </div>
-        </Modal>
-      )}
-
-      {registrar && (
-        <RegistrarRetencionModal semilla={registrar} actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto} empresaId={empresaId} empresaFicha={empresaFicha}
-          onClose={() => setRegistrar(null)}
-          onHecho={async () => { setRegistrar(null); await reload().catch(() => { /* se reintenta al filtrar */ }); }} />
-      )}
       {facturaVarias && (
         <RegistrarFacturaRetencion actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto} empresaId={empresaId} empresaFicha={empresaFicha}
           colaPendientes={colaPendientes} directosExtra={directosExtra}

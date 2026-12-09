@@ -131,6 +131,12 @@ export interface SemillaFactura {
   tipoInicial?: TipoImpuesto;
   /** R10: retener después sobre esta factura ya registrada (desde «Facturas registradas»). */
   documento?: FacturaResumen | null;
+  /** Cuando la factura ya existe en el módulo y se le agrega otro impuesto o se reemite una anulada. */
+  facturaYaRegistrada?: boolean;
+  /** Nota u observación heredada (p. ej. al agregar impuesto faltante o reemitir). */
+  nota?: string | null;
+  /** Número de comprobante anulado al que sustituye la reemisión. */
+  sustituyeAComprobante?: string | null;
 }
 
 interface LineaUI {
@@ -196,6 +202,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   directosExtra?: Map<string, DatosDirectoExtra>;
 }) {
   const [configBase, setConfigBase] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
+  const [configCargada, setConfigCargada] = useState(false);
   // Con R3, los valores (UT, % del IVA) de la fecha de la factura; sin R3, los de Parámetros.
   const [config, setConfig] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [avisoFecha, setAvisoFecha] = useState<string | null>(null);
@@ -220,7 +227,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // - espera_reintegro: Pago completo al 100% al proveedor (espera reembolso post-pago, genera reintegro pendiente).
   const [modalidadLiquidacion, setModalidadLiquidacion] = useState<'deduccion_pago' | 'espera_reintegro'>('deduccion_pago');
 
-  const [direccion, setDireccion] = useState<DireccionRetencion>(OFRECER_DIRECCION ? (s.direccion ?? 'practicada') : 'practicada');
+  const [direccion, setDireccion] = useState<DireccionRetencion>(s.direccion ?? 'practicada');
   const verProveedores = usePermissions().can('proveedores');
   const [proveedorId, setProveedorId] = useState(s.contraparteId ?? '');
   const [contraparte, setContraparte] = useState(s.contraparteNombre ?? '');
@@ -249,7 +256,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   );
   const [exentoStr, setExentoStr] = useState(s.exento != null ? numeroATexto(s.exento) : '');
   const [confirmarIvaBajo, setConfirmarIvaBajo] = useState(false);
-  const [nota, setNota] = useState('');
+  const [nota, setNota] = useState(() => {
+    const prefijo = s.sustituyeAComprobante ? `Sustituye al comprobante anulado N° ${s.sustituyeAComprobante}.` : '';
+    const obs = s.nota?.trim() || '';
+    if (prefijo && obs && !obs.includes(s.sustituyeAComprobante!)) return `${prefijo} ${obs}`;
+    return prefijo || obs;
+  });
   // R10: la factura sola (sin líneas, queda pendiente) y retener después sobre una ya registrada.
   const [conR10, setConR10] = useState(false);
   const [documento, setDocumento] = useState<FacturaResumen | null>(null);
@@ -281,8 +293,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [soporteActivo]);
 
   const [modoOrigen, setModoOrigen] = useState<'oc' | 'buzon' | 'manual'>(() => {
-    if (empresaFicha || s.buzonId) return 'buzon';
-    if (s.docKind === 'compra_directa' || s.docKind === 'servicio_directo') return 'manual';
+    if (s.buzonId) return 'buzon';
+    if (s.facturaYaRegistrada || s.docKind === 'compra_directa' || s.docKind === 'servicio_directo' || s.docKind === 'manual') return 'manual';
+    if (empresaFicha) return 'buzon';
     if (s.docKind === 'oc' || s.docId) return 'oc';
     return 'oc';
   });
@@ -771,7 +784,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       .then(([c, cs, ps]) => {
         // Multi-empresa: una empresa NO-GT trae su régimen y % de su ficha.
         const base = empresaFicha ? configDesdeFicha(c, empresaFicha) : c;
-        setConfigBase(base); setConfig(base); setConceptos(cs);
+        setConfigBase(base); setConfig(base); setConfigCargada(true); setConceptos(cs);
         const activos = ps.filter((p) => p.estado === 'activo');
         setProveedores(activos);
         const p = s.contraparteId ? activos.find((x) => x.id === s.contraparteId) : null;
@@ -1029,7 +1042,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   // Gobernanza estricta de Parámetros: en retenciones practicadas, los impuestos no autorizados se purgan
   useEffect(() => {
-    if (direccion !== 'practicada') return;
+    if (direccion !== 'practicada' || !configCargada) return;
     setLineas((prev) => {
       const validas = prev.filter((l) => puedePracticarEmpresa(l.tipo, configEfectiva));
       if (validas.length > 0 && validas.length === prev.length) return prev;
@@ -1047,7 +1060,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         ivaStr: ivaFacturaStr || '0',
       })];
     });
-  }, [configEfectiva, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr, rif, conceptos]);
+  }, [configEfectiva, configCargada, puedePracticarEmpresa, direccion, baseNetaGravable, ivaFacturaStr, rif, conceptos]);
 
   const tiposLineas = lineas.map((l) => l.tipo).join(',');
   useEffect(() => {
@@ -1178,7 +1191,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   // Una practicada sin OC, servicio ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
   const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && origenSeleccionado));
-  const sinDocumento = direccion === 'practicada' && !tieneDocVinculado;
+  const sinDocumento = direccion === 'practicada' && !tieneDocVinculado && !s.facturaYaRegistrada;
   const rifMal = rif.trim() !== '' && !rifValido(rif);
   // D43: el mensaje dice cuál RIF y dónde se corrige (practicada: en la ficha del proveedor).
   const textoRif = rifMal ? textoRifInvalido({ direccion, rif, nombre: contraparte }) : null;
@@ -1365,7 +1378,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
       const finalDocId = modoOrigen === 'oc' && origenSeleccionado
         ? origenSeleccionado.docId
-        : modoOrigen === 'manual'
+        : (modoOrigen === 'manual' || s.facturaYaRegistrada)
           ? s.docId ?? null
           : null;
 
@@ -1461,7 +1474,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       // El buzón guarda en un bucket distinto: conservar también el respaldo en
       // las líneas permite abrirlo desde Control después de terminar el registro.
       let respaldo = archivoFactura;
-      if (!respaldo && buzonSeleccionadaId && soporteActivo) {
+      if (!respaldo && (buzonSeleccionadaId || (soporteActivo && soporteActivo.bucket !== 'compras-oc')) && soporteActivo) {
         const url = await urlFacturaDeOrigen(soporteActivo);
         const respuesta = await fetch(url);
         if (!respuesta.ok) throw new Error('No se pudo leer el archivo de la factura del buzón. Revisa la conexión y vuelve a intentar.');
@@ -1482,6 +1495,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           }
         } catch {
           toast('La retención se guardó, pero no se pudo adjuntar la factura a todos los impuestos. El original sigue en el buzón; adjúntalo desde Control de Retenciones.', 'error');
+        }
+      } else if (soporteActivo?.path && soporteActivo.bucket === 'compras-oc' && res.lineas?.length) {
+        try {
+          await vincularComprobanteExistente(res.lineas.map((l) => l.id), soporteActivo.path, soporteActivo.nombre);
+        } catch {
+          toast('La retención se guardó, pero no se pudo vincular el archivo de la factura ya cargada. Adjúntalo desde Control de Retenciones.', 'error');
         }
       }
       notify(`${etiquetaDoc} · ${res.lineas.length} línea(s) retenida(s) · ${money(totalRetenido, moneda)}`, 'success', { link: '#/app/retenciones' });
@@ -1631,7 +1650,25 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       )}
 
       {/* ── 1. Origen y Vinculación con OC / Buzón ── */}
-      {direccion === 'practicada' && !documento && (
+      {s.facturaYaRegistrada && !documento && (
+        <div style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '.5rem',
+          padding: '.55rem .85rem',
+          borderRadius: '8px',
+          background: 'rgba(34, 197, 94, 0.08)',
+          border: '1px solid rgba(34, 197, 94, 0.3)',
+          marginBottom: '.75rem',
+          fontSize: '.82rem',
+        }}>
+          <span>✓</span>
+          <span>
+            <strong>Factura {facturaNro || ''} ya registrada en el sistema:</strong> no necesitas volver a indicar su origen{soporteActivo ? ' ni recargar el archivo' : ''}; solo confirma la retención solicitada.
+          </span>
+        </div>
+      )}
+      {direccion === 'practicada' && !documento && !s.facturaYaRegistrada && (
         <div className="card" style={{ marginBottom: '.75rem', background: 'rgba(255, 255, 255, 0.02)', borderColor: 'var(--border)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.4rem', flexWrap: 'wrap', gap: '.4rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
