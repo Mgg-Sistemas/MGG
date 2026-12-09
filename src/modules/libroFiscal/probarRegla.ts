@@ -75,6 +75,8 @@ export function loQueUsa(regla: Pick<Regla, 'pasos' | 'condiciones'>): { paramet
   return { parametros: [...parametros], clasificacion, tarifas: [...tarifas] };
 }
 
+export const reglaUsaClasificacion = (regla: Pick<Regla, 'pasos' | 'condiciones'>): boolean => Boolean(loQueUsa(regla).clasificacion);
+
 /** El contexto del motor con lo escrito y los datos de la fecha. */
 export function contextoDePrueba(e: EntradaPrueba, d: DatosPrueba): ContextoCalculo {
   return {
@@ -190,27 +192,43 @@ export async function cargarDatosPrueba(regla: Regla, e: EntradaPrueba): Promise
 
   let valorClasificacion: DatosPrueba['valorClasificacion'] = null;
   if (usa.clasificacion && e.codigo && (await tablaDisponible('retencion_clasificaciones'))) {
-    const { data: k, error: errK } = await supabase.from('retencion_clasificaciones').select('id').eq('clave', usa.clasificacion).maybeSingle();
-    if (errK) throw errorRetencion(errK, 'No se pudo consultar la clasificación.');
-    const { data: c, error: errC } = k ? await supabase.from('retencion_clasificacion_codigos').select('id').eq('clasificacion_id', (k as { id: string }).id).eq('codigo', e.codigo).maybeSingle() : { data: null, error: null };
-    if (errC) throw errorRetencion(errC, 'No se pudo consultar el código de clasificación.');
-    if (c) {
-      const { data: v, error: errV } = await supabase.rpc('retencion_clasificacion_valor', { p_codigo_id: (c as { id: string }).id, p_sujeto: e.sujeto, p_fecha: e.fecha });
-      if (errV) throw errorRetencion(errV, 'No se pudo consultar el valor vigente del código.');
-      const fila = (Array.isArray(v) ? v[0] : v) as Record<string, unknown> | undefined;
-      if (fila) {
-        valorClasificacion = {
-          pct: fila.pct == null ? null : Number(fila.pct), basePct: Number(fila.base_pct ?? 100),
-          minimo: fila.minimo == null ? null : Number(fila.minimo), minimoUnidad: (fila.minimo_unidad as 'UT' | 'Bs' | 'MMV' | null) ?? null,
-          sustraendoFactor: fila.sustraendo_factor == null ? null : Number(fila.sustraendo_factor),
-        };
-        // R5: si el valor usa una tarifa por tramos, sus tramos publicados a la fecha.
-        if (fila.tarifa_id && valorClasificacion) {
-          const { listTarifas, versionAplicable } = await import('./tarifas.repository');
-          const t = (await listTarifas()).find((x) => x.id === String(fila.tarifa_id));
-          const v = t ? versionAplicable(t, e.fecha) : null;
-          valorClasificacion.tarifa = t && v ? { tramos: v.tramos, unidad: t.unidad } : null;
+    if (await tablaDisponible('retencion_clasificacion_codigos')) {
+      const { data: k, error: errK } = await supabase.from('retencion_clasificaciones').select('id').eq('clave', usa.clasificacion).maybeSingle();
+      if (errK) throw errorRetencion(errK, 'No se pudo consultar la clasificación.');
+      const { data: c, error: errC } = k ? await supabase.from('retencion_clasificacion_codigos').select('id').eq('clasificacion_id', (k as { id: string }).id).eq('codigo', e.codigo).maybeSingle() : { data: null, error: null };
+      if (errC) throw errorRetencion(errC, 'No se pudo consultar el código de clasificación.');
+      if (c) {
+        const { data: v, error: errV } = await supabase.rpc('retencion_clasificacion_valor', { p_codigo_id: (c as { id: string }).id, p_sujeto: e.sujeto, p_fecha: e.fecha });
+        if (errV) throw errorRetencion(errV, 'No se pudo consultar el valor vigente del código.');
+        const fila = (Array.isArray(v) ? v[0] : v) as Record<string, unknown> | undefined;
+        if (fila) {
+          valorClasificacion = {
+            pct: fila.pct == null ? null : Number(fila.pct), basePct: Number(fila.base_pct ?? 100),
+            minimo: fila.minimo == null ? null : Number(fila.minimo), minimoUnidad: (fila.minimo_unidad as 'UT' | 'Bs' | 'MMV' | null) ?? null,
+            sustraendoFactor: fila.sustraendo_factor == null ? null : Number(fila.sustraendo_factor),
+          };
+          // R5: si el valor usa una tarifa por tramos, sus tramos publicados a la fecha.
+          if (fila.tarifa_id && valorClasificacion) {
+            const { listTarifas, versionAplicable } = await import('./tarifas.repository');
+            const t = (await listTarifas()).find((x) => x.id === String(fila.tarifa_id));
+            const v = t ? versionAplicable(t, e.fecha) : null;
+            valorClasificacion.tarifa = t && v ? { tramos: v.tramos, unidad: t.unidad } : null;
+          }
         }
+      }
+    } else if (await tablaDisponible('retencion_clasificacion_filas')) {
+      const { codigosDeEnte, listClasificaciones, listCodigos, valorVigenteCodigo } = await import('./clasificaciones.repository');
+      const todas = await listClasificaciones();
+      const matchCl = todas.find((k) => k.activo && (k.clave === usa.clasificacion || k.enteId === usa.clasificacion || k.impuestoClave?.toUpperCase() === regla.impuestoClave?.toUpperCase()));
+      const cods = matchCl ? await listCodigos(matchCl.id) : (regla.impuestoClave === 'MUNICIPAL' ? await codigosDeEnte('alcaldia_caroni') : []);
+      const codObj = cods.find((x) => x.codigo.toUpperCase() === String(e.codigo).toUpperCase());
+      const val = codObj ? valorVigenteCodigo(codObj.valores, e.sujeto, e.fecha) ?? codObj.valores[0] ?? null : null;
+      if (val) {
+        valorClasificacion = {
+          pct: val.pct, basePct: val.basePct,
+          minimo: val.minimo, minimoUnidad: val.minimoUnidad,
+          sustraendoFactor: val.sustraendoFactor,
+        };
       }
     }
   }

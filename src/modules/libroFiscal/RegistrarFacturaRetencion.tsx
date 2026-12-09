@@ -44,6 +44,14 @@ import { pendientesComoTipos, r10Disponible, retenerDespues, type FacturaResumen
 import { avisoEntregaIvaTardia, avisoIvaPareceAlicuota, avisoRetenidoSuperaBase, avisoTotalPareceSubtotal, errorBaseIncluyeIvaDecreto1808, errorDesgloseExcedeTotal, faltaEnBaseImponible, faltaEnDatosFactura, faltaEnFechaEntrega, faltaEnFechaRetencion, faltaEnTotalFactura } from './facturaDocumento';
 import { r7Disponible } from './reglas.repository';
 import { calcularConReglaVigente, columnasDeRegla, type CalculoConRegla } from './reglaRegistro';
+import {
+  conceptoIdParaActividadProveedor,
+  conceptosMunicipalesDeOrdenanza,
+  fusionarConceptosConOrdenanza,
+  type ConceptoOrdenanza,
+} from './clasificaciones.repository';
+import { listActividades, type ActividadContraparte } from './perfilesFiscales.repository';
+import { reglaUsaClasificacion } from './probarRegla';
 import { useDescartar } from './confirmarDescartar';
 import {
   cargarDatosDirectosPorIds, cargarSemillaDeFacturaOrigen, facturasPorRegistrar, urlFacturaDeOrigen,
@@ -208,7 +216,14 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [avisoFecha, setAvisoFecha] = useState<string | null>(null);
   // R6: los supuestos del IVA vigentes a la fecha de la factura; null = sin R6, las 5 casillas fijas.
   const [supuestosIva, setSupuestosIva] = useState<Supuesto[] | null>(null);
-  const [conceptos, setConceptos] = useState<ConceptoRetencion[]>([]);
+  const [conceptosBase, setConceptosBase] = useState<ConceptoRetencion[]>([]);
+  const [conceptosOrdenanza, setConceptosOrdenanza] = useState<ConceptoOrdenanza[]>([]);
+  const conceptos = useMemo(
+    () => fusionarConceptosConOrdenanza(conceptosBase, conceptosOrdenanza),
+    [conceptosBase, conceptosOrdenanza],
+  );
+  const [actividadesProveedor, setActividadesProveedor] = useState<ActividadContraparte[]>([]);
+  const lastMunicipalAutoRef = useRef<{ proveedorId: string; conceptoId: string } | null>(null);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -508,9 +523,22 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     });
   }, [comprasYServicios, proveedorId, proveedores, contraparte]);
 
-  function sugerirConceptoParaLinea(cs: ConceptoRetencion[], tipo: TipoImpuesto, sujeto: SujetoRetenido): string {
+  function sugerirConceptoParaLinea(
+    cs: ConceptoRetencion[],
+    tipo: TipoImpuesto,
+    sujeto: SujetoRetenido,
+    actividades: ActividadContraparte[] = actividadesProveedor,
+  ): string {
+    if (tipo === 'municipal') {
+      const porActividad = conceptoIdParaActividadProveedor(cs, tipo, actividades);
+      if (porActividad) return porActividad;
+    }
     const candidatos = cs.filter((c) => c.tipo === tipo && c.activo !== false && (c.sujeto === sujeto || c.sujeto === 'todos'));
     if (!candidatos.length) return '';
+    if (tipo === 'municipal') {
+      const generico = candidatos.find((c) => !c.esActividadOrdenanza);
+      if (generico) return generico.id;
+    }
     if (tipo === 'islr') {
       const serv2 = candidatos.find((c) => (c.codigo?.includes('054') || c.nombre.toLowerCase().includes('servicio')) && c.porcentaje === 2);
       if (serv2) return serv2.id;
@@ -784,7 +812,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       .then(([c, cs, ps]) => {
         // Multi-empresa: una empresa NO-GT trae su régimen y % de su ficha.
         const base = empresaFicha ? configDesdeFicha(c, empresaFicha) : c;
-        setConfigBase(base); setConfig(base); setConfigCargada(true); setConceptos(cs);
+        setConfigBase(base); setConfig(base); setConfigCargada(true); setConceptosBase(cs);
         const activos = ps.filter((p) => p.estado === 'activo');
         setProveedores(activos);
         const p = s.contraparteId ? activos.find((x) => x.id === s.contraparteId) : null;
@@ -807,6 +835,59 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       .catch((e) => setError(e instanceof Error ? `No se pudo leer la configuración: ${e.message}` : 'No se pudo leer la configuración.'));
     r7Disponible().then(setConR7).catch(() => setConR7(false));
   }, [s.contraparteId, empresaFicha]);
+
+  // Cargar actividades económicas de la ordenanza municipal vigente (ej. Caroní ISAE 0.25%-5%).
+  useEffect(() => {
+    let vivo = true;
+    const fechaVig = /^\d{4}-\d{2}-\d{2}$/.test(facturaFecha) ? facturaFecha : undefined;
+    conceptosMunicipalesDeOrdenanza(configEfectiva.municipio, fechaVig)
+      .then((xs) => { if (vivo) setConceptosOrdenanza(xs); })
+      .catch(() => { if (vivo) setConceptosOrdenanza([]); });
+    return () => { vivo = false; };
+  }, [configEfectiva.municipio, facturaFecha]);
+
+  // Cargar actividades fiscales del proveedor seleccionado para preseleccionar su % ISAE real.
+  useEffect(() => {
+    if (direccion !== 'practicada' || !proveedorId) {
+      setActividadesProveedor([]);
+      return;
+    }
+    let vivo = true;
+    listActividades(proveedorId)
+      .then((xs) => { if (vivo) setActividadesProveedor(xs); })
+      .catch(() => { if (vivo) setActividadesProveedor([]); });
+    return () => { vivo = false; };
+  }, [direccion, proveedorId]);
+
+  // Al cargar el proveedor o su actividad de ordenanza, asignar automáticamente el concepto ISAE correspondiente.
+  useEffect(() => {
+    if (direccion !== 'practicada') return;
+    const matchId = conceptoIdParaActividadProveedor(conceptos, 'municipal', actividadesProveedor);
+    const genericoId = conceptos.find((c) => c.tipo === 'municipal' && c.activo !== false && !c.esActividadOrdenanza)?.id ?? '';
+    const cambioProveedor = lastMunicipalAutoRef.current?.proveedorId !== proveedorId;
+    const destino = matchId || (cambioProveedor ? genericoId : '');
+    if (!destino) {
+      if (cambioProveedor) lastMunicipalAutoRef.current = { proveedorId, conceptoId: '' };
+      return;
+    }
+    setLineas((xs) => {
+      let huboCambio = false;
+      const sig = xs.map((l) => {
+        if (l.tipo !== 'municipal') return l;
+        const esManualOtro = Boolean(
+          l.conceptoId
+          && l.conceptoId.startsWith('ordenanza:')
+          && !cambioProveedor
+          && l.conceptoId !== lastMunicipalAutoRef.current?.conceptoId,
+        );
+        if (esManualOtro || l.conceptoId === destino) return l;
+        huboCambio = true;
+        return { ...l, conceptoId: destino };
+      });
+      return huboCambio ? sig : xs;
+    });
+    lastMunicipalAutoRef.current = { proveedorId, conceptoId: destino };
+  }, [direccion, proveedorId, actividadesProveedor, conceptos]);
 
   // Al abrir se ofrece la BCV de hoy; al indicar fecha se consulta la de la factura.
   useEffect(() => {
@@ -1151,6 +1232,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const hoy = calculoHoyDe(l);
     const rc = reglas[l.id];
     if (!rc || direccion !== 'practicada') return hoy;
+    const conceptoLinea = conceptos.find((c) => c.id === l.conceptoId) ?? null;
+    if (l.tipo === 'municipal' && conceptoLinea?.esActividadOrdenanza && !reglaUsaClasificacion(rc.regla)) {
+      return hoy;
+    }
     const r = rc.resultado;
     const cual = `regla «${rc.regla.nombre}» (versión ${rc.regla.version})`;
     return {
@@ -1165,7 +1250,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       porcentaje: r.pct ?? 0, sustraendo: r.sustraendo, montoRetenido: r.monto,
       explicacion: r.aplica ? `Calculado con la ${cual}, vigente al ${fechaCorta(facturaFecha)}.` : `No se retiene según la ${cual}: ${r.motivo ?? 'sin motivo'}.`,
     };
-  }, [calculoHoyDe, reglas, direccion, facturaFecha]);
+  }, [calculoHoyDe, reglas, direccion, facturaFecha, conceptos]);
 
   const montoDe = useCallback((l: LineaUI): number => (esManual
     // Vacío = el calculado; «0» escrito = 0 (y pide el motivo del 0 %). Lo ilegible lo frena «ilegibles».
@@ -1432,6 +1517,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const lineasNuevas: LineaFacturaNueva[] = lineas.map((l) => {
         const calc = calculoDe(l);
         const monto = montoDe(l);
+        const conceptoLinea = conceptos.find((c) => c.id === l.conceptoId) ?? null;
         return {
           tipo: l.tipo,
           base: esManual ? nDec(l.baseStr) : calc.baseImponible,
@@ -1457,9 +1543,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           tasa: moneda === 'Bs' ? null : tasa,
           baseBs: enBolivares(esManual ? nDec(l.baseStr) : calc.baseImponible, moneda, tasa) || null,
           montoBs: enBolivares(monto, moneda, tasa) || null,
-          conceptoId: l.conceptoId || null,
-          conceptoCodigo: l.tipo === 'islr' ? (l.conceptoId.split(':')[0] || null) : null,
-          conceptoNombre: conceptos.find((c) => c.id === l.conceptoId)?.nombre ?? null,
+          conceptoId: conceptoLinea?.esActividadOrdenanza ? null : (l.conceptoId || null),
+          conceptoCodigo: l.tipo === 'islr'
+            ? (conceptoLinea?.codigo || l.conceptoId.split(':')[0] || null)
+            : (l.tipo === 'municipal' ? (conceptoLinea?.codigo || null) : null),
+          conceptoNombre: conceptoLinea?.nombre ?? null,
           // El ISAE es del municipio de la empresa (antes llegaba null).
           municipio: municipioDeLinea(l.tipo, configEfectiva),
           descripcion: l.descripcion.trim() || null,
@@ -3052,11 +3140,23 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 )}
                 {l.tipo !== 'iva' && l.tipo !== 'igtf' && (
                   <div className="form-row" style={{ margin: 0, flex: '2 1 200px' }}>
-                    <label>Concepto de retención</label>
+                    <label>{l.tipo === 'municipal' ? 'Actividad económica (ordenanza)' : 'Concepto de retención'}</label>
                     <select className="select" value={l.conceptoId} onChange={(e) => setLinea(l.id, { conceptoId: e.target.value })}>
-                      <option value="">— Seleccionar concepto —</option>
+                      <option value="">— Seleccionar {l.tipo === 'municipal' ? 'actividad' : 'concepto'} —</option>
                       {conceptosDeLinea(l).map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>)}
                     </select>
+                    {l.tipo === 'municipal' && direccion === 'practicada' && (() => {
+                      const sel = conceptos.find((c) => c.id === l.conceptoId);
+                      const sinMatch = proveedorId && !conceptoIdParaActividadProveedor(conceptos, 'municipal', actividadesProveedor);
+                      if (sinMatch && !sel?.esActividadOrdenanza) {
+                        return (
+                          <small className="hint" style={{ color: 'var(--warning)' }}>
+                            El proveedor no tiene actividad de ordenanza asignada en su perfil fiscal; selecciona la actividad correspondiente para aplicar su alícuota real.
+                          </small>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 )}
                 <div className="form-row" style={{ margin: 0, flex: '1 1 150px' }}>

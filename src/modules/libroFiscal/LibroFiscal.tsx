@@ -45,6 +45,14 @@ import { ParametrosFirmaSello } from './ParametrosFirmaSello';
 import { ParametrosPerfiles } from './ParametrosPerfiles';
 import { ParametrosRegimen } from './ParametrosRegimen';
 import { configConRegimenEfectivo, usePuedePracticarEmpresa } from './practicaEmpresa';
+import {
+  conceptoIdParaActividadProveedor,
+  conceptosMunicipalesDeOrdenanza,
+  fusionarConceptosConOrdenanza,
+  type ConceptoOrdenanza,
+} from './clasificaciones.repository';
+import { listActividades, type ActividadContraparte } from './perfilesFiscales.repository';
+import { reglaUsaClasificacion } from './probarRegla';
 import { completarRif, formatearRif, rifValido } from '@/shared/lib/rif';
 import { rutaFichaProveedor, textoRifInvalido } from './mensajeRif';
 import { EMPRESA_RIF } from '@/shared/lib/empresa';
@@ -1843,7 +1851,13 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
   useEffect(() => { r7Disponible().then(setConR7).catch(() => setConR7(false)); }, []);
   const [reglaCalc, setReglaCalc] = useState<CalculoConRegla | null>(null);
   const [avisoRegla, setAvisoRegla] = useState<string | null>(null);
-  const [conceptos, setConceptos] = useState<ConceptoRetencion[]>([]);
+  const [conceptosBase, setConceptosBase] = useState<ConceptoRetencion[]>([]);
+  const [conceptosOrdenanza, setConceptosOrdenanza] = useState<ConceptoOrdenanza[]>([]);
+  const conceptos = useMemo(
+    () => fusionarConceptosConOrdenanza(conceptosBase, conceptosOrdenanza),
+    [conceptosBase, conceptosOrdenanza],
+  );
+  const [actividadesProveedor, setActividadesProveedor] = useState<ActividadContraparte[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
 
   const [direccion, setDireccion] = useState<DireccionRetencion>(OFRECER_DIRECCION ? (semilla.direccion ?? 'practicada') : 'practicada');
@@ -1958,7 +1972,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     void Promise.all([getConfigRetencion(), listConceptos(true), listProveedores()])
       .then(([c, cs, ps]) => {
         // Multi-empresa: una empresa NO-GT trae su régimen y % de su ficha.
-        setConfig(empresaFicha ? configDesdeFicha(c, empresaFicha) : c); setConceptos(cs);
+        setConfig(empresaFicha ? configDesdeFicha(c, empresaFicha) : c); setConceptosBase(cs);
         const activos = ps.filter((p) => p.estado === 'activo');
         setProveedores(activos);
         if (semilla.contraparteId) {
@@ -2072,7 +2086,30 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
 
   const conceptosDelTipo = useMemo(() => conceptos.filter((c) =>
     c.tipo === tipo && (c.sujeto === sujeto || c.sujeto === 'todos')), [conceptos, tipo, sujeto]);
-  useEffect(() => { setConceptoId(conceptosDelTipo[0]?.id ?? ''); }, [conceptosDelTipo]);
+  const lastMunicipalAutoModalRef = useRef<{ proveedorId: string; conceptoId: string } | null>(null);
+  useEffect(() => {
+    if (tipo === 'municipal' && direccion === 'practicada') {
+      const matchId = conceptoIdParaActividadProveedor(conceptosDelTipo, 'municipal', actividadesProveedor);
+      const genericoId = conceptosDelTipo.find((c) => !c.esActividadOrdenanza)?.id ?? conceptosDelTipo[0]?.id ?? '';
+      const cambioProveedor = lastMunicipalAutoModalRef.current?.proveedorId !== proveedorId;
+      const destino = matchId || (cambioProveedor ? genericoId : '');
+      setConceptoId((prev) => {
+        const valido = conceptosDelTipo.some((c) => c.id === prev);
+        const esManualOtro = Boolean(
+          valido
+          && prev.startsWith('ordenanza:')
+          && !cambioProveedor
+          && prev !== lastMunicipalAutoModalRef.current?.conceptoId,
+        );
+        if (esManualOtro) return prev;
+        if (destino) return destino;
+        return valido ? prev : genericoId;
+      });
+      lastMunicipalAutoModalRef.current = { proveedorId, conceptoId: destino || genericoId };
+      return;
+    }
+    setConceptoId((prev) => (conceptosDelTipo.some((c) => c.id === prev) ? prev : (conceptosDelTipo[0]?.id ?? '')));
+  }, [conceptosDelTipo, tipo, direccion, proveedorId, actividadesProveedor]);
   const concepto = conceptosDelTipo.find((c) => c.id === conceptoId) ?? null;
 
   const esEspecialEmpresa = empresaFicha ? Boolean(empresaFicha.esContribuyenteEspecial) : config.esContribuyenteEspecial === true;
@@ -2080,6 +2117,29 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     () => configConRegimenEfectivo(config, puedePracticarEmpresa, esEspecialEmpresa),
     [config, puedePracticarEmpresa, esEspecialEmpresa],
   );
+
+  // Cargar actividades económicas de la ordenanza municipal vigente (ej. Caroní ISAE 0.25%-5%).
+  useEffect(() => {
+    let vivo = true;
+    const fechaVig = /^\d{4}-\d{2}-\d{2}$/.test(facturaFecha) ? facturaFecha : undefined;
+    conceptosMunicipalesDeOrdenanza(configEfectiva.municipio, fechaVig)
+      .then((xs) => { if (vivo) setConceptosOrdenanza(xs); })
+      .catch(() => { if (vivo) setConceptosOrdenanza([]); });
+    return () => { vivo = false; };
+  }, [configEfectiva.municipio, facturaFecha]);
+
+  // Cargar las actividades económicas del proveedor seleccionado para preseleccionar su % ISAE real.
+  useEffect(() => {
+    if (direccion !== 'practicada' || !proveedorId) {
+      setActividadesProveedor([]);
+      return;
+    }
+    let vivo = true;
+    listActividades(proveedorId)
+      .then((xs) => { if (vivo) setActividadesProveedor(xs); })
+      .catch(() => { if (vivo) setActividadesProveedor([]); });
+    return () => { vivo = false; };
+  }, [direccion, proveedorId]);
 
   // Cuando la practica la empresa, el sistema calcula. Cuando se la
   // practicaron, el número ya está en el comprobante: se copia, no se inventa.
@@ -2119,6 +2179,9 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
   // La regla manda sobre el cálculo de hoy solo cuando hay una vigente que aplica.
   const calculo: CalculoRetencion = useMemo(() => {
     if (!reglaCalc) return calculoHoy;
+    if (tipo === 'municipal' && concepto?.esActividadOrdenanza && !reglaUsaClasificacion(reglaCalc.regla)) {
+      return calculoHoy;
+    }
     const r = reglaCalc.resultado;
     const cual = `regla «${reglaCalc.regla.nombre}» (versión ${reglaCalc.regla.version})`;
     return {
@@ -2134,7 +2197,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       sustraendo: r.sustraendo, montoRetenido: r.monto,
       explicacion: r.aplica ? `Calculado con la ${cual}, vigente al ${fechaCorta(facturaFecha)}.` : `No se retiene según la ${cual}: ${r.motivo ?? 'sin motivo'}.`,
     };
-  }, [calculoHoy, reglaCalc, facturaFecha]);
+  }, [calculoHoy, reglaCalc, facturaFecha, tipo, concepto]);
   const bloqueo = direccion === 'practicada' && !puedePracticarEmpresa(tipo, configEfectiva)
     ? (empresaFicha
       ? `La empresa no practica retención de ${labelImpuesto(tipo)} según su régimen (Parámetros → Régimen).`
@@ -2233,8 +2296,9 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
         fechaEntrega,
         periodo, quincena: tipo === 'iva' ? quincenaDe(facturaFecha) : null,
         numeroComprobante: esManual ? (numero.trim() || null) : null,
-        conceptoId: esManual ? null : (concepto?.id ?? null),
+        conceptoId: esManual || concepto?.esActividadOrdenanza ? null : (concepto?.id ?? null),
         conceptoNombre: esManual ? null : (concepto?.nombre ?? null),
+        contraparteActividadCodigo: !esManual && tipo === 'municipal' ? (concepto?.codigo ?? null) : null,
         municipio: municipioDeLinea(tipo, configEfectiva),
         moneda, tasa: moneda === 'Bs' ? null : tasa,
         facturaTotal: tipo === 'iva' || tipo === 'islr' ? nDec(facturaTotalStr) : null,
@@ -2473,6 +2537,13 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
                 : 'La actividad por la que el proveedor factura. Define la alícuota que se retiene.'}
               {concepto?.fundamento ? ` ${concepto.fundamento}` : ''}
             </small>
+            {tipo === 'municipal' && direccion === 'practicada' && proveedorId
+              && !conceptoIdParaActividadProveedor(conceptosDelTipo, 'municipal', actividadesProveedor)
+              && !concepto?.esActividadOrdenanza && (
+              <small className="hint" style={{ color: 'var(--warning)' }}>
+                El proveedor no tiene actividad de ordenanza asignada en su perfil fiscal; selecciona la actividad correspondiente para aplicar su alícuota real.
+              </small>
+            )}
           </div>
         </>
       )}

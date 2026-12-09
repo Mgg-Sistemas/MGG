@@ -315,6 +315,7 @@ export async function registrarFactura(factura: FacturaNueva, lineas: LineaFactu
       numeroComprobante: l.comprobanteNro,
       conceptoId: l.conceptoId ?? l.conceptoCodigo,
       conceptoNombre: l.conceptoNombre,
+      contraparteActividadCodigo: l.tipo === 'municipal' ? (l.conceptoCodigo || null) : null,
       municipio: l.municipio,
       moneda: l.moneda || factura.moneda || 'Bs',
       tasa: l.tasa ?? factura.tasa,

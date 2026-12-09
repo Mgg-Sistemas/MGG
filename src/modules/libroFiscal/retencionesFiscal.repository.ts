@@ -1019,6 +1019,8 @@ export interface NuevaRetencion {
   numeroComprobante?: string | null;
   conceptoId?: string | null;
   conceptoNombre?: string | null;
+  /** Código de actividad económica (ISAE) aplicado en esta retención. */
+  contraparteActividadCodigo?: string | null;
   /** El municipio de un ISAE (el de la empresa). */
   municipio?: string | null;
   moneda: string;
@@ -1203,6 +1205,7 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
 
   const tieneRol = await hayColumna(T_RETENCIONES, 'rol');
   const tieneEmpresaId = input.empresaId ? await hayColumna(T_RETENCIONES, 'empresa_id') : false;
+  const tieneActCod = input.contraparteActividadCodigo ? await hayColumna(T_RETENCIONES, 'contraparte_actividad_codigo') : false;
   const tieneValorUt = await hayColumna(T_RETENCIONES, 'valor_ut');
   const campoValorUt: Record<string, unknown> = tieneValorUt ? { valor_ut: vigente.valorUt > 0 ? vigente.valorUt : null } : {};
   let numero: { entero: number | null; texto: string | null } = { entero: null, texto: input.numeroComprobante?.trim() || null };
@@ -1227,14 +1230,19 @@ export async function registrarRetencion(input: NuevaRetencion, config: ConfigRe
       p_editar_numero: false,
       p_sin_numero: false,
     });
-    const payloadRpc: Record<string, unknown> = { ...pDatosRpc, ...campoValorUt };
+    const payloadRpc: Record<string, unknown> = {
+      ...pDatosRpc,
+      ...campoValorUt,
+      ...(tieneActCod && input.contraparteActividadCodigo ? { contraparte_actividad_codigo: input.contraparteActividadCodigo } : {}),
+    };
     try {
       let { data: rpcData, error: rpcErr } = await llamarRpc(payloadRpc);
-      // Si el RPC aún no permite `empresa_id` en p_datos, reintenta sin él y lo actualiza tras insertar.
-      if (rpcErr && 'empresa_id' in payloadRpc && /RET_REGISTRO_CAMPO/i.test(String(rpcErr.message ?? ''))) {
-        const sinEmpresa = { ...payloadRpc };
-        delete sinEmpresa.empresa_id;
-        ({ data: rpcData, error: rpcErr } = await llamarRpc(sinEmpresa));
+      // Si el RPC aún no permite `empresa_id` o `contraparte_actividad_codigo` en p_datos, reintenta sin ellos.
+      if (rpcErr && ('empresa_id' in payloadRpc || 'contraparte_actividad_codigo' in payloadRpc) && /RET_REGISTRO_CAMPO/i.test(String(rpcErr.message ?? ''))) {
+        const sinOpcionales = { ...payloadRpc };
+        delete sinOpcionales.empresa_id;
+        delete sinOpcionales.contraparte_actividad_codigo;
+        ({ data: rpcData, error: rpcErr } = await llamarRpc(sinOpcionales));
       }
       if (!rpcErr && rpcData) {
         const ret = aRetencion(rpcData as Record<string, unknown>);
