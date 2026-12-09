@@ -476,7 +476,22 @@ export async function generarDocComprobanteRetencionPdf(
         .select('licencia_numero, licencia_estado')
         .eq('proveedor_id', r.contraparteId)
         .order('desde', { ascending: false });
-      return res.data;
+      if (!res.error && res.data && res.data.length > 0) return res.data;
+    } catch { /* tabla GT ausente en esquema MGG */ }
+    try {
+      const resMgg = await supabase.from('retencion_perfil_proveedor')
+        .select('licencia_actividad, actividad_codigo, numero_id')
+        .eq('proveedor_id', r.contraparteId)
+        .maybeSingle();
+      if (!resMgg.error && resMgg.data) {
+        const d = resMgg.data as { licencia_actividad?: string | null; actividad_codigo?: string | null; numero_id?: string | null };
+        return [{
+          licencia_numero: d.licencia_actividad ?? null,
+          actividad_codigo: d.actividad_codigo ?? null,
+          numero_id: d.numero_id ?? null,
+        }];
+      }
+      return null;
     } catch {
       return null;
     }
@@ -506,9 +521,18 @@ export async function generarDocComprobanteRetencionPdf(
         : r.tipo === 'islr' ? null : (r.baseImponible + r.impuesto + exentoMonto);
 
   let licenciaSujeto = r.licenciaSujeto ?? null;
-  if (!licenciaSujeto && perfilesProv && perfilesProv.length > 0) {
-    const pVig = perfilesProv.find((p: any) => p.licencia_numero?.trim());
-    if (pVig?.licencia_numero) licenciaSujeto = pVig.licencia_numero.trim();
+  let contraparteActividadCodigo = r.contraparteActividadCodigo ?? null;
+  if (perfilesProv && perfilesProv.length > 0) {
+    type PerfilMin = { licencia_numero?: string | null; actividad_codigo?: string | null };
+    const listaPerfiles = perfilesProv as PerfilMin[];
+    if (!licenciaSujeto) {
+      const pVig = listaPerfiles.find((p) => p.licencia_numero?.trim());
+      if (pVig?.licencia_numero) licenciaSujeto = pVig.licencia_numero.trim();
+    }
+    if (!contraparteActividadCodigo) {
+      const pAct = listaPerfiles.find((p) => p.actividad_codigo?.trim());
+      if (pAct?.actividad_codigo) contraparteActividadCodigo = pAct.actividad_codigo.trim();
+    }
   }
 
   const licenciaAgente = config.licenciaMunicipal?.trim() || null;
@@ -517,6 +541,7 @@ export async function generarDocComprobanteRetencionPdf(
     ...r,
     contraparteDireccion: direccionSujeto,
     contraparteEmail: emailSujeto,
+    contraparteActividadCodigo,
     tipoDocumento: (tipoDocumento as any),
     facturaAfectadaNro,
     facturaTotal,
