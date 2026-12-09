@@ -90,10 +90,25 @@ export function DeliveryDemoView() {
     if (paradas.length < 2) return;
     let vivo = true;
     void calcularMejorRuta(paradas.map((p) => p.punto)).then((r) => {
-      if (vivo) setRutaCalc(r);
+      if (!vivo) return;
+      if (r.fuente === 'recta' && !r.pasos?.length) {
+        const dest = paradas[paradas.length - 1];
+        setRutaCalc({
+          ...r,
+          segundos: Math.max(120, Math.round(r.metros / 9)),
+          resumenVia: 'Av. Guayana (simulada)',
+          pasos: [
+            { icono: '🚀', instruccion: 'Sal por Av. Las Américas', calle: 'Av. Las Américas', distanciaM: 350, duracionS: 40, punto: yo, tipo: 'depart' },
+            { icono: '➡️', instruccion: 'Gira a la derecha hacia Av. Guayana', calle: 'Av. Guayana', distanciaM: Math.round(r.metros * 0.6), duracionS: 90, punto: { lat: (yo.lat + dest.punto.lat) / 2, lng: (yo.lng + dest.punto.lng) / 2 }, tipo: 'turn', giro: 'right' },
+            { icono: '🏁', instruccion: `Llegaste a ${dest.nombre}`, calle: dest.nombre, distanciaM: 0, duracionS: 0, punto: dest.punto, tipo: 'arrive' },
+          ],
+        });
+      } else {
+        setRutaCalc(r);
+      }
     });
     return () => { vivo = false; };
-  }, [paradas]);
+  }, [paradas, yo]);
 
   const rutaActiva = modoConduccion && rutaConduccion ? rutaConduccion : rutaCalc;
   const linea = rutaActiva?.linea ?? [];
