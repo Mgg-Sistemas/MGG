@@ -175,12 +175,17 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
               ))}
             </div>
           )}
-          {tieneTelefono && <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm">📱 Vista de teléfono</Link>}
+          {tieneTelefono && (
+            <Link to={cfgCanal.rutaTelefono} className="btn btn-ghost btn-sm" style={{ borderColor: 'var(--border-strong)' }} title="Abrir vista móvil de conductor">
+              📱 Vista teléfono
+            </Link>
+          )}
           <button
             type="button"
-            className="btn btn-ghost btn-sm dlv-admin-vehiculos"
+            className="btn btn-sm dlv-admin-vehiculos"
+            style={{ background: 'var(--surface-3)', border: '1px solid var(--border-strong)', color: 'var(--text)' }}
             onClick={() => setVehiculosPanel(true)}
-            title="Administración de vehículos (se abre en la pantalla, sin salir del despacho)"
+            title="Abrir catálogo de vehículos, tipos y grupos (panel lateral)"
           >
             ⚙️ Vehículos
           </button>
@@ -202,12 +207,21 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
         </div>
       )}
 
-      <div className="view-toggle" role="tablist" aria-label="Vista de Delivery" style={{ marginBottom: '1rem', flexWrap: 'wrap' }}>
-        {TABS.map((t) => (
-          <button key={t.key} role="tab" aria-selected={vista === t.key} className={vista === t.key ? 'active' : ''} onClick={() => setVista(t.key)}>
-            {t.icon} {t.label}
-          </button>
-        ))}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.75rem', flexWrap: 'wrap', marginBottom: '.85rem' }}>
+        <div className="view-toggle" role="tablist" aria-label="Vista de Delivery" style={{ flexWrap: 'wrap' }}>
+          {TABS.map((t, idx) => (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={vista === t.key}
+              className={vista === t.key ? 'active' : ''}
+              style={idx === 2 ? { marginLeft: '.35rem' } : undefined}
+              onClick={() => setVista(t.key)}
+            >
+              {t.icon} {t.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {vista === 'tablero' && (
@@ -293,8 +307,15 @@ function TableroTab({
   const [filtroEstado, setFiltroEstado] = useState<'todos' | 'por_tomar' | 'en_ruta' | 'entregado' | 'cancelado'>('todos');
   const [buscarCola, setBuscarCola] = useState('');
   const [modoVista, setModoVista] = useState<'centro' | 'tabla'>('centro');
+  const [mapaExpandido, setMapaExpandido] = useState(false);
   const [selClave, setSelClave] = useState<string | null>(null);
   const [tiposVehiculo, setTiposVehiculo] = useState<TipoVehiculo[]>([]);
+  const [ahoraIso, setAhoraIso] = useState(() => new Date().toISOString());
+
+  useEffect(() => {
+    const t = window.setInterval(() => setAhoraIso(new Date().toISOString()), 30_000);
+    return () => window.clearInterval(t);
+  }, []);
 
   useEffect(() => {
     listTiposVehiculo().then((ts) => setTiposVehiculo(ts.filter((t) => t.activo))).catch(() => setTiposVehiculo([]));
@@ -357,7 +378,7 @@ function TableroTab({
       <div className="dlv-metrica naranja">
         <div className="ico" aria-hidden="true">💰</div>
         <div><div className="val">{c.por_tomar}</div><div className="lbl">Por tomar</div>
-          <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Pagadas y retiros', retirosPorTomar ? `📦 ${retirosPorTomar} en Almacén` : '', rechazos.length ? `✕ ${rechazos.length} no disp.` : ''].filter(Boolean).join(' · ')}</div></div>
+          <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Sin pendientes', retirosPorTomar ? `📦 ${retirosPorTomar} retiro(s)` : '', rechazos.length ? `✕ ${rechazos.length} rechazo(s)` : ''].filter(Boolean).join(' · ')}</div></div>
       </div>
       <div className="dlv-metrica azul">
         <div className="ico" aria-hidden="true">🚚</div>
@@ -371,46 +392,47 @@ function TableroTab({
       </div>
       <div className="dlv-metrica morado">
         <div className="ico" aria-hidden="true">⏱</div>
-        <div><div className="val">{minutosTxt(promedioHoy)}</div><div className="lbl">Tiempo promedio</div>
-          <div className="sub">Tomado → entregado</div></div>
+        <div><div className="val">{promedioHoy != null ? minutosTxt(promedioHoy) : '0 min'}</div><div className="lbl">Tiempo promedio</div>
+          <div className="sub">Meta SLA ≤ 45 min</div></div>
       </div>
     </div>
+  );
+
+  const atrasados = useMemo(() => pedidos.filter((p) => {
+    if (p.estado !== 'por_tomar' && p.estado !== 'aceptado' && p.estado !== 'en_ruta') return false;
+    const ref = p.estado === 'por_tomar' ? (p.pagada_en ?? p.revisada_en) : p.aceptado_en;
+    const mins = minutosEntre(ref, ahoraIso);
+    return mins != null && mins >= 15;
+  }), [pedidos, ahoraIso]);
+
+  const sinVehiculoActivos = useMemo(
+    () => pedidos.filter((p) => (p.estado === 'aceptado' || p.estado === 'en_ruta') && !p.vehiculo_id).length,
+    [pedidos],
   );
 
   return (
     <>
       {modoVista === 'tabla' && kpisStrip}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.6rem' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text-muted)' }}>
-          <input type="checkbox" checked={verCerrados} onChange={(e) => setVerCerrados(e.target.checked)} />
-          Ver también entregados y cancelados
-        </label>
-        <div className="view-toggle" role="tablist" aria-label="Modo de visualización del centro de control">
-          <button type="button" role="tab" aria-selected={modoVista === 'centro'} className={modoVista === 'centro' ? 'active' : ''} onClick={() => setModoVista('centro')}>
-            🖥 Cola + Mapa + Chat
-          </button>
-          <button type="button" role="tab" aria-selected={modoVista === 'tabla'} className={modoVista === 'tabla' ? 'active' : ''} onClick={() => setModoVista('tabla')}>
-            📋 Tabla clásica
-          </button>
-        </div>
-      </div>
-
       {modoVista === 'centro' ? (
-        <div className="dlv-centro-grid">
+        <div className={`dlv-centro-grid ${mapaExpandido ? 'mapa-expandido' : ''}`}>
           {/* Columna 1: Cola de pedidos */}
           <section className="dlv-cola-panel" aria-label="Cola de pedidos">
             <div className="dlv-cola-head">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>
-                <strong style={{ fontSize: '.92rem' }}>📦 Pedidos ({listaFiltrada.length})</strong>
-                <input
-                  className="input"
-                  style={{ maxWidth: 185, height: 30, fontSize: '.78rem' }}
-                  value={buscarCola}
-                  onChange={(e) => setBuscarCola(e.target.value)}
-                  placeholder="🔎 OC, proveedor, unidad…"
-                />
+                <strong style={{ fontSize: '.9rem' }}>📦 Cola ({listaFiltrada.length})</strong>
+                <div className="dlv-vista-mini">
+                  <button type="button" className="on" title="Vista Cola + Mapa + Chat">🖥 Cabina</button>
+                  <button type="button" onClick={() => setModoVista('tabla')} title="Cambiar a tabla clásica">📋 Tabla</button>
+                </div>
               </div>
+              <input
+                className="input"
+                style={{ width: '100%', height: 32, fontSize: '.8rem' }}
+                value={buscarCola}
+                onChange={(e) => setBuscarCola(e.target.value)}
+                placeholder="🔎 Buscar OC, proveedor, conductor, placa…"
+              />
               <div className="dlv-cola-chips">
                 {([
                   ['todos', 'Todos', lista.length],
@@ -425,7 +447,11 @@ function TableroTab({
                     className={`dlv-cola-chip ${filtroEstado === k ? 'on' : ''}`}
                     onClick={() => {
                       setFiltroEstado(k);
-                      if ((k === 'entregado' || k === 'cancelado') && !verCerrados) setVerCerrados(true);
+                      if (k === 'entregado' || k === 'cancelado') {
+                        if (!verCerrados) setVerCerrados(true);
+                      } else if (k === 'por_tomar' || k === 'en_ruta') {
+                        if (verCerrados) setVerCerrados(false);
+                      }
                     }}
                   >
                     {lbl} <span>{cnt}</span>
@@ -447,11 +473,16 @@ function TableroTab({
                 const dif = p.repartidor_id ? obtenerDiferenciador(p.repartidor_id, p.repartidor_nombre, canal) : null;
                 const sinLeer = noLeidosChat.get(p.orden_id) ?? 0;
                 const esSel = pedidoSel ? `${claveDelivery(pedidoSel)}-${pedidoSel.pedido_id ?? 'libre'}` === clave : false;
+                const refTiempo = p.estado === 'por_tomar' ? (p.pagada_en ?? p.revisada_en) : p.aceptado_en;
+                const slaMin = (p.estado === 'por_tomar' || p.estado === 'aceptado' || p.estado === 'en_ruta')
+                  ? minutosEntre(refTiempo, ahoraIso)
+                  : null;
+                const slaTono = slaMin != null && slaMin >= 30 ? 'danger' : slaMin != null && slaMin >= 15 ? 'warning' : '';
 
                 return (
                   <div
                     key={clave}
-                    className={`dlv-cola-card ${esSel ? 'sel' : ''}`}
+                    className={`dlv-cola-card ${esSel ? 'sel' : ''} ${p.urgente ? 'urg' : ''}`}
                     onClick={() => {
                       setSelClave(clave);
                       if (p.repartidor_id) setRepartidorEnfocar(p.repartidor_id);
@@ -460,6 +491,11 @@ function TableroTab({
                     <div className="dlv-cola-card-top">
                       <strong style={{ fontSize: '.86rem', fontFamily: 'var(--font-mono)' }}>{retiro ? p.codigo : ocDe(p)}</strong>
                       {p.urgente && <span className="badge danger">URGENTE</span>}
+                      {slaMin != null && (
+                        <span className={`dlv-sla ${slaTono}`} title="Tiempo transcurrido">
+                          ⏱ {slaMin}m
+                        </span>
+                      )}
                       <span className={`dlv-pill est-${p.estado}`} style={{ marginLeft: 'auto' }}>
                         {cerradoPorRecepcion(p) ? '📥' : est?.emoji} {etiquetaEstado(p.estado, p.origen, p.motivo_cancel)}
                       </span>
@@ -560,11 +596,17 @@ function TableroTab({
           {/* Columna 2: KPIs compactos + Mapa en vivo */}
           <section className="dlv-mapa-col" aria-label="Mapa en vivo">
             {kpisStrip}
-            <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
+            <DeliveryMapa
+              pedidos={pedidos}
+              canal={canal}
+              repartidorEnfocar={repartidorEnfocar}
+              expandido={mapaExpandido}
+              onToggleExpandir={() => setMapaExpandido((v) => !v)}
+            />
           </section>
 
-          {/* Columna 3: Chat integrado del pedido seleccionado */}
-          <aside className="dlv-chat-panel" aria-label="Chat del pedido">
+          {/* Columna 3: Chat integrado o Radar operativo */}
+          <aside className="dlv-chat-panel" aria-label="Chat y alertas operativas">
             {pedidoSel ? (
               <>
                 <div className="dlv-chat-panel-head">
@@ -593,14 +635,50 @@ function TableroTab({
                 </div>
               </>
             ) : (
-              <div style={{ padding: '2rem 1rem', textAlign: 'center' }} className="muted">
-                Selecciona un pedido de la cola para ver su chat y eventos en vivo.
+              <div className="dlv-radar-panel">
+                <div className="dlv-chat-panel-head">
+                  <strong style={{ fontSize: '.9rem' }}>📡 Radar operativo</strong>
+                  <span className="muted" style={{ fontSize: '.74rem' }}>Excepciones, retrasos y estado de la operación</span>
+                </div>
+                <div className="dlv-radar-body">
+                  <div className={`dlv-radar-item ${atrasados.length ? 'danger' : 'ok'}`}>
+                    <strong>{atrasados.length ? `⚠ ${atrasados.length} pedido(s) con ≥ 15 min` : '✅ Sin retrasos críticos'}</strong>
+                    <span>{atrasados.length ? 'Revisa la cola o reasigna unidad.' : 'Todos los tiempos dentro de meta.'}</span>
+                  </div>
+                  <div className={`dlv-radar-item ${rechazos.length ? 'warn' : 'ok'}`}>
+                    <strong>{rechazos.length ? `✕ ${rechazos.length} reporte(s) "No disponible"` : '👍 Sin rechazos recientes'}</strong>
+                    <span>{rechazos.length ? 'Motorizados reportaron novedad al tomar.' : 'Sin bloqueos reportados por la flota.'}</span>
+                  </div>
+                  <div className={`dlv-radar-item ${sinVehiculoActivos ? 'warn' : 'ok'}`}>
+                    <strong>{sinVehiculoActivos ? `🚚 ${sinVehiculoActivos} en curso sin vehículo` : '🛵 Flota asignada al día'}</strong>
+                    <span>{sinVehiculoActivos ? 'Asigna el vehículo actual desde la cola.' : 'Sin viajes activos pendientes de vehículo.'}</span>
+                  </div>
+                  <div className="dlv-radar-item">
+                    <strong>📊 Jornada de hoy</strong>
+                    <span>
+                      {entregadosHoy} entregado(s) · {canceladosHoy} cancelado(s) · Promedio {promedioHoy != null ? minutosTxt(promedioHoy) : '0 min'}
+                    </span>
+                  </div>
+                  <p className="muted" style={{ fontSize: '.76rem', margin: '.3rem 0 0' }}>
+                    Cuando haya pedidos en la cola, selecciona cualquiera para abrir su chat y eventos en vivo aquí.
+                  </p>
+                </div>
               </div>
             )}
           </aside>
         </div>
       ) : (
         <>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.6rem', gap: '.5rem', flexWrap: 'wrap' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text-muted)' }}>
+              <input type="checkbox" checked={verCerrados} onChange={(e) => setVerCerrados(e.target.checked)} />
+              Ver entregados y cancelados
+            </label>
+            <div className="dlv-vista-mini">
+              <button type="button" onClick={() => setModoVista('centro')}>🖥 Cabina</button>
+              <button type="button" className="on">📋 Tabla</button>
+            </div>
+          </div>
           <div className="card dlv-mapa-card">
             <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
           </div>

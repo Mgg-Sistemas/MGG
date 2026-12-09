@@ -104,10 +104,14 @@ export function DeliveryMapa({
   pedidos,
   canal = 'delivery',
   repartidorEnfocar,
+  expandido = false,
+  onToggleExpandir,
 }: {
   pedidos: PedidoDelivery[];
   canal?: CanalDelivery;
   repartidorEnfocar?: string | null;
+  expandido?: boolean;
+  onToggleExpandir?: () => void;
 }) {
   const puedeMarcar = usePermissions().can('delivery', 'escritura');
   const contenedor = useRef<HTMLDivElement | null>(null);
@@ -169,17 +173,20 @@ export function DeliveryMapa({
   useEffect(() => {
     if (!contenedor.current || mapa.current) return;
     const m = L.map(contenedor.current, { center: PUERTO_ORDAZ, zoom: ZOOM_INICIAL });
+    const oscuro = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+    });
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
-      className: 'dlv-tiles-dark',
     });
     const satelital = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}', {
       maxZoom: 19,
       attribution: 'Imágenes &copy; Esri',
     });
-    calles.addTo(m);
-    L.control.layers({ Calles: calles, Satelital: satelital }, undefined, { position: 'topright' }).addTo(m);
+    oscuro.addTo(m);
+    L.control.layers({ Oscuro: oscuro, Calles: calles, Satelital: satelital }, undefined, { position: 'topright' }).addTo(m);
     L.control.scale({ imperial: false }).addTo(m);
     capaRutas.current = L.layerGroup().addTo(m);
     capaLugares.current = L.layerGroup().addTo(m);
@@ -197,6 +204,11 @@ export function DeliveryMapa({
       capaRutas.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => mapa.current?.invalidateSize(), 180);
+    return () => clearTimeout(t);
+  }, [expandido]);
 
   useEffect(() => {
     const el = contenedor.current;
@@ -440,44 +452,41 @@ export function DeliveryMapa({
   const urlGmaps = paradaSiguiente && repSel ? urlNavegacionDestino(paradaSiguiente.punto, { lat: repSel.lat, lng: repSel.lng }) : null;
 
   return (
-    <div className="card" style={{ padding: '.75rem', marginBottom: 0 }}>
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap', marginBottom: '.55rem', fontSize: '.9rem' }}>
-        <span>🗺 Mapa en vivo</span>
-        <span className="badge success">{conSenal} con señal</span>
-        {ubicaciones.length - conSenal > 0 && <span className="badge warning">{ubicaciones.length - conSenal} sin señal</span>}
-        {enRutaConMapa > 0 && <span className="badge info">🧭 {enRutaConMapa} en ruta</span>}
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
-          <Link to="/app/proveedores" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Proveedores</Link>
+    <div className="card dlv-mapa-shell">
+      <div className="dlv-mapa-bar">
+        <div className="dlv-mapa-status">
+          <strong>🗺 Mapa en vivo</strong>
+          <span className="dlv-mapa-stat ok">● {conSenal} en línea</span>
+          {ubicaciones.length - conSenal > 0 && <span className="dlv-mapa-stat warn">● {ubicaciones.length - conSenal} sin señal</span>}
+          {enRutaConMapa > 0 && <span className="dlv-mapa-stat info">🧭 {enRutaConMapa} en ruta</span>}
+        </div>
+        <div className="dlv-mapa-tools">
+          <Link to="/app/proveedores" className="dlv-map-tool-btn" title="Ubicar proveedores en el mapa">📍 Proveedores{sinUbicacion > 0 ? ` (${sinUbicacion})` : ''}</Link>
           {puedeMarcar && (
-            <button type="button" className={`btn btn-sm ${modoPinos ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={() => { setModoPinos((v) => !v); setPinosPendiente(null); }}>
-              {modoPinos ? '✕ Cancelar' : losPinos ? '📍 Mover Los Pinos' : '📍 Marcar Los Pinos'}
+            <button type="button" className={`dlv-map-tool-btn ${modoPinos ? 'activo' : ''}`} onClick={() => { setModoPinos((v) => !v); setPinosPendiente(null); }}>
+              {modoPinos ? '✕ Cancelar' : losPinos ? '📍 Los Pinos' : '⚠ Marcar Los Pinos'}
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={verATodos}>🎯 Todos</button>
-          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={() => mapa.current?.setView(PUERTO_ORDAZ, ZOOM_INICIAL)}>📍 P. Ordaz</button>
-        </span>
+          <button type="button" className="dlv-map-tool-btn" onClick={verATodos} title="Encuadrar todo">🎯 Todos</button>
+          <button type="button" className="dlv-map-tool-btn" onClick={() => mapa.current?.setView(PUERTO_ORDAZ, ZOOM_INICIAL)} title="Centrar en Puerto Ordaz">P. Ordaz</button>
+          {onToggleExpandir && (
+            <button type="button" className="dlv-map-tool-btn" onClick={onToggleExpandir} title={expandido ? 'Restaurar columnas' : 'Expandir mapa'}>
+              {expandido ? '⤡ Reducir' : '⤢ Expandir'}
+            </button>
+          )}
+        </div>
       </div>
 
-      {error && <div className="aviso warning" style={{ marginBottom: '.5rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
+      {error && <div className="aviso warning" style={{ marginBottom: '.45rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
       {modoPinos && (
-        <div className="aviso info sm" style={{ marginBottom: '.5rem' }}>
-          <span className="aviso-icono">📍</span><div>Haz clic en el mapa donde queda el {ALMACEN_RETIRO} (usa «Satelital» para ubicarlo mejor).</div>
-        </div>
-      )}
-      {(sinUbicacion > 0 || (!losPinos && !modoPinos)) && (
-        <div className="aviso info sm" style={{ marginBottom: '.5rem', alignItems: 'center', padding: '.35rem .6rem', fontSize: '.76rem' }}>
-          <span className="aviso-icono">📍</span>
-          <div style={{ flex: 1 }}>
-            {sinUbicacion > 0 && <>{sinUbicacion} proveedor(es) sin ubicación en mapa. </>}
-            {!losPinos && <>Almacén LOS PINOS sin ubicar: las rutas terminan en el proveedor{puedeMarcar ? ' (usa «📍 Marcar Almacén Los Pinos»)' : ''}. </>}
-          </div>
-          {sinUbicacion > 0 && <Link to="/app/proveedores" className="btn btn-ghost btn-sm">Ubicarlos</Link>}
+        <div className="aviso info sm" style={{ marginBottom: '.45rem' }}>
+          <span className="aviso-icono">📍</span><div>Haz clic en el mapa donde queda el {ALMACEN_RETIRO} (usa «Satelital» si prefieres).</div>
         </div>
       )}
 
       {/* Escenario del Mapa con HUD Flotante del Controlador */}
-      <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', isolation: 'isolate' }}>
-        <div ref={contenedor} style={{ height: 'min(70vh, 560px)', minHeight: 340, width: '100%', background: '#e2e8f0' }} />
+      <div className={`dlv-mapa-wrap ${expandido ? 'expandido' : ''}`} style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', isolation: 'isolate' }}>
+        <div ref={contenedor} style={{ height: expandido ? 'min(76vh, 680px)' : 'min(64vh, 520px)', minHeight: 380, width: '100%', background: '#0b121c' }} />
 
         {/* HUD Flotante de Telemetría sobre el Mapa */}
         {seleccionado && repSel && difSel && (
@@ -614,13 +623,13 @@ export function DeliveryMapa({
         </div>
       )}
 
-      <div className="muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '.35rem 1.1rem', margin: '.55rem 0 0', fontSize: '.8rem' }} aria-label="Leyenda">
-        <span><span style={{ color: '#2563eb' }}>●</span> 🛵 Unidad / Repartidor con código identificador único</span>
-        <span><span style={{ color: '#9ca3af' }}>●</span> Sin señal reciente</span>
-        <span><span style={{ color: '#d97706' }}>●</span> 🏭 Proveedor con OC por tomar (<span style={{ color: '#dc2626' }}>rojo</span> = urgente)</span>
-        <span><span style={{ color: '#2563eb' }}>●</span> 🏭 Proveedor con pedido en curso</span>
-        <span><span style={{ color: '#374151' }}>●</span> 🏬 {ALMACEN_RETIRO}</span>
-        <span>┄━ Ruta óptima animada (flujo hacia destino)</span>
+      <div className="dlv-mapa-leyenda" aria-label="Leyenda">
+        <span><i style={{ background: 'var(--success)' }} /> En línea</span>
+        <span><i style={{ background: '#64748b' }} /> Sin señal</span>
+        <span><i style={{ background: 'var(--warning)' }} /> Proveedor</span>
+        <span><i style={{ background: 'var(--danger)' }} /> Urgente</span>
+        <span>🏬 Los Pinos</span>
+        <span>┄ Ruta óptima</span>
       </div>
 
       {pinosPendiente && (
