@@ -174,14 +174,30 @@ describe('formatos en la base (R8)', () => {
     expect(await formatoParaImprimir('IVA', '2026-10-21', '2026-10-21')).toBeNull();
   });
 
-  it('MGG v2 (sin columnas/desde/impuesto_clave): guarda en definicion, vigente_desde e impuesto en minúsculas', async () => {
+  it('MGG v2 (sin columnas/desde/impuesto_clave): guarda en definicion, vigente_desde e impuesto en minúsculas y adapta aliases de retencion_formato_campos', async () => {
     faltanCols.add('retencion_formatos.columnas');
     faltanCols.add('retencion_formatos.desde');
     faltanCols.add('retencion_formatos.impuesto_clave');
     faltanCols.add('retencion_formatos.hasta');
-    cola.push({ data: null, error: null }); // cerrarVersionAnteriorMgg update
+    cola.push({
+      data: [
+        { campo: 'factura_numero', imprimible: true },
+        { campo: 'base_imponible', imprimible: true },
+        { campo: 'monto_retenido', imprimible: true },
+      ],
+      error: null,
+    }); // leerCamposImprimiblesMgg
     cola.push({ data: [{ id: 'mgg-fmt-1' }], error: null }); // insert
-    const id = await nuevaVersionFormato('ISLR', 'comprobante', '2026-12-09', 'Formato corporativo', contenido);
+    cola.push({ data: null, error: null }); // cerrarVersionAnteriorMgg update
+    const contenidoMgg = {
+      ...contenido,
+      columnas: [
+        { campo: 'factura', rotulo: 'DOCUMENTO', visible: true, orden: 1, ancho: null },
+        { campo: 'base', rotulo: 'BASE IMPONIBLE', visible: true, orden: 2, ancho: null },
+        { campo: 'monto', rotulo: 'MONTO RETENIDO', visible: true, orden: 3, ancho: null },
+      ],
+    };
+    const id = await nuevaVersionFormato('ISLR', 'comprobante', '2026-12-09', 'Formato corporativo', contenidoMgg);
     expect(id).toBe('mgg-fmt-1');
     const ins = llamadas.find((l) => l.metodos.some((m) => m[0] === 'insert'))?.metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
     expect(ins).toMatchObject({
@@ -192,6 +208,14 @@ describe('formatos en la base (R8)', () => {
     });
     expect(ins.columnas).toBeUndefined();
     expect(ins.impuesto_clave).toBeUndefined();
-    expect(ins.definicion).toMatchObject({ orientacion: 'vertical', textos: { encabezado: 'TÍTULO PROPIO' } });
+    expect(ins.definicion).toMatchObject({
+      orientacion: 'vertical',
+      textos: { encabezado: 'TÍTULO PROPIO' },
+      columnas: [
+        { campo: 'factura_numero', rotulo: 'DOCUMENTO', visible: true, orden: 1, ancho: null },
+        { campo: 'base_imponible', rotulo: 'BASE IMPONIBLE', visible: true, orden: 2, ancho: null },
+        { campo: 'monto_retenido', rotulo: 'MONTO RETENIDO', visible: true, orden: 3, ancho: null },
+      ],
+    });
   });
 });

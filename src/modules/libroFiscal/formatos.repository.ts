@@ -43,6 +43,36 @@ export interface FormatoGuardado extends FormatoParaAplicar {
 const texto = (v: unknown) => (v == null || String(v).trim() === '' ? null : String(v));
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Posibles nombres de columna en `retencion_formato_campos` (MGG) para cada campo canónico del comprobante. */
+const ALIAS_CAMPO_MGG: Record<string, string[]> = {
+  factura: ['factura', 'factura_numero', 'nro_factura', 'numero_factura', 'documento'],
+  fecha: ['fecha', 'factura_fecha', 'fecha_factura', 'fecha_documento'],
+  control: ['control', 'factura_control', 'nro_control', 'numero_control'],
+  concepto: ['concepto', 'concepto_nombre', 'descripcion'],
+  total_factura: ['total_factura', 'factura_total', 'monto_total', 'total'],
+  base: ['base', 'base_imponible'],
+  causado: ['causado', 'impuesto_causado', 'impuesto'],
+  iva: ['iva', 'impuesto_causado', 'impuesto'],
+  sustraendo: ['sustraendo'],
+  pct: ['pct', 'porcentaje', 'alicuota'],
+  alicuota: ['alicuota', 'porcentaje', 'pct'],
+  monto: ['monto', 'monto_retenido', 'retenido'],
+  exento: ['exento', 'monto_exento'],
+  sin_derecho: ['sin_derecho', 'sin_derecho_credito_iva'],
+  operacion: ['operacion', 'nro_operacion'],
+  nd: ['nd', 'nota_debito'],
+  nc: ['nc', 'nota_credito'],
+  clase: ['clase', 'clase_operacion'],
+  afectada: ['afectada', 'factura_afectada_nro', 'factura_afectada'],
+};
+
+function normalizarCampoDesdeBd(campo: string): string {
+  for (const [canonico, aliases] of Object.entries(ALIAS_CAMPO_MGG)) {
+    if (aliases.includes(campo)) return canonico;
+  }
+  return campo;
+}
+
 export function aFormato(r: Record<string, unknown>): FormatoGuardado {
   const def = (r.definicion as Record<string, unknown> | undefined) ?? {};
   const desde = String(r.desde ?? r.vigente_desde ?? '');
@@ -52,7 +82,10 @@ export function aFormato(r: Record<string, unknown>): FormatoGuardado {
   const orientacion = (r.orientacion ?? def.orientacion) === 'vertical' ? 'vertical' : 'horizontal';
   const textos = ((r.textos ?? def.textos) as Record<string, string> | null) ?? null;
   const rotulos = ((r.rotulos ?? def.rotulos) as Record<string, string> | null) ?? null;
-  const columnas = Array.isArray(r.columnas) ? (r.columnas as ColumnaFormato[]) : Array.isArray(def.columnas) ? (def.columnas as ColumnaFormato[]) : null;
+  const rawCols = Array.isArray(r.columnas) ? (r.columnas as ColumnaFormato[]) : Array.isArray(def.columnas) ? (def.columnas as ColumnaFormato[]) : null;
+  const columnas = rawCols
+    ? rawCols.map((c) => ({ ...c, campo: normalizarCampoDesdeBd(String(c.campo ?? '')) }))
+    : null;
   return {
     id: String(r.id), impuestoClave: impNorm, documento: String(r.documento ?? DOCUMENTO_COMPROBANTE),
     desde, hasta, orientacion, textos, rotulos, columnas,
@@ -172,13 +205,34 @@ async function esquemaFormatos() {
   };
 }
 
-function armarContenidoPayload(c: ContenidoFormato | null, esq: Awaited<ReturnType<typeof esquemaFormatos>>): Record<string, unknown> {
+function armarContenidoPayload(
+  c: ContenidoFormato | null,
+  esq: Awaited<ReturnType<typeof esquemaFormatos>>,
+  camposImprimibles: Set<string> | null,
+): Record<string, unknown> {
   if (esq.tieneColumnas) {
     return c ? filaContenido(c) : { de_fabrica: true };
   }
   const res: Record<string, unknown> = {};
   if (esq.tieneDefinicion) {
-    res.definicion = c ? filaContenido(c) : null;
+    if (!c) {
+      res.definicion = null;
+    } else {
+      let colsAdaptadas = c.columnas;
+      if (camposImprimibles && camposImprimibles.size > 0 && colsAdaptadas.length > 0) {
+        const mapped = colsAdaptadas
+          .map((col) => {
+            const candidatos = ALIAS_CAMPO_MGG[col.campo] ?? [col.campo];
+            const match = candidatos.find((cand) => camposImprimibles.has(cand));
+            return match ? { ...col, campo: match } : null;
+          })
+          .filter((x): x is ColumnaFormato => x !== null);
+        // Solo sustituimos si logramos mapear al menos una columna válida de la base;
+        // si ninguna coincide, conservamos la lista original para que el error diga exactamente qué campo habilitar.
+        if (mapped.length > 0) colsAdaptadas = mapped;
+      }
+      res.definicion = filaContenido({ ...c, columnas: colsAdaptadas });
+    }
   }
   if (esq.tieneOrientacion && c) {
     res.orientacion = c.orientacion;
@@ -186,7 +240,34 @@ function armarContenidoPayload(c: ContenidoFormato | null, esq: Awaited<ReturnTy
   return res;
 }
 
+async function leerCamposImprimiblesMgg(): Promise<Set<string> | null> {
+  try {
+    const ok = await tablaDisponible('retencion_formato_campos').catch(() => false);
+    if (!ok) return null;
+    const { data, error } = await supabase.from('retencion_formato_campos').select('*');
+    if (error || !Array.isArray(data) || !data.length) return null;
+    const permitidos = new Set<string>();
+    for (const row of data as Record<string, unknown>[]) {
+      if (row.imprimible === false || row.activo === false) continue;
+      const key = texto(row.campo ?? row.clave ?? row.codigo ?? row.nombre);
+      if (key) permitidos.add(key);
+    }
+    return permitidos;
+  } catch {
+    return null;
+  }
+}
+
+function errorConGuiaCampos(error: { code?: string; message?: string }, fallback: string): Error {
+  const err = errorRetencion(error, fallback);
+  if (/retencion_formato_campos|no es imprimible/i.test(err.message)) {
+    return new Error(`${err.message} Ejecuta en Supabase el script supabase/sql/retenciones/habilitar-campos-formatos-mgg.sql para habilitar los campos en retencion_formato_campos.`);
+  }
+  return err;
+}
+
 async function cerrarVersionAnteriorMgg(
+  nuevoId: string,
   impuestoClave: string | null,
   documento: string,
   desde: string,
@@ -202,10 +283,11 @@ async function cerrarVersionAnteriorMgg(
       .update({ [colHasta]: diaAnterior(desde) })
       .eq(colImp, valImp)
       .eq('documento', documento)
+      .neq('id', nuevoId)
       .is(colHasta, null)
       .lt(colDesde, desde);
   } catch {
-    // Si hay trigger en la base o no existe permiso de cierre previo, el insert lo maneja.
+    // Si hay trigger en la base o no existe permiso de cierre previo, se conserva la más reciente.
   }
 }
 
@@ -214,17 +296,19 @@ export async function nuevaVersionFormato(impuestoClave: string | null, document
   const falta = faltaEnFormato({ desde, motivo, columnas: c.columnas });
   if (falta) throw new Error(falta);
   const esq = await esquemaFormatos();
-  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(impuestoClave, documento, desde, esq);
+  const camposImprimibles = esq.tieneColumnas ? null : await leerCamposImprimiblesMgg();
   const payload: Record<string, unknown> = {
     [esq.tieneImpuestoClave ? 'impuesto_clave' : 'impuesto']: esq.tieneImpuestoClave ? impuestoClave : claveMggDeImpuesto(impuestoClave),
     documento,
     [esq.tieneDesde ? 'desde' : 'vigente_desde']: desde,
     ...(esq.tieneMotivo ? { motivo: motivo.trim() } : {}),
-    ...armarContenidoPayload(c, esq),
+    ...armarContenidoPayload(c, esq, camposImprimibles),
   };
   const { data, error } = await supabase.from(T_FORMATOS).insert(payload).select('id');
-  if (error) throw errorRetencion(error, 'No se pudo guardar la versión nueva del formato.');
-  return exigir(data, 'el formato');
+  if (error) throw errorConGuiaCampos(error, 'No se pudo guardar la versión nueva del formato.');
+  const id = exigir(data, 'el formato');
+  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(id, impuestoClave, documento, desde, esq);
+  return id;
 }
 
 /** Corrige la versión vigente (no crea otra): cambia su contenido, con motivo. */
@@ -232,13 +316,14 @@ export async function corregirFormato(id: string, desde: string, motivo: string,
   const falta = faltaEnFormato({ desde, motivo, columnas: c.columnas });
   if (falta) throw new Error(falta);
   const esq = await esquemaFormatos();
+  const camposImprimibles = esq.tieneColumnas ? null : await leerCamposImprimiblesMgg();
   const payload: Record<string, unknown> = {
     ...(esq.tieneMotivo ? { motivo: motivo.trim() } : {}),
     ...(esq.tieneDeFabrica ? { de_fabrica: false } : {}),
-    ...armarContenidoPayload(c, esq),
+    ...armarContenidoPayload(c, esq, camposImprimibles),
   };
   const { data, error } = await supabase.from(T_FORMATOS).update(payload).eq('id', id).select('id');
-  if (error) throw errorRetencion(error, 'No se pudo corregir el formato.');
+  if (error) throw errorConGuiaCampos(error, 'No se pudo corregir el formato.');
   exigir(data, 'el formato');
 }
 
@@ -247,7 +332,6 @@ export async function volverAFabrica(impuestoClave: string | null, documento: st
   const falta = faltaEnFormato({ desde, motivo, columnas: [] });
   if (falta) throw new Error(falta);
   const esq = await esquemaFormatos();
-  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(impuestoClave, documento, desde, esq);
   const payload: Record<string, unknown> = {
     [esq.tieneImpuestoClave ? 'impuesto_clave' : 'impuesto']: esq.tieneImpuestoClave ? impuestoClave : claveMggDeImpuesto(impuestoClave),
     documento,
@@ -257,6 +341,8 @@ export async function volverAFabrica(impuestoClave: string | null, documento: st
     ...(esq.tieneDefinicion && !esq.tieneColumnas ? { definicion: null } : {}),
   };
   const { data, error } = await supabase.from(T_FORMATOS).insert(payload).select('id');
-  if (error) throw errorRetencion(error, 'No se pudo volver al formato de fábrica.');
-  return exigir(data, 'el formato');
+  if (error) throw errorConGuiaCampos(error, 'No se pudo volver al formato de fábrica.');
+  const id = exigir(data, 'el formato');
+  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(id, impuestoClave, documento, desde, esq);
+  return id;
 }

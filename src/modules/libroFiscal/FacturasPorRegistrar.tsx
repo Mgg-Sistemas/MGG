@@ -87,7 +87,7 @@ export function FacturasPorRegistrar({ origenIds, puedeRegistrar, onRegistrar, t
               <small className="muted">{NOMBRE_ORIGEN[f.origen.tipo]} · subido el {dateTime(f.subidoEn)}</small>
             </span>
             {puedeRegistrar && (
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => onRegistrar(f)}>Cargar en Retenciones</button>
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => onRegistrar(f)}>Registrar Impuesto</button>
             )}
           </li>
         ))}

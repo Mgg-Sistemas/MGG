@@ -287,15 +287,17 @@ export async function listImpuestos(): Promise<Impuesto[]> {
 /** El historial de un impuesto (ficha y versiones), el más nuevo primero. */
 export async function historialImpuesto(clave: string, limite = 50): Promise<CambioHistorial[]> {
   if (!(await tablaDisponible(T_HISTORIAL))) return [];
+  const tieneAt = await columnaDisponible(T_HISTORIAL, 'at');
+  const colFecha = tieneAt ? 'at' : 'created_at';
   const { data, error } = await supabase.from(T_HISTORIAL).select('*')
-    .in('tabla', [T_IMPUESTOS, T_VERSIONES]).eq('clave', clave).order('at', { ascending: false }).limit(limite);
-  if (error) throw errorRetencion(error, 'No se pudo leer el historial.');
+    .in('tabla', [T_IMPUESTOS, T_VERSIONES]).eq('clave', clave).order(colFecha, { ascending: false }).limit(limite);
+  if (error) return [];
   return (data ?? []).map((r) => {
     const x = r as Record<string, unknown>;
     return {
-      id: Number(x.id), tabla: String(x.tabla), clave: String(x.clave),
+      id: Number(x.id), tabla: String(x.tabla), clave: String(x.clave ?? ''),
       antes: (x.antes as Record<string, unknown> | null) ?? null, despues: (x.despues as Record<string, unknown> | null) ?? null,
-      motivo: texto(x.motivo), actor: texto(x.actor), at: String(x.at ?? ''),
+      motivo: texto(x.motivo), actor: texto(x.actor), at: String(x.at ?? x.created_at ?? ''),
     };
   });
 }
@@ -352,6 +354,10 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
   }
   const [
     conNombre,
+    conEnte,
+    conPracticada,
+    conRecibida,
+    conNumera,
     conSerieFmt,
     conSerieModo,
     conSerieInicial,
@@ -361,8 +367,14 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
     conExporta,
     conPrefijo,
     conLargo,
+    conOrden,
+    conActivo,
   ] = await Promise.all([
     columnaDisponible(T_IMPUESTOS, 'nombre'),
+    columnaDisponible(T_IMPUESTOS, 'ente'),
+    columnaDisponible(T_IMPUESTOS, 'admite_practicada'),
+    columnaDisponible(T_IMPUESTOS, 'admite_recibida'),
+    columnaDisponible(T_IMPUESTOS, 'numera'),
     columnaDisponible(T_IMPUESTOS, 'serie_formato'),
     columnaDisponible(T_IMPUESTOS, 'serie_modo'),
     columnaDisponible(T_IMPUESTOS, 'serie_inicial'),
@@ -372,13 +384,15 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
     columnaDisponible(T_IMPUESTOS, 'exporta'),
     columnaDisponible(T_IMPUESTOS, 'serie_prefijo'),
     columnaDisponible(T_IMPUESTOS, 'serie_largo'),
+    columnaDisponible(T_IMPUESTOS, 'orden'),
+    columnaDisponible(T_IMPUESTOS, 'activo'),
   ]);
   const patch: Record<string, unknown> = {};
   if (conNombre && cambios.nombre !== undefined) patch.nombre = cambios.nombre.trim();
-  if (cambios.enteId !== undefined) patch.ente = cambios.enteId || null;
-  if (cambios.admitePracticada !== undefined) patch.admite_practicada = cambios.admitePracticada;
-  if (cambios.admiteSufrida !== undefined) patch.admite_recibida = cambios.admiteSufrida;
-  if (cambios.numera !== undefined) patch.numera = cambios.numera;
+  if (conEnte && cambios.enteId !== undefined) patch.ente = cambios.enteId || null;
+  if (conPracticada && cambios.admitePracticada !== undefined) patch.admite_practicada = cambios.admitePracticada;
+  if (conRecibida && cambios.admiteSufrida !== undefined) patch.admite_recibida = cambios.admiteSufrida;
+  if (conNumera && cambios.numera !== undefined) patch.numera = cambios.numera;
   if (conSerieFmt && cambios.serieFormato !== undefined) patch.serie_formato = cambios.serieFormato;
   if (cambios.serieFormato !== undefined) {
     if (conPrefijo) patch.serie_prefijo = cambios.serieFormato === 'AAAAMM8' ? 'AAAAMM' : '';
@@ -390,8 +404,8 @@ export async function guardarImpuesto(clave: string, cambios: Partial<FichaImpue
   if (conNumOp && cambios.numeraOperacion !== undefined) patch.numera_operacion = cambios.numeraOperacion;
   if (conAgrupa && cambios.agrupa !== undefined) patch.agrupa = cambios.agrupa;
   if (conExporta && cambios.exporta !== undefined) patch.exporta = cambios.exporta;
-  if (cambios.orden !== undefined) patch.orden = cambios.orden;
-  if (cambios.activo !== undefined) patch.activo = cambios.activo;
+  if (conOrden && cambios.orden !== undefined) patch.orden = cambios.orden;
+  if (conActivo && cambios.activo !== undefined) patch.activo = cambios.activo;
   if (Object.keys(patch).length === 0) {
     throw new Error('Faltan columnas de serie en retencion_impuestos. Ejecuta configurar-correlativos-iniciales-mgg.sql en Supabase.');
   }

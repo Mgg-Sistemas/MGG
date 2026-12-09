@@ -297,12 +297,16 @@ export async function guardarPerfil(proveedorId: string, p: PerfilNuevo, desde: 
   const falta = faltaEnPerfil(p, desde, motivo);
   if (falta) throw new Error(falta);
   if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_PERFILES))) {
-    const { error } = await supabase.from(T_PERFILES_MGG).upsert({
+    const filaMgg = {
       proveedor_id: proveedorId,
       tipo_contribuyente: p.tipoContribuyente,
       persona: sujetoDelPerfil(p),
       licencia_actividad: p.licenciaNumero?.trim() || null,
-    }, { onConflict: 'proveedor_id' });
+    };
+    const { data: ex } = await supabase.from(T_PERFILES_MGG).select('proveedor_id').eq('proveedor_id', proveedorId).maybeSingle();
+    const { error } = ex
+      ? await supabase.from(T_PERFILES_MGG).update(filaMgg).eq('proveedor_id', proveedorId)
+      : await supabase.from(T_PERFILES_MGG).insert(filaMgg);
     if (error) throw errorRetencion(error, 'No se pudo guardar el perfil fiscal.');
     return proveedorId;
   }
@@ -366,7 +370,28 @@ export function aActividad(r: Record<string, unknown>): ActividadContraparte {
 
 /** Las actividades del proveedor: activas primero, la principal arriba. */
 export async function listActividades(proveedorId: string): Promise<ActividadContraparte[]> {
-  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) return [];
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) {
+    if (await tablaDisponible(T_PERFILES_MGG)) {
+      const { data } = await supabase.from(T_PERFILES_MGG).select('proveedor_id, actividad_codigo, created_at').eq('proveedor_id', proveedorId).maybeSingle();
+      const x = data as Record<string, unknown> | null;
+      if (x?.actividad_codigo) {
+        return [{
+          id: `mgg-act-${proveedorId}`,
+          proveedorId,
+          ciiuCodigo: texto(x.actividad_codigo),
+          enteId: null,
+          ordenanzaCodigo: null,
+          descripcion: null,
+          principal: true,
+          desde: String(x.created_at ?? '').slice(0, 10) || '2020-01-01',
+          hasta: null,
+          activa: true,
+          nota: 'Perfil nativo MGG',
+        }];
+      }
+    }
+    return [];
+  }
   const { data, error } = await supabase.from(T_ACTIVIDADES).select('*').eq('proveedor_id', proveedorId)
     .order('activa', { ascending: false }).order('principal', { ascending: false }).order('desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudieron leer las actividades del proveedor.');
@@ -401,6 +426,15 @@ export function faltaEnActividad(a: ActividadNueva): string | null {
 export async function agregarActividad(proveedorId: string, a: ActividadNueva): Promise<string> {
   const falta = faltaEnActividad(a);
   if (falta) throw new Error(falta);
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) {
+    const cod = (a.ciiuCodigo?.trim() || normalizarCodigo(a.ordenanzaCodigo) || '').trim();
+    const { data: ex } = await supabase.from(T_PERFILES_MGG).select('proveedor_id').eq('proveedor_id', proveedorId).maybeSingle();
+    const { error } = ex
+      ? await supabase.from(T_PERFILES_MGG).update({ actividad_codigo: cod || null }).eq('proveedor_id', proveedorId)
+      : await supabase.from(T_PERFILES_MGG).insert({ proveedor_id: proveedorId, actividad_codigo: cod || null });
+    if (error) throw errorRetencion(error, 'No se pudo guardar la actividad en el perfil.');
+    return `mgg-act-${proveedorId}`;
+  }
   const prevPrincipales = a.principal ? await quitarPrincipal(proveedorId) : [];
   // En MAYÚSCULAS y sin espacios al borde, como el catálogo de la alcaldía: así el enlace por igualdad coincide.
   const ordenanza = normalizarCodigo(a.ordenanzaCodigo) || null;
@@ -462,6 +496,12 @@ export async function marcarPrincipal(proveedorId: string, actividadId: string):
 /** Da de baja una actividad desde una fecha (no se borra: queda en el historial). */
 export async function bajaActividad(actividadId: string, hasta: string = hoyIso(), nota?: string | null): Promise<void> {
   if (!FECHA.test(hasta)) throw new Error('La fecha de baja no es válida.');
+  if (actividadId.startsWith('mgg-act-')) {
+    const provId = actividadId.replace(/^mgg-act-/, '');
+    const { error } = await supabase.from(T_PERFILES_MGG).update({ actividad_codigo: null }).eq('proveedor_id', provId);
+    if (error) throw errorRetencion(error, 'No se pudo quitar la actividad.');
+    return;
+  }
   const patch: Record<string, unknown> = { activa: false, principal: false, hasta };
   if (nota !== undefined) patch.nota = nota?.trim() || null;
   const { data, error } = await supabase.from(T_ACTIVIDADES).update(patch).eq('id', actividadId).select('id');

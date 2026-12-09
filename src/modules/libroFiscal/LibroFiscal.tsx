@@ -380,7 +380,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
   }, []);
   useEffect(() => { cargarImpuestosActivos(); }, [cargarImpuestosActivos]);
   useRealtime(['retencion_impuestos'], () => { cargarImpuestosActivos(); });
-  useRealtime(['retenciones', 'parametros', 'retencion_agente_condiciones', 'retencion_empresas_receptoras', 'retencion_config'], () => { void reload(); });
+  useRealtime(['retenciones', 'parametros', 'retencion_agente_condiciones', 'retencion_empresas_receptoras', 'retencion_config', 'retencion_impuestos', 'retencion_conceptos', 'retencion_formatos'], () => { void reload(); });
 
   // La búsqueda, los filtros y el orden se aplican en pantalla: así cada opción
   // dice cuántas retenciones quedan con los demás filtros puestos.
@@ -2983,18 +2983,36 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
       if (seccion === 'compras') {
         try {
           const { guardarOActualizarCondicion } = await import('./agenteCondiciones.repository');
-          await guardarOActualizarCondicion(
-            {
-              impuestoClave: 'MUNICIPAL',
-              condicion: 'agente_retencion',
-              valor: cfg.retieneMunicipal === true,
-              desde: hoyVenezuela(),
-              motivo: cfg.retieneMunicipal === true
-                ? 'Activado ISAE Municipal en Flujo de compras'
-                : 'Desactivado ISAE Municipal en Flujo de compras',
-            },
-            empresaRegimenId ?? ID_EMPRESA_PRINCIPAL,
-          );
+          const empIdSync = empresaRegimenId ?? ID_EMPRESA_PRINCIPAL;
+          const hoySync = hoyVenezuela();
+          await Promise.all([
+            guardarOActualizarCondicion(
+              {
+                impuestoClave: 'MUNICIPAL',
+                condicion: 'agente_retencion',
+                valor: cfg.retieneMunicipal === true,
+                desde: hoySync,
+                motivo: cfg.retieneMunicipal === true
+                  ? 'Activado ISAE Municipal en Flujo de compras'
+                  : 'Desactivado ISAE Municipal en Flujo de compras',
+              },
+              empIdSync,
+            ),
+            guardarOActualizarCondicion(
+              {
+                impuestoClave: 'ESTADAL',
+                condicion: 'agente_retencion',
+                valor: cfg.retieneEstadal === true,
+                desde: hoySync,
+                motivo: cfg.retieneEstadal === true
+                  ? 'Activado Timbre Fiscal Estadal en Flujo de compras'
+                  : 'Desactivado Timbre Fiscal Estadal en Flujo de compras',
+              },
+              empIdSync,
+            ),
+            supabase.from('retencion_impuestos').update({ activo: cfg.retieneMunicipal === true }).eq('clave', 'municipal'),
+            supabase.from('retencion_impuestos').update({ activo: cfg.retieneEstadal === true }).eq('clave', 'regional'),
+          ]);
         } catch { /* sincronización best-effort */ }
       }
       // C1: sin espejo en localStorage — «Original y Copia» se guarda en la config (su única fuente).

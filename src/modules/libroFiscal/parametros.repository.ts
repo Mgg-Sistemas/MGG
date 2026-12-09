@@ -15,7 +15,7 @@
 import { supabase } from '@/shared/lib/supabase';
 import type { ConfigRetencion, TipoImpuesto } from './retencionesCalculo';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { leerMonto } from './validarCarga';
 import { faltaEnClaveMinusculas, faltaEnFechaRango, faltaNoNegativo, faltaPct, faltaPositivo, noSeEntiende } from './parametrosNumeros';
@@ -24,6 +24,9 @@ import { rotuloParametro } from './rotulos';
 const T_CLAVES = 'retencion_parametro_claves';
 const T_VALORES = 'retencion_parametros';
 const T_HISTORIAL = 'retencion_historial';
+const tablaDisponible = disp.tablaDisponible;
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 export type Ambito = 'general' | 'impuesto';
 export type TipoValor = 'numero' | 'texto' | 'si_no';
@@ -78,10 +81,18 @@ export function aClave(r: Record<string, unknown>): ClaveParametro {
 }
 
 export function aValor(r: Record<string, unknown>): ValorParametro {
+  const imp = texto(r.impuesto_clave ?? r.impuesto);
   return {
-    id: String(r.id), impuestoClave: texto(r.impuesto_clave), clave: String(r.clave), valor: r.valor as Valor,
-    desde: String(r.desde ?? ''), hasta: texto(r.hasta), fuente: texto(r.fuente), motivo: String(r.motivo ?? ''),
-    actualizadoEn: texto(r.actualizado_en), actualizadoPor: texto(r.actualizado_por),
+    id: String(r.id),
+    impuestoClave: imp ? (imp.toLowerCase() === 'regional' ? 'ESTADAL' : imp.toUpperCase()) : null,
+    clave: String(r.clave ?? ''),
+    valor: r.valor as Valor,
+    desde: String(r.desde ?? r.vigente_desde ?? ''),
+    hasta: texto(r.hasta ?? r.vigente_hasta),
+    fuente: texto(r.fuente),
+    motivo: String(r.motivo ?? ''),
+    actualizadoEn: texto(r.actualizado_en),
+    actualizadoPor: texto(r.actualizado_por),
   };
 }
 
@@ -182,7 +193,17 @@ const ddmmaaaa = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split('-'
 
 /* ───────── Lectura ───────── */
 
+const CLAVES_DEFECTO: ClaveParametro[] = [
+  { clave: 'ut', nombre: 'Unidad Tributaria', ambito: 'general', tipoValor: 'numero', unidad: 'Bs', descripcion: 'Base del sustraendo del ISLR', orden: 1, activo: true },
+  { clave: 'alicuota', nombre: 'Alícuota', ambito: 'impuesto', tipoValor: 'numero', unidad: '%', descripcion: null, orden: 2, activo: true },
+  { clave: 'pct_retencion', nombre: '% de retención', ambito: 'impuesto', tipoValor: 'numero', unidad: '%', descripcion: null, orden: 3, activo: true },
+  { clave: 'pct_retencion_art5', nombre: '% art. 5 (IVA)', ambito: 'impuesto', tipoValor: 'numero', unidad: '%', descripcion: null, orden: 4, activo: true },
+];
+
 export async function listClavesParametro(): Promise<ClaveParametro[]> {
+  if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_CLAVES))) {
+    return CLAVES_DEFECTO;
+  }
   const { data, error } = await supabase.from(T_CLAVES).select('*').order('orden').order('clave');
   if (error) throw errorRetencion(error, 'No se pudo leer el catálogo de valores.');
   return (data ?? []).map((r) => aClave(r as Record<string, unknown>));
@@ -190,7 +211,8 @@ export async function listClavesParametro(): Promise<ClaveParametro[]> {
 
 /** Todos los valores, con su historia (el más nuevo primero). */
 export async function listValores(): Promise<ValorParametro[]> {
-  const { data, error } = await supabase.from(T_VALORES).select('*').order('desde', { ascending: false });
+  const tieneDesde = await columnaDisponible(T_VALORES, 'desde');
+  const { data, error } = await supabase.from(T_VALORES).select('*').order(tieneDesde ? 'desde' : 'vigente_desde', { ascending: false });
   if (error) throw errorRetencion(error, 'No se pudieron leer los valores.');
   return (data ?? []).map((r) => aValor(r as Record<string, unknown>));
 }
@@ -198,14 +220,20 @@ export async function listValores(): Promise<ValorParametro[]> {
 /** Lo que dice la base para un valor en una fecha (null si no hay). */
 export async function parametroEnFecha(impuesto: string | null, clave: string, fecha: string): Promise<Valor | null> {
   const { data, error } = await supabase.rpc('retencion_parametro', { p_impuesto: impuesto, p_clave: clave, p_fecha: fecha });
-  if (error) throw errorRetencion(error, 'No se pudo leer el valor.');
-  return (data ?? null) as Valor | null;
+  if (!error) return (data ?? null) as Valor | null;
+  if (/could not find the function|PGRST202/i.test(error.message ?? '') || error.code === 'PGRST202') {
+    const todos = await listValores().catch(() => [] as ValorParametro[]);
+    return valorEnFecha(todos, impuesto, clave, fecha)?.valor ?? null;
+  }
+  throw errorRetencion(error, 'No se pudo leer el valor.');
 }
 
 export async function historialValor(impuesto: string | null, clave: string, limite = 40) {
+  if (!(await tablaDisponible(T_HISTORIAL))) return [];
+  const tieneAt = await columnaDisponible(T_HISTORIAL, 'at');
   const { data, error } = await supabase.from(T_HISTORIAL).select('*')
-    .eq('tabla', T_VALORES).eq('clave', claveRenglon(impuesto, clave)).order('at', { ascending: false }).limit(limite);
-  if (error) throw errorRetencion(error, 'No se pudo leer el historial.');
+    .eq('tabla', T_VALORES).eq('clave', claveRenglon(impuesto, clave)).order(tieneAt ? 'at' : 'created_at', { ascending: false }).limit(limite);
+  if (error) return [];
   return (data ?? []) as { id: number; antes: Record<string, unknown> | null; despues: Record<string, unknown> | null; motivo: string | null; actor: string | null; at: string }[];
 }
 
@@ -271,8 +299,15 @@ export async function nuevoValor(k: Pick<ClaveParametro, 'ambito' | 'clave'> & P
   const falta = faltaEnValor(k, v.impuestoClave, v.desde, v.motivo)
     ?? faltaEnRangoValor({ clave: k.clave, nombre: k.nombre ?? k.clave, unidad: k.unidad ?? null }, v.valor);
   if (falta) throw new Error(falta);
+  const [tieneDesde, tieneImpClave] = await Promise.all([
+    columnaDisponible(T_VALORES, 'desde'),
+    columnaDisponible(T_VALORES, 'impuesto_clave'),
+  ]);
+  const colImp = tieneImpClave ? 'impuesto_clave' : 'impuesto';
+  const valImp = !tieneImpClave && v.impuestoClave ? (v.impuestoClave.toUpperCase() === 'ESTADAL' ? 'regional' : v.impuestoClave.toLowerCase()) : v.impuestoClave;
+  const colDesde = tieneDesde ? 'desde' : 'vigente_desde';
   const { data, error } = await supabase.from(T_VALORES).insert({
-    impuesto_clave: v.impuestoClave, clave: v.clave, valor: v.valor, desde: v.desde,
+    [colImp]: valImp, clave: v.clave, valor: v.valor, [colDesde]: v.desde,
     fuente: v.fuente?.trim() || null, motivo: v.motivo.trim(),
   }).select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar el valor.', TEXTOS);

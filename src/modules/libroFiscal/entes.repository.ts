@@ -203,7 +203,30 @@ export async function listEntes(): Promise<Ente[]> {
     : '*';
   const { data, error } = await (supabase.from(T_ENTES).select(sel) as any).order('activo', { ascending: false }).order('nombre');
   if (error) throw errorRetencion(error, 'No se pudieron leer los entes.');
-  const entes = ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => aEnte(r));
+  const tieneLogosMgg = !tieneLogosGt && realCheck() ? await tablaDisponible('retencion_logos') : false;
+  const logosPorEnte = new Map<string, VersionImagen[]>();
+  if (tieneLogosMgg) {
+    const { data: lm } = await supabase.from('retencion_logos').select('*').neq('ente', 'agente').order('vigente_desde', { ascending: false });
+    for (const row of (lm ?? []) as Record<string, unknown>[]) {
+      const k = String(row.ente ?? '');
+      if (!k) continue;
+      const item: VersionImagen = {
+        id: String(row.id),
+        ruta: String(row.archivo_path ?? ''),
+        nombreArchivo: texto(row.archivo_path ? String(row.archivo_path).split('/').pop() : null),
+        desde: String(row.vigente_desde ?? ''),
+        activo: row.activo !== false,
+        motivo: texto(row.notas),
+        actualizadoEn: texto(row.actualizado_en),
+        actualizadoPor: texto(row.actualizado_por),
+      };
+      logosPorEnte.set(k, [...(logosPorEnte.get(k) ?? []), item]);
+    }
+  }
+  const entes = ((data ?? []) as unknown as Record<string, unknown>[]).map((r) => {
+    const e = aEnte(r);
+    return tieneLogosMgg && logosPorEnte.has(e.id) ? { ...e, logos: logosPorEnte.get(e.id)! } : e;
+  });
   if (!(await r2Disponible())) return entes;
   const esEnteIdCol = await columnaDisponible(T_IMPUESTOS, 'ente_id');
   if (esEnteIdCol) {
@@ -270,8 +293,13 @@ export async function urlImagen(ruta: string): Promise<string> {
 export async function logoEnteVigente(enteId: string, fecha: string): Promise<string | null> {
   try {
     const { data, error } = await supabase.rpc('retencion_ente_logo_vigente', { p_ente: enteId, p_fecha: fecha });
-    if (!error) return texto(data);
+    if (!error && data) return texto(data);
   } catch { /* fallback */ }
+  if (realCheck() && !(await tablaDisponible(T_ENTE_LOGOS))) {
+    const entes = await listEntes().catch(() => [] as Ente[]);
+    const e = entes.find((x) => x.id === enteId);
+    return e ? (versionVigente(e.logos, fecha)?.ruta ?? null) : null;
+  }
   return null;
 }
 
@@ -477,6 +505,11 @@ export async function subirLogoEnte(enteId: string, archivo: File, desde: string
   const faltaDesde = faltaEnFechaRango(desde, 'la fecha «vale desde» del logo');
   if (faltaDesde) throw new Error(faltaDesde);
   const ruta = rutaLogoEnte(enteId, desde, archivo.name);
+  if (realCheck() && !(await tablaDisponible(T_ENTE_LOGOS)) && (await tablaDisponible('retencion_logos'))) {
+    return subirVersion(ruta, archivo, () => supabase.from('retencion_logos').insert({
+      ente: enteId, uso: 'logo', archivo_path: ruta, vigente_desde: desde, notas: motivo?.trim() || null, activo: true,
+    }).select('id'), { unico: 'Ese ente ya tiene un logo que empieza en esa fecha: elige otra fecha.' });
+  }
   return subirVersion(ruta, archivo, () => supabase.from(T_ENTE_LOGOS).insert({
     ente_id: enteId, ruta, nombre_archivo: archivo.name, desde, motivo: motivo?.trim() || null,
   }).select('id'), { unico: 'Ese ente ya tiene un logo que empieza en esa fecha: elige otra fecha.' });
@@ -485,6 +518,12 @@ export async function subirLogoEnte(enteId: string, archivo: File, desde: string
 /** Desactiva una versión de logo (por ejemplo, cargada por error). El archivo se conserva. */
 export async function desactivarLogoEnte(logoId: string, motivo: string): Promise<void> {
   if (!motivo.trim()) throw new Error('Indica por qué se desactiva el logo.');
+  if (realCheck() && !(await tablaDisponible(T_ENTE_LOGOS)) && (await tablaDisponible('retencion_logos'))) {
+    const { data, error } = await supabase.from('retencion_logos').update({ activo: false, notas: motivo.trim() }).eq('id', logoId).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo desactivar el logo.');
+    if (!data?.length) throw new Error('No se cambió el logo: sin permiso de escritura en Retenciones.');
+    return;
+  }
   const { data, error } = await supabase.from(T_ENTE_LOGOS).update({ activo: false, motivo: motivo.trim() }).eq('id', logoId).select('id');
   if (error) throw errorRetencion(error, 'No se pudo desactivar el logo.');
   if (!data?.length) throw new Error('No se cambió el logo: sin permiso de escritura en Retenciones.');
@@ -587,7 +626,10 @@ export async function subirImagenAgente(clase: ClaseImagenAgente, archivo: File,
 
 /** La ruta del logo, la firma o el sello de la empresa que vale en una fecha. */
 export async function imagenAgenteVigente(clase: ClaseImagenAgente, fecha: string): Promise<string | null> {
-  if (realCheck() && !(await tablaDisponible(T_AGENTE_IMAGENES))) return null;
+  if (realCheck() && !(await tablaDisponible(T_AGENTE_IMAGENES))) {
+    const todas = await listImagenesAgente().catch(() => [] as ImagenAgente[]);
+    return versionVigente(todas.filter((x) => x.clase === clase), fecha)?.ruta ?? null;
+  }
   try {
     const { data, error } = await supabase.rpc('retencion_agente_imagen_vigente', { p_clase: clase, p_fecha: fecha });
     if (!error) return texto(data);
