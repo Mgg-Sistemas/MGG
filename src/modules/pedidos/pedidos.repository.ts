@@ -602,6 +602,9 @@ export interface EditarOcInput {
   /** Diferencia declarada frente a la factura (con signo) y su motivo. */
   ajuste?: number | null;
   ajuste_motivo?: string | null;
+  /** Retención en «Confirmada pagar» (oc_aprobada): momento y detalle por tipo. */
+  retencionMomento?: RetencionMomento | null;
+  retenciones?: RetencionOc[] | null;
   /** Metadatos de la oferta / condición del crédito. */
   oferta_detalle?: OfertaDetalle | null;
 }
@@ -657,7 +660,8 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   const notaEditada = input.notas !== undefined && (input.notas?.trim() || '') !== (o.notas?.trim() || '');
   const estaPorPagar = o.estado === 'confirmada_metodo' || o.estado === 'oc_aprobada';
   const sinOtrosCambios = !hayCambiosMateriales(o, input) && !cambiaSolicitud
-    && !cambiaTexto(o, { ...input, notas: undefined }) && ajusteMotivoOc === (o.ajuste_motivo ?? null);
+    && !cambiaTexto(o, { ...input, notas: undefined }) && ajusteMotivoOc === (o.ajuste_motivo ?? null)
+    && input.retencionMomento === undefined && input.retenciones === undefined;
   if (estaPorPagar && notaEditada && sinOtrosCambios) {
     const { data, error } = await supabase.from(TABLE).update({
       notas: input.notas?.trim() || null,
@@ -669,7 +673,8 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   // Un total desfasado (p. ej. una OC vieja a la que «Editar OC» le había borrado el IVA)
   // también es algo que vale la pena guardar: abrir y guardar la repara sin reabrirla.
   const totalDesfasado = Math.abs(total - (Number(o.total) || 0)) > 0.005;
-  if (!cambioMaterial && !cambioTexto && !totalDesfasado) return o; // nada que guardar: sin evento
+  const retCambiada = input.retencionMomento !== undefined || input.retenciones !== undefined;
+  if (!cambioMaterial && !cambioTexto && !totalDesfasado && !retCambiada) return o; // nada que guardar: sin evento
   const reabre = cambiaProveedor || (o.estado === 'confirmada_metodo' && cambioMaterial);
   const evento = reabre ? 'oc_reabierta_edicion'
     : (cambioMaterial || totalDesfasado || cambianNombres(o, input) || cambiaSolicitud) ? 'oc_editada'
@@ -698,6 +703,12 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   if (input.igtf !== undefined) patch.igtf = igtfOc || null;
   if (input.iva_incluido !== undefined) patch.iva_incluido = ivaIncluidoOc;
   if (input.ajuste !== undefined) { patch.ajuste = ajusteOc || null; patch.ajuste_motivo = ajusteOc ? ajusteMotivoOc : null; }
+  if (input.retencionMomento !== undefined) {
+    Object.assign(patch, patchRetencionMomento(o, input.retencionMomento));
+  }
+  if (input.retenciones !== undefined) {
+    patch.retenciones = input.retencionMomento && input.retenciones?.length ? input.retenciones : null;
+  }
   if (input.oferta_detalle !== undefined) {
     patch.oferta_detalle = input.oferta_detalle;
   } else if ((input.condiciones_pago ?? o.condiciones_pago) !== 'credito' && o.oferta_detalle?.credito) {

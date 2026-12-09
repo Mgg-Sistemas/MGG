@@ -5046,6 +5046,46 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const [descuentoStr, setDescuentoStr] = useState(orden.descuento_obtenido != null ? String(orden.descuento_obtenido) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tasaConv, setTasaConv] = useState('');
+  const [tasaBcv, setTasaBcv] = useState(0);
+  useEffect(() => {
+    getTasaHoy().then((t) => {
+      const v = Number(t.usd) || 0;
+      if (v > 0) { setTasaBcv(v); setTasaConv((p) => p || String(v)); }
+    }).catch(() => { /* sin tasa */ });
+  }, []);
+  function convertirPreciosPorTasa(dividir: boolean) {
+    const r = Number(tasaConv.replace(',', '.')) || 0;
+    if (r <= 0) { setError('Indica una tasa válida (Bs/$) para convertir los precios.'); return; }
+    setItems((prev) => prev.map((it) => {
+      const cur = Number(it.precio) || 0;
+      return { ...it, precio: Math.round((dividir ? cur / r : cur * r) * 100) / 100 };
+    }));
+    const dNum = Number(descuentoStr) || 0;
+    if (dNum > 0) {
+      const nd = Math.round((dividir ? dNum / r : dNum * r) * 100) / 100;
+      setDescuentoStr(nd > 0 ? String(nd) : '');
+    }
+    toast(`Precios ${dividir ? 'divididos entre' : 'multiplicados por'} la tasa ${r.toLocaleString('es-VE')}`, 'info');
+  }
+
+  // Retención editable en «Confirmada pagar» (oc_aprobada)
+  const esConfirmadaPagar = orden.estado === 'oc_aprobada';
+  const [retTocado, setRetTocado] = useState(false);
+  const [retMomento, setRetMomento] = useState<RetencionMomento | null>(
+    orden.retencion_momento === 'antes' || orden.retencion_momento === 'despues' ? orden.retencion_momento : null,
+  );
+  const [retMarc, setRetMarc] = useState<Partial<Record<TipoRetencion, { modo: 'pct' | 'monto'; valor: string; moneda_pago: MonedaImpuesto }>>>(() => {
+    const prev: Partial<Record<TipoRetencion, { modo: 'pct' | 'monto'; valor: string; moneda_pago: MonedaImpuesto }>> = {};
+    for (const r of retencionesDe(orden)) {
+      prev[r.tipo] = {
+        modo: r.modo,
+        valor: String(r.valor ?? ''),
+        moneda_pago: r.moneda_pago === 'Bs' ? 'Bs' : 'USD',
+      };
+    }
+    return prev;
+  });
 
   // ── Todo editable mientras está por aprobar ──
   const puedeTodo = orden.estado === 'oc_creada';
@@ -5120,6 +5160,16 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const ivaAdentro = puedeImpuestos ? (ivaIncluido && ivaOc > 0) : !!orden.iva_incluido;
   const ajusteOc = puedeImpuestos ? Math.round((Number(ajusteStr) || 0) * 100) / 100 : Math.round((Number(orden.ajuste) || 0) * 100) / 100;
   const total = totalDesdePartes({ subtotal: facturaNeta, iva: ivaOc, igtf: igtfOc, iva_incluido: ivaAdentro, ajuste: ajusteOc });
+  const basesRetencion: BasesRetencionOc = useMemo(() => ({
+    baseImponible: baseGravadaNeta,
+    iva: ivaOc,
+    total,
+  }), [baseGravadaNeta, ivaOc, total]);
+  const retencionesEdit = useMemo(() => armarRetenciones(
+    Object.fromEntries(Object.entries(retMarc).map(([k, v]) => [k, { modo: v!.modo, valor: Number(String(v!.valor).replace(',', '.')) || 0, moneda_pago: v!.moneda_pago }])),
+    basesRetencion,
+  ), [retMarc, basesRetencion]);
+  const totalRetEdit = totalRetenciones(retencionesEdit);
   // Ayuda: IVA sobre la base gravada neta; IGTF sobre la factura neta.
   const pctDe = (monto: number, incluido = false) => porcentajeDesdeIva(baseGravadaNeta, monto, incluido);
   const pctIgtfDe = (monto: number) => (facturaNeta > 0 && monto > 0 ? Math.round((monto / facturaNeta) * 10000) / 100 : 0);
@@ -5152,6 +5202,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
         iva: ivaOc, igtf: igtfOc,
         iva_incluido: ivaAdentro, ajuste: ajusteOc, ajuste_motivo: ajusteOc ? ajusteMotivo : null,
         oferta_detalle: nuevoOfertaDetalle,
+        ...(esConfirmadaPagar && retTocado ? {
+          retencionMomento: retMomento,
+          retenciones: retMomento && retencionesEdit.length ? retencionesEdit : null,
+        } : {}),
         ...(puedeTodo ? {
           ...(unidadSol !== (orden.solicitante ?? '') ? { solicitante: unidadSol } : {}),
           ...(personaSol !== personaGuardada ? { personaSolicitante: personaSol } : {}),
@@ -5239,6 +5293,16 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
           )}
         </div>
       )}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap', marginBottom: '.55rem', padding: '.45rem .65rem', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--bg-2)' }}>
+        <span className="muted" style={{ fontSize: '.78rem', fontWeight: 600 }}>Tasa (Bs/$):</span>
+        <input className="input mono" type="number" min={0} step="any" style={{ width: 115, padding: '.2rem .4rem', height: 'auto' }}
+          value={tasaConv} onChange={(e) => setTasaConv(e.target.value)} placeholder="0,00" disabled={saving} />
+        {tasaBcv > 0 && Number(tasaConv) !== tasaBcv && (
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTasaConv(String(tasaBcv))} disabled={saving}>↻ Hoy ({tasaBcv.toLocaleString('es-VE')})</button>
+        )}
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(true)} disabled={saving} title="Divide los precios actuales entre la tasa">Bs → $ (÷ tasa)</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => convertirPreciosPorTasa(false)} disabled={saving} title="Multiplica los precios actuales por la tasa">$ → Bs (× tasa)</button>
+      </div>
       <div className="table-wrap">
         <table className="table" style={{ fontSize: '.85rem' }}>
           <thead><tr><th>{orden.clase === 'servicio' ? 'Servicio' : 'Producto'}</th><th style={{ textAlign: 'center', width: 60 }} title={orden.clase === 'servicio' ? 'Servicio exento de IVA (Art. 17 Ley del IVA)' : 'Producto exento de IVA (Art. 18 Ley del IVA)'}>Exento</th><th style={{ textAlign: 'right', width: 110 }}>Cantidad</th><th style={{ textAlign: 'right', width: 130 }}>Precio unit.</th><th style={{ textAlign: 'right', width: 130 }}>Subtotal</th><th style={{ width: 40 }}></th></tr></thead>
@@ -5357,7 +5421,77 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
           fechaBaseIso={orden.oc_aprobada_en ?? orden.oc_creada_en ?? orden.created_at}
         />
       )}
-      <div className="form-row"><label htmlFor="oc-nota-sp">Nota de la SP</label><textarea id="oc-nota-sp" className="input" rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} /></div>
+      {esConfirmadaPagar && (
+        <div className="card" style={{ marginTop: '.6rem', padding: '.65rem .8rem' }}>
+          <div className="muted" style={{ fontSize: '.78rem', marginBottom: '.4rem' }}>RETENCIÓN · ¿lleva retención? (opcional)</div>
+          <div style={{ display: 'grid', gap: '.35rem' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.86rem' }}>
+              <input type="radio" name="edit-oc-ret-momento" checked={retMomento === 'antes'}
+                onChange={() => { setRetTocado(true); setRetMomento('antes'); }} disabled={saving} />
+              <span><span style={{ color: 'var(--danger)' }}>▼</span> <strong>Retener ANTES de pagar</strong> → va primero a <strong>Retenciones</strong>. Tesorería paga el total menos la retención.</span>
+            </label>
+            <label style={{ display: 'flex', alignItems: 'center', gap: '.5rem', cursor: 'pointer', fontSize: '.86rem' }}>
+              <input type="radio" name="edit-oc-ret-momento" checked={retMomento === 'despues'}
+                onChange={() => { setRetTocado(true); setRetMomento('despues'); }} disabled={saving} />
+              <span><span style={{ color: 'var(--danger)' }}>▲</span> <strong>Retener DESPUÉS de pagar</strong> → Tesorería paga completo y luego pasa a <strong>Retenciones</strong>.</span>
+            </label>
+            {retMomento && (
+              <button type="button" className="btn btn-ghost btn-sm" style={{ justifySelf: 'start' }}
+                onClick={() => { setRetTocado(true); setRetMomento(null); setRetMarc({}); }} disabled={saving}>✕ Sin retención</button>
+            )}
+          </div>
+          {retMomento && (
+            <div style={{ marginTop: '.5rem', borderTop: '1px dashed var(--border)', paddingTop: '.5rem' }}>
+              <div style={{ fontWeight: 700, fontSize: '.84rem', marginBottom: '.35rem' }}>¿Qué retienen?</div>
+              <div style={{ display: 'grid', gap: '.45rem' }}>
+                {TIPOS_RETENCION.map((tipo) => {
+                  const m = retMarc[tipo];
+                  const calc = retencionesEdit.find((r) => r.tipo === tipo);
+                  const monedaOrd = orden.moneda === 'Bs' ? 'Bs' : 'USD';
+                  return (
+                    <div key={tipo} style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '.4rem', cursor: 'pointer', minWidth: 90 }}>
+                        <input type="checkbox" checked={!!m} onChange={(e) => {
+                          setRetTocado(true);
+                          setRetMarc((x) => {
+                            const n = { ...x };
+                            if (e.target.checked) n[tipo] = { modo: 'pct', valor: String(PCT_SUGERIDO_RETENCION[tipo] ?? ''), moneda_pago: 'USD' };
+                            else delete n[tipo];
+                            return n;
+                          });
+                        }} disabled={saving} />
+                        <strong>{tipo}</strong>
+                      </label>
+                      {m && (
+                        <>
+                          <select className="select" style={{ width: 'auto' }} value={m.modo}
+                            onChange={(e) => { setRetTocado(true); setRetMarc((x) => ({ ...x, [tipo]: { ...m, modo: e.target.value as 'pct' | 'monto' } })); }} disabled={saving}>
+                            <option value="pct">%</option>
+                            <option value="monto">Monto ({monedaOrd === 'Bs' ? 'Bs' : '$'})</option>
+                          </select>
+                          <input className="input mono" style={{ width: 100 }} inputMode="decimal" value={m.valor}
+                            placeholder={m.modo === 'pct' ? String(PCT_SUGERIDO_RETENCION[tipo] ?? '0') : '0,00'}
+                            onChange={(e) => { setRetTocado(true); setRetMarc((x) => ({ ...x, [tipo]: { ...m, valor: e.target.value } })); }} disabled={saving} />
+                          <span className="mono" style={{ color: 'var(--danger)' }}>− {money(calc?.monto ?? 0, monedaOrd)}</span>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {retencionesEdit.length > 0 && (
+                <div style={{ marginTop: '.45rem', fontSize: '.84rem', display: 'flex', justifyContent: 'space-between' }}>
+                  <span>Retenciones: <strong className="mono" style={{ color: 'var(--danger)' }}>− {money(totalRetEdit, orden.moneda === 'Bs' ? 'Bs' : 'USD')}</strong></span>
+                  {retMomento === 'antes' && (
+                    <span>Neto a pagar: <strong className="mono" style={{ color: 'var(--success)' }}>{money(Math.max(0, total - totalRetEdit), orden.moneda === 'Bs' ? 'Bs' : 'USD')}</strong></span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <div className="form-row" style={{ marginTop: '.6rem' }}><label htmlFor="oc-nota-sp">Nota de la SP</label><textarea id="oc-nota-sp" className="input" rows={3} value={notas} onChange={(e) => setNotas(e.target.value)} /></div>
     </Modal>
   );
 }
