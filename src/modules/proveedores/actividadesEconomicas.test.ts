@@ -11,6 +11,9 @@ describe('actividad económica CIIU (14/10/2026)', () => {
   it('normaliza códigos y rangos', () => {
     expect(normalizarCodigoActividad(' 0100 - 0299 ')).toBe('0100-0299');
     expect(normalizarCodigoActividad('5110')).toBe('5110');
+    expect(normalizarCodigoActividad('12345678')).toBe('12345678');
+    expect(normalizarCodigoActividad('3.2.09.01')).toBe('3.2.09.01');
+    expect(normalizarCodigoActividad('123456789')).toBeNull();
     expect(normalizarCodigoActividad('51A0')).toBeNull();
     expect(normalizarCodigoActividad('1')).toBeNull();
   });
@@ -28,5 +31,7 @@ describe('actividad económica CIIU (14/10/2026)', () => {
     expect(validarActividadNueva('x', 'Algo', L)).toMatch(/dígitos/);
     expect(validarActividadNueva('7494', 'ab', L)).toMatch(/descripción/);
     expect(validarActividadNueva('7494', 'Fotografía', L)).toBeNull();
+    expect(validarActividadNueva('3.2.09.01', 'Detal de materiales y productos para la construcción, metálicos, no metálicos y otros', L)).toBeNull();
+    expect(validarActividadNueva('12345678', 'Actividad de 8 dígitos', L)).toBeNull();
   });
 });

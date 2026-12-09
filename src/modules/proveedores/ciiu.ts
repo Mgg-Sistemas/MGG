@@ -38,19 +38,29 @@ export const SECCIONES_CIIU: { desde: number; hasta: number; nombre: string }[] 
 ];
 
 /** ¿Es una sección (rango) o un código puntual? */
-export const esSeccion = (codigo: string) => /^\d{4}-\d{4}$/.test(codigo);
+export const esSeccion = (codigo: string) => /^\d{4,8}-\d{4,8}$/.test(codigo);
 
-/** Solo dígitos y el guion del rango; «5110», «5000-5299». No rellena con ceros: el código se escribe completo. */
+/** Solo dígitos, punto y el guion del rango; «5110», «3.2.09.01», «5000-5299». No rellena con ceros. */
 export function normalizarCodigoCiiu(v: unknown): string {
   if (typeof v !== 'string') return '';
-  return v.trim().replace(/[^0-9-]/g, '').slice(0, 9);
+  return v.trim().replace(/\s+/g, '').replace(/[–—]/g, '-').replace(/[^0-9.-]/g, '').slice(0, 17);
 }
 
-export const codigoCiiuValido = (codigo: string) => /^\d{4}(-\d{4})?$/.test(codigo);
+export function codigoCiiuValido(codigo: string): boolean {
+  if (/^\d{4,8}(-\d{4,8})?$/.test(codigo)) return true;
+  if (/^\d+(\.\d+){1,5}$/.test(codigo)) {
+    const digitos = codigo.replace(/\./g, '').length;
+    return digitos >= 2 && digitos <= 8;
+  }
+  return false;
+}
 
 /** La sección a la que pertenece un código (o la del inicio del rango). */
 export function seccionDeCodigo(codigo: string): string | null {
-  const n = Number(codigo.slice(0, 4));
+  if (codigo.includes('.')) return null;
+  const primero = codigo.split('-')[0] ?? '';
+  if (primero.length !== 4) return null;
+  const n = Number(primero);
   if (!Number.isFinite(n)) return null;
   return SECCIONES_CIIU.find((s) => n >= s.desde && n <= s.hasta)?.nombre ?? null;
 }
@@ -84,7 +94,7 @@ export function opcionesActividades(lista: ActividadEconomica[], valorActual?: s
 /** Qué está mal al agregar una actividad nueva, o null si se puede guardar. */
 export function validarActividadNueva(codigo: string, descripcion: string, existentes: ActividadEconomica[]): string | null {
   const c = normalizarCodigoCiiu(codigo);
-  if (!codigoCiiuValido(c)) return 'El código CIIU lleva 4 dígitos (ej.: 4520) o un rango (ej.: 4500-4599).';
+  if (!codigoCiiuValido(c)) return 'El código CIIU lleva de 4 a 8 dígitos (ej.: 4520, 3.2.09.01) o un rango (ej.: 4500-4599).';
   if (existentes.some((a) => a.codigo === c)) return `El código ${c} ya está en el catálogo: elígelo de la lista.`;
   if (descripcion.trim().length < 3) return 'Indica la descripción de la actividad.';
   return null;

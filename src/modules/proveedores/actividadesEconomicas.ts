@@ -16,11 +16,17 @@ export interface ActividadEconomica {
   activa: boolean;
 }
 
-/** "0100 - 0299" → "0100-0299"; "5110" → "5110". Null si no es un código CIIU válido
- *  (4 dígitos, o un rango de dos códigos de 4 dígitos). */
+/** "0100 - 0299" → "0100-0299"; "5110" → "5110"; "3.2.09.01" → "3.2.09.01".
+ *  Null si no es un código numérico de 4 a 8 dígitos, un rango entre dos códigos,
+ *  o un código jerárquico con puntos de hasta 8 dígitos (estilo 3.2.09.01). */
 export function normalizarCodigoActividad(raw: string): string | null {
   const s = (raw ?? '').replace(/\s+/g, '').replace(/[–—]/g, '-');
-  return /^[0-9]{4}(-[0-9]{4})?$/.test(s) ? s : null;
+  if (/^[0-9]{4,8}(-[0-9]{4,8})?$/.test(s)) return s;
+  if (/^[0-9]+(\.[0-9]+){1,5}$/.test(s)) {
+    const digitos = s.replace(/\./g, '').length;
+    if (digitos >= 2 && digitos <= 8) return s;
+  }
+  return null;
 }
 
 /** Texto para listas y PDF: «5110 · Comercio al por mayor…». */
@@ -43,7 +49,7 @@ export function ordenarActividades(lista: ActividadEconomica[]): ActividadEconom
 /** Revisa una actividad nueva antes de guardarla. Devuelve el error o null. */
 export function validarActividadNueva(codigoRaw: string, descripcion: string, lista: ActividadEconomica[]): string | null {
   const codigo = normalizarCodigoActividad(codigoRaw);
-  if (!codigo) return 'El código debe tener 4 dígitos (por ejemplo 5110), o ser un rango como 0100-0299.';
+  if (!codigo) return 'El código debe tener de 4 a 8 dígitos (p. ej. 5110, 12345678 o 3.2.09.01), o un rango como 0100-0299.';
   if (descripcion.trim().length < 3) return 'Escribe la descripción de la actividad.';
   const ya = lista.find((a) => a.codigo === codigo);
   if (ya) return `El código ${codigo} ya existe: ${ya.descripcion}.`;

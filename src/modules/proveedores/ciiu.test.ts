@@ -19,10 +19,14 @@ describe('actividad económica (CIIU) · 14-10-2026', () => {
     expect(normalizarCodigoCiiu('45a00')).toBe('4500');
     expect(normalizarCodigoCiiu(null)).toBe('');
     expect(codigoCiiuValido('5110')).toBe(true);
+    expect(codigoCiiuValido('12345678')).toBe(true);
+    expect(codigoCiiuValido('3.2.09.01')).toBe(true);
     expect(codigoCiiuValido('511')).toBe(false);
+    expect(codigoCiiuValido('123456789')).toBe(false);
     expect(codigoCiiuValido('5000-5299')).toBe(true);
     expect(esSeccion('5000-5299')).toBe(true);
     expect(esSeccion('5110')).toBe(false);
+    expect(esSeccion('3.2.09.01')).toBe(false);
   });
 
   it('ubica la sección CIIU de un código', () => {
@@ -50,7 +54,9 @@ describe('actividad económica (CIIU) · 14-10-2026', () => {
 
   it('valida la actividad nueva: código, repetidos y descripción', () => {
     expect(validarActividadNueva('4520', 'Construcción de edificios', LISTA)).toBeNull();
-    expect(validarActividadNueva('45', 'x', LISTA)).toMatch(/4 dígitos/);
+    expect(validarActividadNueva('3.2.09.01', 'Detal de materiales y productos para la construcción', LISTA)).toBeNull();
+    expect(validarActividadNueva('12345678', 'Actividad de ocho dígitos', LISTA)).toBeNull();
+    expect(validarActividadNueva('45', 'x', LISTA)).toMatch(/4 a 8 dígitos/);
     expect(validarActividadNueva('5110', 'Otra', LISTA)).toMatch(/ya está/);
     expect(validarActividadNueva('4520', 'ab', LISTA)).toMatch(/descripción/);
   });

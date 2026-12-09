@@ -77,8 +77,8 @@ export function ActividadEconomicaSelect({ value, onChange, disabled = false, id
         <div className="card" style={{ padding: '.6rem', display: 'grid', gap: '.4rem', background: 'var(--bg-2)' }}>
           <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr auto', gap: '.4rem', alignItems: 'end' }}>
             <label>Código CIIU
-              <input className="input mono" value={codigo} maxLength={9} placeholder="4520" autoFocus
-                onChange={(e) => setCodigo(e.target.value.replace(/[^0-9-]/g, ''))} />
+              <input className="input mono" value={codigo} maxLength={17} placeholder="4520 o 3.2.09.01" autoFocus
+                onChange={(e) => setCodigo(e.target.value.replace(/[^0-9.-]/g, ''))} />
             </label>
             <label>Descripción
               <input className="input" value={descripcion} maxLength={160} placeholder="Construcción de edificios completos y de partes de edificios"

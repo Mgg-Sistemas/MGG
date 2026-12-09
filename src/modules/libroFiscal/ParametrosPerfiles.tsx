@@ -10,7 +10,7 @@ import { toast } from '@/shared/ui/Toast';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { opcionesActividades } from '@/modules/proveedores/ciiu';
-import { normalizarCodigoActividad, validarActividadNueva } from '@/modules/proveedores/actividadesEconomicas';
+import { validarActividadNueva } from '@/modules/proveedores/actividadesEconomicas';
 import { actualizarActividad, crearActividad, setActivaActividad, useActividadesEconomicas } from '@/modules/proveedores/actividadesEconomicas.repository';
 import { labelSujeto } from './retencionesCalculo';
 import { paginar } from './listas';
@@ -436,6 +436,9 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
   const [descripcion, setDescripcion] = useState('');
   const [principal, setPrincipal] = useState(false);
   const [trabajando, setTrabajando] = useState(false);
+  useEffect(() => {
+    if (!enteId && municipales.length === 1) setEnteId(municipales[0].id);
+  }, [enteId, municipales]);
   // R4: con la alcaldía elegida, sus códigos se eligen de su clasificación (la base vincula el código solo).
   const [conR4, setConR4] = useState(false);
   const [codigosEnte, setCodigosEnte] = useState<CodigoClasificacion[]>([]);
@@ -457,7 +460,7 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
   const nombreCiiu = (c: string | null) => (c ? catalogo.find((a) => a.codigo === c)?.descripcion ?? '' : '');
   const nombreEnte = (id: string | null) => municipales.find((m) => m.id === id)?.nombre ?? '';
   const activas = actividades.filter((a) => a.activa);
-  const nueva = { ciiuCodigo: ciiu, enteId: enteId || null, ordenanzaCodigo: ordenanza, descripcion, principal: principal || activas.length === 0 };
+  const nueva = { ciiuCodigo: ciiu, enteId: ordenanza.trim() ? (enteId || null) : null, ordenanzaCodigo: ordenanza, descripcion, principal: principal || activas.length === 0 };
   const falta = faltaEnActividad(nueva);
   const pistaOrdenanza = pistaClave(ordenanza, normalizarCodigo(ordenanza));
 
@@ -596,10 +599,10 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
             <div className="card" style={{ padding: '.6rem', marginTop: '.45rem', background: 'var(--bg-2)' }}>
               <strong style={{ display: 'block', fontSize: '.82rem', marginBottom: '.4rem' }}>Catálogo CIIU (añadir, modificar o deshabilitar)</strong>
               <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '.5rem' }}>
-                <div className="form-row" style={{ flex: '0 1 130px', margin: 0 }}>
-                  <label>Código CIIU</label>
-                  <input className="input mono" value={nuevoCiiuCod} maxLength={9} placeholder="4520"
-                    onChange={(e) => setNuevoCiiuCod(normalizarCodigoActividad(e.target.value) ?? e.target.value.replace(/[^0-9-]/g, ''))} />
+                <div className="form-row" style={{ flex: '0 1 150px', margin: 0 }}>
+                  <label>Código actividad</label>
+                  <input className="input mono" value={nuevoCiiuCod} maxLength={17} placeholder="4520 o 3.2.09.01"
+                    onChange={(e) => setNuevoCiiuCod(e.target.value.replace(/[^0-9.-]/g, ''))} />
                 </div>
                 <div className="form-row" style={{ flex: '2 1 240px', margin: 0 }}>
                   <label>Descripción</label>
