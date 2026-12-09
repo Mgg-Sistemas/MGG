@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { num, dosDecimales } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 
 function montoCaja(n: number, moneda: string): string {
   const v = Number(n || 0).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -63,7 +64,8 @@ export function EditarMontosModal({ title, moneda, editarMoneda, rows, pagoExter
       await onSave(gastos.map((g) => Number(g) || 0), { pagoExterno, pagoExternoDatos, nota, moneda: monedaMostrada, iva, igtf });
       toast('Montos actualizados · sincronizado con Tesorería', 'success');
       onClose();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo actualizar', 'error'); setSaving(false); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo actualizar'), 'error'); }
+    finally { setSaving(false); }
   }
 
   const footer = (

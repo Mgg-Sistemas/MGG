@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { dateTime } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 import { previewFileUrl } from '@/shared/lib/reportPreview';
 import type { AdjuntoFactura } from './compras.repository';
 
@@ -57,7 +58,8 @@ export function FacturasModal({ title, facturas, urlFor, onSave, onClose }: {
       await onSave(nuevos, quitar);
       toast('Facturas actualizadas', 'success');
       onClose();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudieron guardar las facturas', 'error'); setSaving(false); }
+    } catch (e) { toast(textoDeError(e, 'No se pudieron guardar las facturas'), 'error'); }
+    finally { setSaving(false); }
   }
 
   const footer = (

@@ -6,6 +6,7 @@ import { debeSincronizarOcAlEditarOferta, ordenDeOfertas, avisoProveedoresOculto
 import { ConversorBcv } from '@/shared/ui/ConversorBcv';
 import { notify } from '@/shared/lib/notify';
 import { money } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 import { limpiarMontoEs, montoAStrEs, parseMontoEs } from '@/shared/lib/montoEs';
 import { PREFIJOS_RIF, normalizarRif, partirRif } from '@/shared/lib/rif';
 import type { ItemOrden, Orden, OrigenProveedor, Proveedor, OfertaDetalle, CostoLogistico, OfertaProveedor, Producto, MonedaCotizacion } from '@/shared/lib/types';
@@ -229,7 +230,7 @@ export function AgregarOfertaModal({
     const nuevo = provActividadTexto.trim().toUpperCase();
     if (nuevo === (guardada ?? '').trim().toUpperCase()) return;
     try { await fijarActividadTextoProveedor(provId, nuevo || null); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo guardar la actividad económica del proveedor', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo guardar la actividad económica del proveedor'), 'error'); }
   }
 
   // Calificación histórica de los proveedores (se guarda al finalizar cada pedido).
@@ -951,7 +952,7 @@ export function AgregarOfertaModal({
       notify(`Oferta registrada para ${orden.codigo}`, 'success', { link: '#/app/pedidos' });
       onCreated();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Error al registrar', 'error');
+      toast(textoDeError(e, 'Error al registrar'), 'error');
     } finally {
       setSubmitting(false);
     }

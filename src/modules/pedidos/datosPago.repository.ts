@@ -4,6 +4,7 @@
    transferencia, zelle o binance. Se reutiliza en próximas compras.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
+import { textoDeError } from '@/shared/lib/errores';
 import { normalizarTelefono } from '@/shared/ui/datosPagoValidacion';
 
 /** Métodos que requieren datos del proveedor para pagarle. */
@@ -32,7 +33,7 @@ export async function listDatosPago(proveedorId: string): Promise<Record<string,
     .from('proveedor_datos_pago')
     .select('metodo, datos')
     .eq('proveedor_id', proveedorId);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en los datos de pago del proveedor.'));
   const out: Record<string, DatosPago> = {};
   for (const r of (data ?? []) as Array<{ metodo: string; datos: DatosPago }>) out[r.metodo] = r.datos ?? {};
   return out;
@@ -59,7 +60,7 @@ export async function guardarDatosPago(
     { proveedor_id: proveedorId, metodo, datos: limpio, updated_at: new Date().toISOString(), actor: actor ?? null },
     { onConflict: 'proveedor_id,metodo' },
   );
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en los datos de pago del proveedor.'));
 }
 
 /** Todos los datos de pago guardados de una lista de proveedores (por método), en una sola consulta. */
@@ -72,7 +73,7 @@ export async function listDatosPagoDeProveedores(
     .from('proveedor_datos_pago')
     .select('proveedor_id, metodo, datos')
     .in('proveedor_id', ids);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en los datos de pago del proveedor.'));
   const out: Record<string, Record<string, DatosPago>> = {};
   for (const r of (data ?? []) as Array<{ proveedor_id: string; metodo: string; datos: DatosPago }>) {
     (out[r.proveedor_id] ??= {})[r.metodo] = r.datos ?? {};

@@ -4,6 +4,7 @@ import { ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { notify } from '@/shared/lib/notify';
 import { date, money, moneyUnit } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 import type {
   OfertaProveedor,
   Orden,
@@ -108,7 +109,7 @@ export function OfertasComparativa({
       toast('La oferta volvió a quedar pendiente: elegila de nuevo para crear la OC', 'success');
       onAccepted();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo liberar la oferta', 'error');
+      toast(textoDeError(e, 'No se pudo liberar la oferta'), 'error');
     } finally {
       setLiberando(false);
     }
@@ -120,7 +121,7 @@ export function OfertasComparativa({
       toast('IVA y total de la orden sincronizados con la cotización aceptada', 'success');
       onAccepted();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo sincronizar', 'error');
+      toast(textoDeError(e, 'No se pudo sincronizar'), 'error');
     } finally {
       setSyncingImpuestos(false);
     }
@@ -200,7 +201,7 @@ export function OfertasComparativa({
         setPendientesMadre(esHija && madre ? (madre.items ?? []).filter((it) => !locked.has(it.sku)) : []);
       })
       .catch((e: unknown) => {
-        if (!cancelled) toast(e instanceof Error ? e.message : 'Error al cargar ofertas', 'error');
+        if (!cancelled) toast(textoDeError(e, 'Error al cargar ofertas'), 'error');
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
@@ -214,7 +215,7 @@ export function OfertasComparativa({
       setOfertas((prev) => prev.filter((o) => o.id !== of.id));
       toast('Oferta eliminada', 'success');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo eliminar la oferta', 'error');
+      toast(textoDeError(e, 'No se pudo eliminar la oferta'), 'error');
     } finally {
       setEliminando(null);
     }
@@ -225,7 +226,7 @@ export function OfertasComparativa({
       const url = await getPdfOfertaSignedUrl(path);
       window.open(url, '_blank', 'noopener');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo abrir el PDF', 'error');
+      toast(textoDeError(e, 'No se pudo abrir el PDF'), 'error');
     }
   }
   // Imágenes de referencia de la SOLICITUD (SP): conviven con las fotos de las ofertas, no se borran.
@@ -330,12 +331,12 @@ export function OfertasComparativa({
         // SP-2026-0216: la comparativa mostraba la elegida y el pie ofrecía repartir
         // entre proveedores). Se deshace la elección y se avisa el error de verdad.
         await revertirAceptacion(s.oferta.id).catch(() => undefined);
-        throw new Error(`No se pudo crear la OC, la oferta volvió a quedar pendiente. ${e instanceof Error ? e.message : ''}`.trim());
+        throw new Error(`No se pudo crear la OC, la oferta volvió a quedar pendiente. ${textoDeError(e, '')}`.trim());
       }
       notify(`Oferta elegida · ${modalidadPago === 'usd' ? 'pago en $ (divisa)' : 'pago en Bs (BCV)'} · pendiente por aprobación`, 'success', { link: '#/app/pedidos' });
       onAccepted();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo elegir la oferta', 'error');
+      toast(textoDeError(e, 'No se pudo elegir la oferta'), 'error');
     } finally {
       setConfirmando(null);
     }

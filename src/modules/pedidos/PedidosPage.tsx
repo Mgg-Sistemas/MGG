@@ -149,6 +149,7 @@ import { SolicitudMercadoModal } from './SolicitudMercadoModal';
 // (al generar) para no cargar jsPDF al abrir Pedidos.
 import { enviarTrazabilidadAMultiples } from './enviarTrazabilidad';
 import { previewFileUrl } from '@/shared/lib/reportPreview';
+import { textoDeError } from '@/shared/lib/errores';
 import { cargarHistorialNombres, nombreEnFecha, type CambioNombre, type PersonasMap } from '@/shared/lib/personas';
 import { PendientesPorPagarModal } from './PendientesPorPagarModal';
 import { ReporteComprasModal } from './ReporteComprasModal';
@@ -447,7 +448,7 @@ export function PedidosPage() {
       setProductos(pds);
       setUsuarios(usrs);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error al cargar pedidos');
+      setError(textoDeError(e, 'Error al cargar pedidos'));
     }
   }, []);
 
@@ -621,7 +622,7 @@ export function PedidosPage() {
       setScope('compra_directa');
       void refreshComprasFijas();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo crear la compra directa', 'error');
+      toast(textoDeError(e, 'No se pudo crear la compra directa'), 'error');
     }
   }
   // Autorizar (confirmar) las Órdenes de Compra: quien esté en «Usuarios autorizados para:
@@ -1097,7 +1098,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al confirmar', 'error');
+              toast(textoDeError(e, 'Error al confirmar'), 'error');
             }
           }}
           onEnviarPagar={() => setModal({ kind: 'metodo-pago', orden: currentDetail })}
@@ -1117,7 +1118,7 @@ export function PedidosPage() {
               notify(`Crédito pagado · ${currentDetail.oc_codigo ?? currentDetail.codigo} → Pendiente por recepción`, 'success', { link: '#/app/pedidos' });
               setModal({ kind: 'none' });
               await refresh();
-            } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo enviar a recepción', 'error'); }
+            } catch (e) { toast(textoDeError(e, 'No se pudo enviar a recepción'), 'error'); }
           }}
           onFinalizar={() => setModal({ kind: 'finalizar', orden: currentDetail })}
           usuarioRole={usuario?.role ?? null}
@@ -1270,7 +1271,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al aprobar', 'error');
+              toast(textoDeError(e, 'Error al aprobar'), 'error');
             }
           }}
         />
@@ -1311,7 +1312,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al cancelar', 'error');
+              toast(textoDeError(e, 'Error al cancelar'), 'error');
             }
           }}
         />
@@ -1375,7 +1376,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error', 'error');
+              toast(textoDeError(e, 'Error'), 'error');
             }
           }}
         />
@@ -1400,7 +1401,7 @@ export function PedidosPage() {
               await refresh();
               setOffersReloadKey((k) => k + 1);
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'No se pudo cambiar de proveedor', 'error');
+              toast(textoDeError(e, 'No se pudo cambiar de proveedor'), 'error');
             }
           }}
         />
@@ -1424,7 +1425,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al anular', 'error');
+              toast(textoDeError(e, 'Error al anular'), 'error');
             }
           }}
         />
@@ -1444,7 +1445,7 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al modificar', 'error');
+              toast(textoDeError(e, 'Error al modificar'), 'error');
             }
           }}
         />
@@ -1481,7 +1482,8 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al enviar para pagar', 'error');
+              toast(textoDeError(e, 'Error al enviar para pagar'), 'error');
+              throw e;
             }
           }}
         />
@@ -1506,7 +1508,8 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al corregir el método de pago', 'error');
+              toast(textoDeError(e, 'Error al corregir el método de pago'), 'error');
+              throw e;
             }
           }}
         />
@@ -1556,7 +1559,8 @@ export function PedidosPage() {
               setModal({ kind: 'none' });
               await refresh();
             } catch (e) {
-              toast(e instanceof Error ? e.message : 'Error al recibir', 'error');
+              toast(textoDeError(e, 'Error al recibir'), 'error');
+              throw e;
             }
           }}
         />
@@ -1722,7 +1726,8 @@ function FinalizarPedidoModal({
     try {
       await onConfirm({ calidad, puntualidadDias, comentario: comentario.trim(), factura });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudo finalizar');
+      setError(textoDeError(e, 'No se pudo finalizar'));
+    } finally {
       setSaving(false);
     }
   }
@@ -1989,7 +1994,8 @@ function MetodoPagoModal({
       if (errMotivo) { setError(errMotivo); return; }
       setSaving(true);
       try { await onReabrir?.(motivoCambio.trim()); }
-      catch (e) { setError(e instanceof Error ? e.message : 'No se pudo reabrir la cotización'); setSaving(false); }
+      catch (e) { setError(textoDeError(e, 'No se pudo reabrir la cotización')); }
+      finally { setSaving(false); }
       return;
     }
     if (!numeroAdmin.trim()) { setError('Indicá el teléfono de administración del proveedor: se carga una sola vez y queda en su ficha.'); return; }
@@ -2044,7 +2050,8 @@ function MetodoPagoModal({
         ...(pideMomentoRet && retMomento && retenciones.length ? { retenciones } : {}),
       }, qr, incluyeDesc && descNum > 0 ? descNum : null);
     }
-    catch (e) { setError(e instanceof Error ? e.message : 'No se pudo enviar'); setSaving(false); }
+    catch (e) { setError(textoDeError(e, 'No se pudo enviar')); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -2584,7 +2591,8 @@ function RecepcionParcialModal({
     }
     setSaving(true);
     try { await onConfirm(recepciones, nota.trim() || null, almacen.trim(), sinInv, despieceEnvio); }
-    catch (e) { setError(e instanceof Error ? e.message : 'No se pudo confirmar'); setSaving(false); }
+    catch (e) { setError(textoDeError(e, 'No se pudo confirmar')); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -2765,7 +2773,7 @@ function AbonosModal({
   async function verComprobante(b: AbonoCredito) {
     if (!b.comprobante_path) return;
     try { await previewFileUrl(await urlAdjuntoOc(b.comprobante_path), b.comprobante_nombre ?? 'comprobante', 'Comprobante del abono'); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo abrir el comprobante', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo abrir el comprobante'), 'error'); }
   }
 
   return (
@@ -3361,7 +3369,7 @@ function OrdenDetailModal({
       await actualizarComprarItems(o, { [sku]: comprar }, actorEmail || 'sistema');
       await onAcceptedOffer(); // refresca la orden en el listado
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo actualizar el ítem', 'error');
+      toast(textoDeError(e, 'No se pudo actualizar el ítem'), 'error');
     } finally {
       setTogglingSku(null);
     }
@@ -3422,7 +3430,7 @@ function OrdenDetailModal({
       cerrarEdicionCant();
       await onAcceptedOffer(); // refresca la orden + recarga las ofertas
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudieron actualizar las cantidades', 'error');
+      toast(textoDeError(e, 'No se pudieron actualizar las cantidades'), 'error');
     } finally {
       setSavingCant(false);
     }
@@ -3434,7 +3442,7 @@ function OrdenDetailModal({
       const { descargarTrazabilidadPdf } = await import('./trazabilidadPdf');
       await descargarTrazabilidadPdf(o.id);
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error');
+      toast(textoDeError(e, 'No se pudo generar el PDF'), 'error');
     }
   }
   /* La orden en texto plano, para mandarla por correo o WhatsApp a quien paga y
@@ -3518,12 +3526,12 @@ function OrdenDetailModal({
   function handleCotizarPdf() {
     import('./solicitudCotizacionPdf')
       .then(({ descargarSolicitudCotizacionPdf }) => descargarSolicitudCotizacionPdf(o))
-      .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'));
+      .catch((e) => toast(textoDeError(e, 'No se pudo generar el PDF'), 'error'));
   }
   function handleOcPdf() {
     import('./ordenCompraPdf')
       .then(({ descargarOrdenCompraPdf }) => descargarOrdenCompraPdf(o.id))
-      .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar', 'error'));
+      .catch((e) => toast(textoDeError(e, 'No se pudo generar'), 'error'));
   }
   async function handleComprobante() {
     if (!o.factura_path) return;
@@ -3531,7 +3539,7 @@ function OrdenDetailModal({
       const url = await urlAdjuntoOc(o.factura_path);
       await previewFileUrl(url, o.factura_nombre ?? 'comprobante', 'Comprobante de la OC');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo abrir el comprobante', 'error');
+      toast(textoDeError(e, 'No se pudo abrir el comprobante'), 'error');
     }
   }
   // Comprobante de pago GENERADO (voucher) en vista previa: disponible desde que la
@@ -3539,7 +3547,7 @@ function OrdenDetailModal({
   function handleComprobantePago() {
     import('./comprobantePagoPdf')
       .then(({ descargarComprobantePagoPdf }) => descargarComprobantePagoPdf(o.id))
-      .catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el comprobante de pago', 'error'));
+      .catch((e) => toast(textoDeError(e, 'No se pudo generar el comprobante de pago'), 'error'));
   }
   async function handleDescargarComprobanteTesoreria() {
     try {
@@ -3551,7 +3559,7 @@ function OrdenDetailModal({
       // Vista previa (desde ahí se descarga o imprime), no descarga directa (12-11-2026).
       await previewFileUrl(await urlAdjuntoOc(adj.path), adj.nombre, 'Comprobante de Tesorería');
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo abrir el comprobante', 'error');
+      toast(textoDeError(e, 'No se pudo abrir el comprobante'), 'error');
     }
   }
 
@@ -4119,7 +4127,7 @@ function OrdenDetailModal({
                         notify('Modalidad cambiada a Pago en Bs al cambio (tasa BCV)', 'success');
                         await onAcceptedOffer();
                       } catch (e) {
-                        toast(e instanceof Error ? e.message : 'Error al cambiar', 'error');
+                        toast(textoDeError(e, 'Error al cambiar'), 'error');
                       }
                     }}
                     title="Cambiar para pagar en Bs a tasa BCV"
@@ -4137,7 +4145,7 @@ function OrdenDetailModal({
                         notify('Modalidad cambiada a Pago en $ (USD / Divisa)', 'success');
                         await onAcceptedOffer();
                       } catch (e) {
-                        toast(e instanceof Error ? e.message : 'Error al cambiar', 'error');
+                        toast(textoDeError(e, 'Error al cambiar'), 'error');
                       }
                     }}
                     title="Cambiar para pagar en $ (USD / Divisa)"
@@ -4688,7 +4696,8 @@ function ComprobanteOcModal({ orden, onClose, onSaved }: {
       await adjuntarComprobanteOc(orden.id, file, tipo, user?.email ?? undefined);
       toast(`${tipo === 'factura' ? 'Factura' : 'Nota de entrega'} cargada · la OC entró a Retenciones`, 'success');
       await onSaved();
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo subir el comprobante'); setSaving(false); }
+    } catch (e) { setError(textoDeError(e, 'No se pudo subir el comprobante')); }
+    finally { setSaving(false); }
   }
 
   async function verActual() {
@@ -4696,7 +4705,7 @@ function ComprobanteOcModal({ orden, onClose, onSaved }: {
     try {
       const url = await urlAdjuntoOc(orden.factura_path);
       await previewFileUrl(url, orden.factura_nombre ?? 'comprobante', 'Comprobante de la OC');
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo abrir', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo abrir'), 'error'); }
   }
 
   return (
@@ -4777,7 +4786,7 @@ function EnviarPorCorreoModal({
       }
       onClose();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo enviar', 'error');
+      toast(textoDeError(e, 'No se pudo enviar'), 'error');
     } finally {
       setEnviando(false);
     }
@@ -4878,7 +4887,7 @@ function ReelegirTransporteBox({
       toast(`Modalidad actualizada a ${label}`, 'success');
       await onDone();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo cambiar el transporte', 'error');
+      toast(textoDeError(e, 'No se pudo cambiar el transporte'), 'error');
     } finally {
       setSaving(false);
     }
@@ -5075,7 +5084,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
       setUnidadesSol((prev) => [...prev, n].sort((a, b) => a.localeCompare(b, 'es')));
       setUnidadSol(n); setNuevaUnidad('');
       toast(`Unidad "${n}" agregada al catálogo`, 'success');
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo agregar la unidad', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo agregar la unidad'), 'error'); }
     finally { setAddingUnidad(false); }
   }
 
@@ -5165,7 +5174,8 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
       if (cambios.length) await sincronizarNombreProductos(cambios).catch(() => { /* no bloquear el guardado */ });
       toast(`OC actualizada${cambios.length ? ` · ${cambios.length} nombre(s) sincronizado(s) con inventario` : ''}`, 'success');
       onSaved();
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo guardar'); setSaving(false); }
+    } catch (e) { setError(textoDeError(e, 'No se pudo guardar')); }
+    finally { setSaving(false); }
   }
 
   return (
@@ -5677,13 +5687,13 @@ function NuevoServicioModal({ usuario, authEmail, orden, onClose, onCreated }: {
         // Pago anticipado (opcional): genera el crédito por el pendiente.
         if (anticipoOn && anticipoNum > 0) {
           try { await guardarAnticipoOrden({ orden: nueva, anticipoMonto: anticipoNum, anticipoMoneda, actor: authEmail }); }
-          catch (e) { toast(e instanceof Error ? e.message : 'El servicio se creó pero no se pudo registrar el anticipo.', 'warning'); }
+          catch (e) { toast(textoDeError(e, 'El servicio se creó pero no se pudo registrar el anticipo.'), 'warning'); }
         }
         toast(`Servicio ${codigo} creado`, 'success');
       }
       await onCreated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo guardar el servicio.');
+      setError(textoDeError(err, 'No se pudo guardar el servicio.'));
     } finally { setSaving(false); }
   }
 
@@ -5988,7 +5998,7 @@ function CrearOrdenModal({
       setSolicitanteNombre(n);
       setNuevaUnidad('');
       toast(`Unidad "${n}" agregada al catálogo`, 'success');
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo agregar la unidad', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo agregar la unidad'), 'error'); }
     finally { setAddingUnidad(false); }
   }
   // Productos del inventario + los nuevos creados al vuelo en este modal.
@@ -6170,7 +6180,7 @@ function CrearOrdenModal({
       setAvisadoPara('');
       setNuevoOpen(false);
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo crear el producto', 'error');
+      toast(textoDeError(e, 'No se pudo crear el producto'), 'error');
     } finally {
       setCreandoNuevo(false);
     }
@@ -6289,7 +6299,7 @@ function CrearOrdenModal({
         if (cambios.length) await sincronizarNombreProductos(cambios).catch(() => { /* no bloquear */ });
         if (imagenes.length || imagenesQuitar.length) {
           try { await guardarImagenesOrden(saved.id, imagenes, imagenesExist, imagenesQuitar); }
-          catch (e) { toast(`Orden guardada, pero no se pudieron subir las imágenes: ${e instanceof Error ? e.message : ''}`, 'warning'); }
+          catch (e) { toast(`Orden guardada, pero no se pudieron subir las imágenes: ${textoDeError(e, 'error al subir')}`, 'warning'); }
         }
         notify(`Orden ${saved.codigo} editada${urgente ? ' · URGENTE' : ''}`, 'success', { link: '#/app/pedidos' });
         onCreated();
@@ -6320,7 +6330,7 @@ function CrearOrdenModal({
       }
       if (imagenes.length) {
         try { await guardarImagenesOrden(saved.id, imagenes); }
-        catch (e) { toast(`Orden creada, pero no se pudieron subir las imágenes: ${e instanceof Error ? e.message : ''}`, 'warning'); }
+        catch (e) { toast(`Orden creada, pero no se pudieron subir las imágenes: ${textoDeError(e, 'error al subir')}`, 'warning'); }
       }
       // Con el flujo de almacén prendido la SP nace «En revisión de almacén» (lo decide la base
       // al crear): se avisa eso, no que fue a aprobación. Apagado, el aviso de siempre.
@@ -6333,7 +6343,7 @@ function CrearOrdenModal({
       }
       onCreated();
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Error al crear', 'error');
+      toast(textoDeError(e, 'Error al crear'), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -6754,7 +6764,7 @@ function CatalogoPedidosModal({ actor, onClose }: { actor: string; onClose: () =
 
   const cargar = useCallback(async () => {
     try { setItems(await listCatalogoPedido(tab)); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cargar', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo cargar'), 'error'); }
   }, [tab]);
   useEffect(() => { void cargar(); }, [cargar]);
   useEffect(() => { setNombre(''); setFiltro(''); setEdit(null); }, [tab]);
@@ -6772,26 +6782,26 @@ function CatalogoPedidosModal({ actor, onClose }: { actor: string; onClose: () =
       setNombre('');
       await cargar();
       toast('Agregado', 'success');
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo agregar', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo agregar'), 'error'); }
     finally { setBusy(false); }
   }
   async function guardarEdit() {
     if (!edit || !edit.nombre.trim()) { toast('Indicá el nombre', 'error'); return; }
     setBusy(true);
     try { await actualizarCatalogoPedido(edit.id, edit.nombre); setEdit(null); await cargar(); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo guardar', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo guardar'), 'error'); }
     finally { setBusy(false); }
   }
   async function toggle(it: CatalogoPedido) {
     try { await setEstadoCatalogoPedido(it.id, it.estado === 'activo' ? 'inactivo' : 'activo'); await cargar(); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cambiar', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo cambiar'), 'error'); }
   }
   async function eliminar() {
     const it = borrar;
     if (!it) return;
     setBorrar(null);
     try { await eliminarCatalogoPedido(it.id); await cargar(); toast('Eliminado', 'success'); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo eliminar', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo eliminar'), 'error'); }
   }
 
   return (
@@ -6976,7 +6986,7 @@ function HistoricoPreciosModal({ sku, nombre, onClose }: HistoricoPreciosModalPr
         if (!cancelled) setRows(r);
       })
       .catch((e) => {
-        if (!cancelled) setErr(e instanceof Error ? e.message : 'Error');
+        if (!cancelled) setErr(textoDeError(e, 'Error'));
       });
     return () => {
       cancelled = true;

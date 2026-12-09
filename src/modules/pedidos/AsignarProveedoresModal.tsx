@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { notify } from '@/shared/lib/notify';
 import { money, num } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 import type { ItemOrden, OfertaProveedor, Orden, Proveedor } from '@/shared/lib/types';
 import { listOfertasDeOrdenes } from './ofertas.repository';
 import { ordenesConOfertasDe } from './ordenDeOfertas';
@@ -279,7 +280,8 @@ export function AsignarProveedoresModal({ orden, proveedorMap, actorEmail, onClo
       const creadas = await asignarProveedoresAOrden(orden, asignaciones, actorEmail);
       notify(`${creadas.length} OC creada(s) por proveedor · pendientes de aprobación`, 'success', { link: '#/app/pedidos' });
       onDone();
-    } catch (e) { setError(e instanceof Error ? e.message : 'No se pudo asignar'); setSaving(false); }
+    } catch (e) { setError(textoDeError(e, 'No se pudo asignar')); }
+    finally { setSaving(false); }
   }
 
   const footer = (

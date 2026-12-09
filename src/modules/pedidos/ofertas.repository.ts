@@ -1,4 +1,5 @@
 import { supabase } from '@/shared/lib/supabase';
+import { textoDeError } from '@/shared/lib/errores';
 import type { ItemOrden, OfertaProveedor, OfertaDetalle, OfertaAdjunto, Orden, Producto } from '@/shared/lib/types';
 import { decidirCambioProveedor, errorMotivoProveedorOferta, eventoProveedorCambiado, type OrdenDeOferta } from './proveedorOfertaAceptada';
 import type { ProveedorRef } from './cambioProveedor';
@@ -78,7 +79,7 @@ export function limpiarDetalleOferta(d?: OfertaDetalle | null): OfertaDetalle | 
 async function fichaActivaPorNombre(nombre: string): Promise<Producto | null> {
   const patron = nombre.replace(/[\\%_]/g, (c) => `\\${c}`);
   const { data, error } = await supabase.from('productos').select('*').eq('estado', 'activo').ilike('nombre', patron).limit(5);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   return ((data ?? []) as Producto[]).find((p) => nombreFicha(p.nombre) === nombre) ?? null;
 }
 
@@ -199,7 +200,7 @@ export async function subirPdfOferta(
   const { error } = await supabase.storage
     .from(BUCKET)
     .upload(path, file, { contentType: file.type || 'application/pdf', upsert: false });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   return { path, filename: file.name };
 }
 
@@ -230,7 +231,7 @@ export function adjuntosDeOferta(oferta: Pick<OfertaProveedor, 'pdf_path' | 'pdf
 /** Genera un signed URL de 5 min para descargar un PDF de oferta. */
 export async function getPdfOfertaSignedUrl(path: string): Promise<string> {
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 300);
-  if (error || !data) throw error ?? new Error('No se pudo generar enlace');
+  if (error || !data) throw new Error(textoDeError(error, 'No se pudo generar enlace'));
   return data.signedUrl;
 }
 
@@ -256,7 +257,7 @@ export async function listOfertasDeOrdenes(ordenIds: string[]): Promise<OfertaPr
     .from(TABLE)
     .select('*')
     .in('orden_id', ids);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   return (data ?? [] as OfertaProveedor[]).slice().sort(
     (a, b) => (Number(a.precio_total) || 0) - (Number(b.precio_total) || 0),
   ) as OfertaProveedor[];
@@ -288,7 +289,7 @@ export async function crearOferta(input: CrearOfertaInput): Promise<OfertaProvee
     })
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   return data as OfertaProveedor;
 }
 
@@ -357,7 +358,7 @@ export async function actualizarOferta(
     .eq('id', id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   if (!cambio?.ordenes.length) return data as OfertaProveedor;
   const ordenes_sincronizadas: Orden[] = [];
   for (const o of cambio.ordenes) {
@@ -380,7 +381,7 @@ export async function actualizarOferta(
 export async function revisarCambioProveedorOferta(ofertaId: string, nuevoId: string, opciones: OpcionesEdicionOferta) {
   const { data: oferta, error } = await supabase
     .from(TABLE).select('estado, proveedor_id, orden_id').eq('id', ofertaId).single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   const of = oferta as Pick<OfertaProveedor, 'estado' | 'proveedor_id' | 'orden_id'>;
   if (of.estado !== 'aceptada' || of.proveedor_id === nuevoId) return null;
   const { data: filas, error: oErr } = await supabase
@@ -404,7 +405,7 @@ export async function revisarCambioProveedorOferta(ofertaId: string, nuevoId: st
 
 export async function eliminarOferta(id: string): Promise<void> {
   const { error } = await supabase.from(TABLE).delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
 }
 
 /**
@@ -416,7 +417,7 @@ async function cubreTodoLoPendiente(ordenId: string, itemsOferta: ItemOrden[]): 
     supabase.from('ordenes').select('items').eq('id', ordenId).maybeSingle(),
     supabase.from('ordenes').select('items, estado').eq('parent_orden_id', ordenId),
   ]);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   if (hErr) throw hErr;
   return ofertaCubreTodoLoPendiente(
     (orden?.items ?? []) as ItemOrden[],
@@ -498,7 +499,7 @@ export async function revertirAceptacion(ofertaId: string): Promise<void> {
     .select('orden_id, estado, decidida_en')
     .eq('id', ofertaId)
     .maybeSingle();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   if (!oferta || oferta.estado !== 'aceptada') return;
   const { orden_id: ordenId, decidida_en: decididaEn } = oferta as { orden_id: string; decidida_en: string | null };
   // Las hermanas descartadas por `aceptarOferta` llevan la misma marca de tiempo
@@ -539,6 +540,6 @@ export async function descartarOferta(
     .eq('id', id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en las cotizaciones del proveedor.'));
   return data as OfertaProveedor;
 }

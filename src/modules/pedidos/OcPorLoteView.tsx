@@ -8,6 +8,7 @@ import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useAutorizacionAprobar } from '@/modules/usuarios/autorizados.repository';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { date, money } from '@/shared/lib/format';
+import { textoDeError } from '@/shared/lib/errores';
 import { listOcPorLote, nextCodigoChecklist, type OcLoteRow } from './ocLote.repository';
 import { aprobarOcsEnLote, anularOrden, reabrirOcAOfertas } from './pedidos.repository';
 // descargarChecklistOcPdf se importa dinámicamente (al generar) para no cargar jsPDF al abrir la vista.
@@ -45,7 +46,7 @@ export function OcPorLoteView() {
   const reload = useCallback(async () => {
     setLoading(true);
     try { setRows(await listOcPorLote(incluirPagadas)); }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cargar la relación', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo cargar la relación'), 'error'); }
     finally { setLoading(false); }
   }, [incluirPagadas]);
 
@@ -70,7 +71,7 @@ export function OcPorLoteView() {
       const { descargarChecklistOcPdf } = await import('./checklistOcPdf');
       await descargarChecklistOcPdf(elegidas, await ensureCodigo());
     }
-    catch (e) { toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'); }
+    catch (e) { toast(textoDeError(e, 'No se pudo generar el PDF'), 'error'); }
   }
 
   // Aprobar en lote: solo las seleccionadas que estén "por confirmar" (oc_creada).
@@ -86,7 +87,7 @@ export function OcPorLoteView() {
       setSel(new Set());
       setConfirmAprob(false);
       await reload();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo aprobar', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo aprobar'), 'error'); }
     finally { setAprobando(false); }
   }
 
@@ -102,7 +103,7 @@ export function OcPorLoteView() {
       setSel(new Set());
       setConfirmModificar(false);
       await reload();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo modificar', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo modificar'), 'error'); }
     finally { setProcesando(false); }
   }
 
@@ -121,7 +122,7 @@ export function OcPorLoteView() {
       setAnularOpen(false);
       setMotivoAnular('');
       await reload();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo anular', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo anular'), 'error'); }
     finally { setProcesando(false); }
   }
 
@@ -267,7 +268,7 @@ function CorreoModal({ rows, ensureCodigo, onClose }: {
       toast(`Enviado a: ${enviados.join(', ')}`, 'success');
       if (fallidos.length) toast(`Falló: ${fallidos.map((f) => f.email).join(', ')}`, 'error');
       onClose();
-    } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo enviar', 'error'); }
+    } catch (e) { toast(textoDeError(e, 'No se pudo enviar'), 'error'); }
     finally { setEnviando(false); }
   }
 

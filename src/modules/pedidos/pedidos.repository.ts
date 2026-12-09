@@ -4,6 +4,7 @@ import { importeRecepcionComprada } from './recepcionExcedentes';
 import { cantidadEnUso, costoPorUnidadDeUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
 import { elegirComprobanteTesoreria, type RefAdjunto } from './comprobanteTesoreria';
 import { supabase } from '@/shared/lib/supabase';
+import { textoDeError } from '@/shared/lib/errores';
 import { PAGINA_SUPABASE, todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { bustCache, cachedQuery } from '@/shared/lib/queryCache';
 import { nombreASellar, nombrePorEmail } from '@/shared/lib/personas';
@@ -110,7 +111,7 @@ export async function listOrdenes(): Promise<Orden[]> {
 
 export async function getOrdenById(id: string): Promise<Orden | null> {
   const { data, error } = await supabase.from(TABLE).select('*').eq('id', id).maybeSingle();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? null) as Orden | null;
 }
 
@@ -120,7 +121,7 @@ export async function listProveedoresActivos(): Promise<Proveedor[]> {
     .select('*')
     .eq('estado', 'activo')
     .order('razon_social', { ascending: true });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? []) as Proveedor[];
 }
 
@@ -134,7 +135,7 @@ export async function listProveedores(): Promise<Proveedor[]> {
       .from('proveedores')
       .select('*')
       .order('razon_social', { ascending: true });
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     return (data ?? []) as Proveedor[];
   }, { tables: ['proveedores'], ttl: 30_000 });
 }
@@ -180,7 +181,7 @@ export async function nextCodigo(): Promise<string> {
     .from(TABLE)
     .select('codigo')
     .like('codigo', `${prefix}%`);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   let max = 0;
   for (const r of data ?? []) {
     const m = /^SP-\d{4}-(\d{4})$/.exec(String(r.codigo ?? ''));
@@ -197,7 +198,7 @@ export async function nextCodigoServicio(): Promise<string> {
     .from(TABLE)
     .select('codigo')
     .like('codigo', `${prefix}%`);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   let max = 0;
   for (const r of data ?? []) {
     const m = /^SV-\d{4}-(\d{4})$/.exec(String(r.codigo ?? ''));
@@ -321,7 +322,7 @@ export async function crearOrden(input: CrearOrdenInput): Promise<Orden> {
     ...(input.compra_fija_id ? { compra_fija_id: input.compra_fija_id } : {}),
   };
   const { data, error } = await supabase.from(TABLE).insert(row).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -347,7 +348,7 @@ export async function actualizarComprarItems(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -404,7 +405,7 @@ export async function guardarAnticipoOrden(input: AnticipoOrdenInput): Promise<O
     const { data, error } = await supabase.from(TABLE)
       .update({ anticipo_monto: null, anticipo_moneda: null, anticipo_at: null, credito_cxp_id: null, historial: appendHistorial(orden, 'anticipo', input.actor, { motivo: 'Anticipo eliminado' }) })
       .eq('id', orden.id).select('*').single();
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     return data as Orden;
   }
 
@@ -446,7 +447,7 @@ export async function guardarAnticipoOrden(input: AnticipoOrdenInput): Promise<O
   const { data, error } = await supabase.from(TABLE)
     .update({ anticipo_monto: monto, anticipo_moneda: monedaAnt, anticipo_at: now, credito_cxp_id: cuentaId, historial: appendHistorial(orden, 'anticipo', input.actor, { motivo: antTxt }) })
     .eq('id', orden.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -500,7 +501,7 @@ export async function actualizarOrden(o: Orden, input: EditarOrdenInput, actorEm
   if (input.moneda !== undefined) patch.moneda = input.moneda === 'Bs' ? 'Bs' : 'USD';
   if (input.sede_destino !== undefined) patch.sede_destino = input.sede_destino?.trim() || null;
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -544,7 +545,7 @@ export async function actualizarCantidadesOrden(
   const { data, error } = await supabase.from(TABLE)
     .update({ items: nuevosItems, total, historial: appendHistorial(o, evento, actorEmail, fuera.size ? { skus: Array.from(fuera) } : undefined) })
     .eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 
   // Re-sincronizar las cotizaciones: misma cantidad y mismos precios unitarios, y sin los
   // productos eliminados. Al sacar un producto, el IVA/IGTF/descuento de la oferta se
@@ -662,7 +663,7 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
       notas: input.notas?.trim() || null,
       historial: appendHistorial(o, 'nota_editada', actorEmail),
     }).eq('id', o.id).eq('estado', o.estado).select('*').single();
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     return data as Orden;
   }
   // Un total desfasado (p. ej. una OC vieja a la que «Editar OC» le había borrado el IVA)
@@ -720,7 +721,7 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
     }
   }
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).eq('estado', o.estado).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -738,7 +739,7 @@ export async function aprobarOrden(o: Orden, actorEmail: string): Promise<Orden>
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -877,7 +878,7 @@ export async function resincronizarOcDesdeOferta(
     });
   }
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', orden.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1115,7 +1116,7 @@ export async function aprobarOrdenConOferta(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1195,7 +1196,7 @@ export async function cambiarModalidadPagoOc(
   };
 
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1319,7 +1320,7 @@ export interface AsignacionProveedor {
 /** OC hijas (sub-OC por proveedor) ya creadas para una OP. */
 export async function listSubOcs(parentId: string): Promise<Orden[]> {
   const { data, error } = await supabase.from(TABLE).select('*').eq('parent_orden_id', parentId).order('created_at', { ascending: true });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? []) as Orden[];
 }
 
@@ -1431,7 +1432,7 @@ export async function asignarProveedoresAOrden(op: Orden, asignaciones: Asignaci
       if (ofErr) throw new Error(`No se pudo marcar aceptada la oferta del proveedor (no se creó la sub-OC): ${ofErr.message}`);
     }
     const { data, error } = await supabase.from(TABLE).insert(row).select('*').single();
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     creadas.push(data as Orden);
   }
 
@@ -1492,7 +1493,7 @@ export async function aprobarOcsEnLote(
       historial: appendHistorial(o, `confirmada_${nuevoEstado}`, actorEmail, { oc_codigo: o.oc_codigo, almacen_destino: destino, condicion: o.condiciones_pago }),
     };
     const { error } = await supabase.from(TABLE).update(patch).eq('id', o.id);
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   }
   return elegibles.length;
 }
@@ -1525,7 +1526,7 @@ export async function actualizarCondicionCreditoOrden(
     }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1628,7 +1629,7 @@ export async function indicarMetodoPago(
     historial: appendHistorial(o, 'metodo_pago', actorEmail, { metodos: limpios, comprobante: comprobanteTipo, retencion_modo: retencionModo, qr: !!qrPath, ...(descPago > 0 ? { descuento_pago: descPago } : {}), ...(soporte?.numeroAdministracion?.trim() ? { numero_administracion: soporte.numeroAdministracion.trim() } : {}), ...(modDesdeMetodo ? { modalidad_pago: modDesdeMetodo } : {}), ...(retMomento.retencion_momento ? { retencion_momento: retMomento.retencion_momento } : {}), ...(comprobanteTipo === 'factura' && soporte?.retenciones?.length ? { retenciones: soporte.retenciones } : {}) }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 
   // Guardar/actualizar los datos de pago del proveedor para reutilizarlos en próximas compras.
   if (o.proveedor_id) {
@@ -1687,7 +1688,7 @@ export async function corregirMetodoPago(
     }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 
   // Los datos corregidos quedan en la ficha del proveedor (se reusan en próximas compras).
   if (o.proveedor_id) {
@@ -1720,7 +1721,7 @@ export async function rechazarOrden(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1737,7 +1738,7 @@ export async function nextOcCodigo(): Promise<string> {
     .from(TABLE)
     .select('oc_codigo')
     .like('oc_codigo', `${prefix}%`);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   let max = 0;
   for (const r of data ?? []) {
     const m = /-(\d+)$/.exec(String(r.oc_codigo ?? ''));
@@ -1756,7 +1757,7 @@ export async function listAprobadasDeProveedor(proveedorId: string, exceptOrdenI
     .eq('proveedor_id', proveedorId);
   if (exceptOrdenId) q = q.neq('id', exceptOrdenId);
   const { data, error } = await q.order('created_at', { ascending: true });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? []) as Orden[];
 }
 
@@ -1796,7 +1797,7 @@ export async function emitirOrdenCompraGrupo(
       }),
     };
     const { error } = await supabase.from(TABLE).update(patch).eq('id', o.id);
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   }
 
   return { ocCodigo, cantidad: ordenes.length };
@@ -1824,7 +1825,7 @@ export async function emitirOrdenCompra(o: Orden, actorEmail: string): Promise<O
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -1836,13 +1837,13 @@ async function subirAdjuntoOc(ordenId: string, file: File, tipo: 'factura' | 're
   const { error } = await supabase.storage.from(BUCKET_OC).upload(path, file, {
     upsert: true, contentType: file.type || 'application/pdf',
   });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return path;
 }
 
 export async function urlAdjuntoOc(path: string): Promise<string> {
   const { data, error } = await supabase.storage.from(BUCKET_OC).createSignedUrl(path, 60 * 10);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data.signedUrl;
 }
 
@@ -1855,14 +1856,14 @@ export async function comprobantePagoTesoreria(o: Orden): Promise<RefAdjunto | n
   const desdeHistorial = elegirComprobanteTesoreria(o);
   if (desdeHistorial) return desdeHistorial;
   const { data, error } = await supabase.storage.from(BUCKET_OC).list(o.id, { limit: 100 });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return elegirComprobanteTesoreria(o, (data ?? []).map((f) => ({ name: f.name, created_at: f.created_at })));
 }
 
 /** Descarga un adjunto de la OC con su nombre original (lo pide el usuario con un clic). */
 export async function descargarAdjuntoOc(path: string, nombre: string): Promise<void> {
   const { data, error } = await supabase.storage.from(BUCKET_OC).createSignedUrl(path, 60 * 10, { download: nombre });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const a = document.createElement('a');
   a.href = data.signedUrl;
   a.download = nombre;
@@ -1894,7 +1895,7 @@ export async function adjuntarComprobanteOc(
     factura_path: path, factura_nombre: file.name, comprobante_tipo: tipo,
     ...(historial ? { historial } : {}),
   }).eq('id', ordenId);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return { path, nombre: file.name };
 }
 
@@ -1906,7 +1907,7 @@ export async function adjuntarImagenOrden(ordenId: string, file: File): Promise<
   const { error } = await supabase.storage.from(BUCKET_OC).upload(path, file, {
     upsert: true, contentType: file.type || 'image/jpeg',
   });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const { error: uErr } = await supabase.from(TABLE).update({ imagen_path: path }).eq('id', ordenId);
   if (uErr) throw uErr;
   return path;
@@ -1933,14 +1934,14 @@ export async function guardarImagenesOrden(
     const safe = f.name.replace(/[^\w.\-]+/g, '_');
     const path = `${ordenId}/op-img-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${safe}`;
     const { error } = await supabase.storage.from(BUCKET_OC).upload(path, f, { upsert: true, contentType: f.type || 'image/jpeg' });
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     subidas.push({ path, filename: f.name });
   }
   if (quitarPaths.length) { try { await supabase.storage.from(BUCKET_OC).remove(quitarPaths); } catch { /* el Storage no bloquea */ } }
   const imagenes = [...mantener.filter((a) => !quitarPaths.includes(a.path)), ...subidas].slice(0, MAX_IMAGENES_OP);
   const primera = imagenes[0]?.path ?? null;
   const { error } = await supabase.from(TABLE).update({ imagenes, imagen_path: primera }).eq('id', ordenId);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return imagenes;
 }
 
@@ -1987,7 +1988,7 @@ export async function listOrdenesPorPagar(opts?: { soloConMetodo?: boolean }): P
     supabase.from(TABLE).select('*').in('estado', estados).order('oc_aprobada_en', { ascending: true }),
     supabase.from('proveedores').select('id, razon_social'),
   ]);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const pm = new Map((provs ?? []).map((p) => [p.id as string, p.razon_social as string]));
   const res = (os ?? []).map((r) => mapPorPagar(r as Orden, pm));
   if (opts?.soloConMetodo) {
@@ -2002,7 +2003,7 @@ export async function listOrdenesEnCredito(): Promise<OrdenPorPagar[]> {
     supabase.from(TABLE).select('*').eq('estado', 'cuenta_abierta').order('oc_aprobada_en', { ascending: true }),
     supabase.from('proveedores').select('id, razon_social'),
   ]);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const pm = new Map((provs ?? []).map((p) => [p.id as string, p.razon_social as string]));
   return (os ?? []).filter((r) => !(r as Orden).credito_cxp_id || !(r as Orden).anticipo_por_pagar).map((r) => mapPorPagar(r as Orden, pm));
 }
@@ -2183,7 +2184,7 @@ export async function pagarOrdenCompra(input: PagarOcInput): Promise<Orden> {
     historial: appendHistorial(o, 'pagada', input.actorEmail, { oc_codigo: o.oc_codigo, monto, ...(facturaPath ? { comprobante_path: facturaPath, comprobante_nombre: facturaNombre } : {}), ...camposRetencionReembolso(o, input.retencionMonto, input.reembolsoOrden, input.retencionDetalle),...(comMonto > 0 ? { comision: comMonto, comision_moneda: input.comision?.moneda } : {}), ...(seriales.length ? { seriales } : {}), ...trazaReferencias(input.referencias) }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -2289,7 +2290,7 @@ export async function pagarOrdenCompraMulti(input: PagarOcMultiInput): Promise<O
     }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -2315,7 +2316,7 @@ export async function enviarCreditoARecepcion(o: Orden, actorEmail: string): Pro
     historial: appendHistorial(o, 'credito_saldado', actorEmail, { enviada_a: 'por_recibir' }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -2349,7 +2350,7 @@ export async function finalizarPedido(o: Orden, actorEmail: string, factura?: Fi
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -2397,7 +2398,7 @@ async function apartarRecepcion(o: Orden, actorEmail: string, reintento = false)
     .update({ recibida_en: ts, recibida_por: actorEmail })
     .eq('id', o.id).is('recibida_en', null)
     .select('id');
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   if (!data?.length) {
     const { data: actual } = await supabase.from(TABLE).select('recibida_por, recibida_en, historial').eq('id', o.id).maybeSingle();
     // Mi propia recepción que se cortó a la mitad (quedó apartada pero sin el
@@ -2444,7 +2445,7 @@ async function liberarRecepcion(o: Orden, ts: string): Promise<void> {
 async function productosYaRecibidos(ordenId: string): Promise<Set<string>> {
   const { data, error } = await supabase.from('movimientos').select('producto_id')
     .eq('ref_tipo', 'orden').eq('ref_id', ordenId).eq('tipo', 'entrada');
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return new Set(((data ?? []) as Array<{ producto_id: string }>).map((r) => String(r.producto_id)));
 }
 
@@ -2663,7 +2664,7 @@ export async function recibirOrdenParcial(
     historial: appendHistorial(o, 'recibida', actorEmail, { recibido_total: recibidoTotal, parcial: huboDiferencia, nota: nota?.trim() || null, almacen_destino: destinoFinal, sin_inventario: omitirInventario, ...(marcasCambiadas.length ? { marcas_cambiadas: marcasCambiadas } : {}) }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -2890,7 +2891,7 @@ export async function recibirOrdenDespiezada(
       costo_por_kg: calc.costoPorKg, almacen_destino: destino, nota: nota?.trim() || null,
     }),
   }).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 
   return { orden: data as Orden, entradas };
 }
@@ -2956,7 +2957,7 @@ async function fichasDeCortes(
       almacen: almacen || 'General', estado: 'activo', espacio: 'principal',
     }));
     const { data, error } = await supabase.from('productos').insert(nuevos).select('id, nombre');
-    if (error) throw error;
+    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
     for (const r of (data ?? []) as Array<{ id: string; nombre: string }>) salida.set(r.nombre, r.id);
     bustCache(['productos']);
   }
@@ -3042,7 +3043,7 @@ export async function registrarAbono(
     historial: appendHistorial(o, saldado ? 'credito_saldado' : 'abono', actorEmail, { monto: m, saldo_restante: saldoRestante }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return { orden: data as Orden, abono: ab as AbonoCredito };
 }
 
@@ -3132,7 +3133,7 @@ export async function registrarAbonoMulti(input: RegistrarAbonoMultiInput): Prom
     historial: appendHistorial(o, saldado ? 'credito_saldado' : 'abono', input.actorEmail, { monto: abonoUsd, saldo_restante: saldoRestante, multipago: legs.map((l) => ({ moneda: l.moneda, monto: l.monto })) }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return { orden: data as Orden, abono: ab as AbonoCredito };
 }
 
@@ -3143,7 +3144,7 @@ export async function listAbonos(ordenId: string): Promise<AbonoCredito[]> {
     .select('*')
     .eq('orden_id', ordenId)
     .order('at', { ascending: true });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? []) as AbonoCredito[];
 }
 
@@ -3165,7 +3166,7 @@ export async function cancelarOrden(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const ordenActualizada = data as Orden;
 
   // Si la solicitud de servicio está vinculada a Control de Maquinaria, eliminar la orden en maquinaria
@@ -3261,7 +3262,7 @@ export async function anularOrden(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const ordenActualizada = data as Orden;
 
   // Si era una orden vinculada a Control de Maquinaria, eliminarla en maquinaria
@@ -3356,7 +3357,7 @@ export async function reabrirOcAOfertas(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -3403,7 +3404,7 @@ export async function desistirProveedor(
     .eq('id', o.id)
     .select('*')
     .single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -3430,7 +3431,7 @@ export async function getHistoricoPreciosPorSku(sku: string): Promise<PrecioHist
     .from(TABLE)
     .select('id, codigo, proveedor_id, items, estado, created_at')
     .order('created_at', { ascending: false });
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 
   const provIds = Array.from(
     new Set((ordenes ?? []).map((o) => o.proveedor_id).filter(Boolean))
@@ -3484,7 +3485,7 @@ export async function listCatalogoPedido(scope: ScopeCatalogoPedido, soloActivos
   let q = supabase.from('catalogos_pedido').select('id, scope, nombre, estado').eq('scope', scope).order('nombre', { ascending: true });
   if (soloActivos) q = q.eq('estado', 'activo');
   const { data, error } = await q;
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return (data ?? []) as CatalogoPedido[];
 }
 
@@ -3493,25 +3494,25 @@ export async function crearCatalogoPedido(scope: ScopeCatalogoPedido, nombre: st
   if (!n) throw new Error('El nombre es obligatorio.');
   const { error } = await supabase.from('catalogos_pedido').insert({ scope, nombre: n, created_by: actorEmail ?? null });
   // Duplicado (mismo scope+nombre, case-insensitive) → no es error para el usuario.
-  if (error && !String(error.message ?? '').includes('duplicate') && !String(error.code ?? '').includes('23505')) throw error;
+  if (error && !String(error.message ?? '').includes('duplicate') && !String(error.code ?? '').includes('23505')) throw new Error(textoDeError(error, 'No se pudo guardar en el catálogo de pedidos.'));
 }
 
 export async function actualizarCatalogoPedido(id: string, nombre: string): Promise<void> {
   const n = nombre.trim();
   if (!n) throw new Error('El nombre no puede estar vacío.');
   const { error } = await supabase.from('catalogos_pedido').update({ nombre: n, updated_at: new Date().toISOString() }).eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 }
 
 export async function setEstadoCatalogoPedido(id: string, estado: 'activo' | 'inactivo'): Promise<void> {
   const { error } = await supabase.from('catalogos_pedido').update({ estado, updated_at: new Date().toISOString() }).eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 }
 
 /** Elimina definitivamente una entrada del catálogo (categoría/tipo/unidad). */
 export async function eliminarCatalogoPedido(id: string): Promise<void> {
   const { error } = await supabase.from('catalogos_pedido').delete().eq('id', id);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 }
 
 /** Guarda (si no existe) la unidad/área solicitante tipeada al crear una OP. Idempotente. */
@@ -3533,7 +3534,7 @@ export async function fijarDestinoEntregaOc(o: Orden, destino: 'LOS PINOS' | 'MA
     almacen_destino: almacen,
     historial: appendHistorial(o, 'destino_entrega', actorEmail, { antes: o.almacen_destino ?? null, despues: almacen, destino }),
   }).eq('id', o.id);
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
 }
 
 /** Qué falta para marcar pagada sin caja (null = bien). */
@@ -3569,7 +3570,7 @@ export async function marcarPagadaSinCaja(input: { orden: Orden; motivo: string;
     historial: appendHistorial(o, 'pagada_sin_caja', input.actorEmail, { oc_codigo: o.oc_codigo, motivo, total: o.total }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).select('*').single();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   return data as Orden;
 }
 
@@ -3590,7 +3591,7 @@ export async function confirmarRetiroOc(o: Orden, modalidad: EntregaModalidad, a
     historial: appendHistorial(o, 'retiro_confirmado', actorEmail, { motivo: etiquetaEntrega(modalidad), entrega_modalidad: modalidad, retiro_motorizado: modalidad === 'delivery' ? retiroMotorizado : null }),
   };
   const { data, error } = await supabase.from(TABLE).update(patch).eq('id', o.id).is('retiro_confirmado_en', null).select('*').maybeSingle();
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   if (!data) throw new Error('Otra persona ya confirmó el retiro de esta orden. Recarga para verla.');
   return data as Orden;
 }
@@ -3643,7 +3644,7 @@ export async function reelegirModalidadEntregaOc(
   }
 
   const { data, error } = await supabase.from(TABLE).update(updatePayload).eq('id', o.id).select('*');
-  if (error) throw error;
+  if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
   const r = (data ?? [])[0] as Orden | undefined;
   if (!r) throw new Error('No se pudo reelegir el transporte de la orden.');
   return r;
