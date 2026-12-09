@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PedidoDelivery } from './delivery';
 import {
-  calcularRuta, claveRuta, distanciaTxt, duracionTxt, entregaEnLosPinos, masCercano, ordenarDisponibles, ordenarPorCercania,
-  paradasRuta, parsearOsrm, puntoLugar, puntoRecogida, rutaRecta, siguienteParada, urlGoogleMapsRuta, urlOsrm, urlWaze, yaRecogido,
+  calcularRuta, claveRuta, desviadoDeRuta, distanciaTxt, duracionTxt, entregaEnLosPinos, masCercano,
+  ordenarDisponibles, ordenarPorCercania, paradasRuta, parsearOsrm, pasoActivo, puntoLugar, puntoRecogida,
+  rutaRecta, siguienteParada, traducirManiobraOsrm, urlGoogleMapsRuta, urlOsrm, urlWaze, yaRecogido,
   type UbicacionesProveedores,
 } from './deliveryRutas';
 
@@ -179,5 +180,52 @@ describe('Delivery rutas · Waze y siguiente parada (10/11/2026)', () => {
     const recogido = siguienteParada(P({ fotos_recibo: [{ path: 'x', filename: 'x.jpg' }] }), provs, pinos);
     expect(recogido?.tipo).toBe('entrega');
     expect(siguienteParada(P({ proveedor_id: 'Z' }), provs, null)).toBeNull();
+  });
+});
+
+describe('Delivery · modo conducción giro a giro', () => {
+  it('traduce maniobras de OSRM a español con icono', () => {
+    expect(traducirManiobraOsrm('turn', 'right', 'Av. Guayana')).toEqual({
+      icono: '➡️',
+      instruccion: 'Gira a la derecha hacia Av. Guayana',
+    });
+    expect(traducirManiobraOsrm('arrive', undefined, 'Los Pinos')).toEqual({
+      icono: '🏁',
+      instruccion: 'Llegaste a Los Pinos',
+    });
+    expect(traducirManiobraOsrm('roundabout', 'right', 'Redoma')).toEqual({
+      icono: '🔄',
+      instruccion: 'En la rotonda, toma la salida hacia Redoma',
+    });
+  });
+
+  it('parsearOsrm extrae pasos giro a giro y pasoActivo avanza al acercarse', () => {
+    const json = {
+      code: 'Ok',
+      routes: [{
+        distance: 1200,
+        duration: 180,
+        geometry: { coordinates: [[-62.7467, 8.2869], [-62.7467, 8.2969]] },
+        legs: [{
+          steps: [
+            { distance: 150, duration: 20, name: 'Calle 1', maneuver: { type: 'depart', location: [-62.7467, 8.2869] } },
+            { distance: 900, duration: 120, name: 'Av. Las Américas', maneuver: { type: 'turn', modifier: 'left', location: [-62.7467, 8.2900] } },
+            { distance: 0, duration: 0, name: 'Destino', maneuver: { type: 'arrive', location: [-62.7467, 8.2969] } },
+          ],
+        }],
+      }],
+    };
+    const r = parsearOsrm(json);
+    expect(r?.pasos).toHaveLength(3);
+    expect(r?.pasos?.[1].instruccion).toContain('izquierda');
+    const activo = pasoActivo(r?.pasos, yo);
+    expect(activo?.indice).toBe(1);
+    expect(activo?.siguiente?.tipo).toBe('arrive');
+  });
+
+  it('desviadoDeRuta detecta cuando el conductor se aleja de la traza', () => {
+    const linea: Array<[number, number]> = [[8.2869, -62.7467], [8.2969, -62.7467]];
+    expect(desviadoDeRuta({ lat: 8.2869, lng: -62.7467 }, linea)).toBe(false);
+    expect(desviadoDeRuta({ lat: 8.2869, lng: -62.7400 }, linea)).toBe(true);
   });
 });

@@ -45,6 +45,7 @@ import {
   puntoLugar, puntoRecogida, siguienteParada, urlNavegacionDestino, type PuntoMapa, type RutaCalculada,
 } from './deliveryRutas';
 import { MapaMotorizado, type DestinoMapa } from './MapaMotorizado';
+import { ModoConduccion } from './ModoConduccion';
 import { usePosicionGps, type PosicionGps } from './usePosicionGps';
 import './deliveryMovil.css';
 
@@ -215,6 +216,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [cambiarVehiculoDe, setCambiarVehiculoDe] = useState<PedidoDelivery | null>(null);
   const [incidenciaDe, setIncidenciaDe] = useState<PedidoDelivery | null>(null);
   const [kmDe, setKmDe] = useState<PedidoDelivery | null>(null);
+  const [modoConduccion, setModoConduccion] = useState(false);
+  const [rutaConduccion, setRutaConduccion] = useState<RutaCalculada | null>(null);
   const [modalLlamar, setModalLlamar] = useState(false);
 
   // Catálogo propio de vehículos (para compatibilidad, habitual y km/combustible)
@@ -404,8 +407,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           yo={yo}
           destinos={destinosMapa}
           losPinos={losPinos}
-          ruta={rutaMapa}
-          iconoVehiculo={cfgCanal.icono}
+          ruta={modoConduccion && enCurso && rutaConduccion && rutaMapa ? { ...rutaMapa, ruta: rutaConduccion } : rutaMapa}
+          iconoVehiculo={enCurso?.vehiculo_icono || cfgCanal.icono}
           onElegir={(clave) => setRutaClave(clave)}
         />
       </div>
@@ -445,7 +448,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
       </header>
 
       {/* ── CAPA 1.5: HUD DE NAVEGACIÓN ACTIVA EN RUTA (UBER / RIDERY / YUMMY) ── */}
-      {enCurso && siguiente && (
+      {!modoConduccion && enCurso && siguiente && (
         <div className="dlv-nav-hud-top">
           <div className="dlv-nav-hud-icono">
             {siguiente.tipo === 'entrega' ? '🏬' : '📦'}
@@ -461,14 +464,35 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
               </div>
             )}
           </div>
+          <button
+            type="button"
+            className="dlv-nav-hud-btn-gmaps"
+            style={{ background: 'var(--primary)', color: '#1a0e00', borderColor: 'transparent', fontWeight: 800 }}
+            onClick={() => setModoConduccion(true)}
+            title="Iniciar navegación giro a giro con voz en la app"
+          >
+            🧭 Conducir
+          </button>
           <button type="button" className="dlv-nav-hud-btn-gmaps" onClick={handleNavegar} title="Abrir navegación en Google Maps">
-            🗺 Google Maps
+            🗺 Maps
           </button>
         </div>
       )}
 
+      {modoConduccion && enCurso && (
+        <ModoConduccion
+          pedido={enCurso}
+          yo={yo}
+          provs={provs}
+          losPinos={losPinos}
+          onRuta={setRutaConduccion}
+          onSalir={() => { setModoConduccion(false); setRutaConduccion(null); }}
+          onAbrirGoogleMaps={handleNavegar}
+        />
+      )}
+
       {/* ── CAPA 2: HOJA INFERIOR DESLIZANTE CON GESTOS TÁCTILES Y SNAP POINTS ── */}
-      <div className={`dlv-bottom-sheet snap-${snap}`}>
+      <div className={`dlv-bottom-sheet snap-${snap}`} style={modoConduccion && enCurso ? { display: 'none' } : undefined}>
         <div
           className="dlv-sheet-handle-wrap"
           onTouchStart={handleTouchStart}
@@ -760,6 +784,15 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
                     {/* Acciones Secundarias Limpias */}
                     <div className="dlv-secondary-actions">
+                      <button
+                        type="button"
+                        className="dlv-btn-subtle"
+                        style={{ color: 'var(--primary)', fontWeight: 700 }}
+                        onClick={() => setModoConduccion(true)}
+                      >
+                        🧭 Modo Conducción
+                      </button>
+
                       {canWrite && (
                         <button
                           type="button"
