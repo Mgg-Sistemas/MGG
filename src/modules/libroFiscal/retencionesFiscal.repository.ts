@@ -613,6 +613,8 @@ export interface RetencionPracticada {
   contraparteSujeto: SujetoRetenido | null;
   contraparteDireccion?: string | null;
   contraparteEmail?: string | null;
+  /** Código de actividad económica (CIIU / Ordenanza) del sujeto retenido (ISAE). */
+  contraparteActividadCodigo?: string | null;
   facturaNumero: string | null;
   facturaControl: string | null;
   facturaFecha: string | null;
@@ -721,6 +723,7 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
     contraparteSujeto: sujeto,
     contraparteDireccion: texto(r.contraparte_direccion ?? r.direccion_fiscal ?? dirFiscalTexto ?? r.proveedor_direccion),
     contraparteEmail: texto(r.contraparte_email ?? r.email ?? r.proveedor_email),
+    contraparteActividadCodigo: texto(r.contraparte_actividad_codigo ?? r.actividad_codigo ?? doc?.contraparte_actividad_codigo ?? doc?.actividad_codigo),
     facturaNumero: texto(r.factura_numero ?? r.factura_nro ?? doc?.factura_nro),
     facturaControl: texto(r.factura_control ?? doc?.factura_control),
     facturaFecha: fechaFactura,

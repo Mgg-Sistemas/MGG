@@ -175,6 +175,7 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
     causado: montoPdf(causadoMonto * signo, r.moneda),
     sustraendo: r.sustraendo ? montoPdf(r.sustraendo, r.moneda) : '0,00',
     pct: `${r.porcentaje}%`,
+    actividad_codigo: r.contraparteActividadCodigo || '—',
     monto: montoPdf(r.montoRetenido * signo, r.moneda),
   };
 }
@@ -880,7 +881,7 @@ export async function generarDocComprobanteRetencionPdf(
   const estilosCols: Record<number, { halign?: 'right' | 'left' | 'center'; cellWidth?: number }> = {};
   f.columnas.forEach((c, i) => {
     estilosCols[i] = {
-      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' ? { halign: 'center' as const } : { halign: 'left' as const }),
+      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' || c.campo === 'actividad_codigo' ? { halign: 'center' as const } : { halign: 'left' as const }),
       ...(c.ancho ? { cellWidth: c.ancho } : {}),
     };
   });
@@ -943,11 +944,11 @@ export async function generarDocComprobanteRetencionPdf(
       if (!col) return;
       const esNumerica = COLUMNAS_NUMERICAS.has(col.campo);
       if (data.section === 'head') {
-        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' ? 'center' : 'left');
+        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' ? 'center' : 'left');
       } else if (data.section === 'foot') {
         data.cell.styles.halign = 'right';
       } else {
-        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' ? 'center' : 'left');
+        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' ? 'center' : 'left');
       }
     },
     margin: { left: M, right: M },

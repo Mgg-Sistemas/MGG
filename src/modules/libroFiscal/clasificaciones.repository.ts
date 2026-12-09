@@ -14,21 +14,27 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { faltaEnClaveMinusculas, faltaEnCodigo, faltaEnFechaRango, leerOpcional, normalizarCodigo } from './parametrosNumeros';
+import { sujetoAGt, sujetoDeGt } from './retencionesFiscal.repository';
 
+const tablaDisponible = disp.tablaDisponible;
 const T_CLASIFICACIONES = 'retencion_clasificaciones';
 const T_CODIGOS = 'retencion_clasificacion_codigos';
+const T_FILAS_MGG = 'retencion_clasificacion_filas';
 const T_VALORES = 'retencion_clasificacion_valores';
 
 export const r4Disponible = async () => {
-  const [clasif, codigos] = await Promise.all([
+  const [clasif, codigos, filas] = await Promise.all([
     tablaDisponible(T_CLASIFICACIONES),
     tablaDisponible(T_CODIGOS),
+    tablaDisponible(T_FILAS_MGG),
   ]);
-  return Boolean(clasif && codigos);
+  return Boolean(clasif && (codigos || filas));
 };
+
+const esEsquemaMgg = async () => !(await tablaDisponible(T_CODIGOS)) && (await tablaDisponible(T_FILAS_MGG));
 
 export type SujetoGt = 'PJD' | 'PJND' | 'PNR' | 'PNNR';
 export type UnidadMinimo = 'UT' | 'Bs' | 'MMV';
@@ -93,20 +99,80 @@ const hoyIso = hoyVenezuela;
 
 /* ───────── Piezas puras ───────── */
 
+const normImpDesdeMgg = (raw: unknown): string | null => {
+  const s = texto(raw);
+  if (!s) return null;
+  const low = s.toLowerCase();
+  if (low === 'regional' || low === 'estadal') return 'ESTADAL';
+  return s.toUpperCase();
+};
+
+const impAMgg = (clave: string | null): string | null => {
+  const s = texto(clave);
+  if (!s) return null;
+  const up = s.toUpperCase();
+  if (up === 'ESTADAL' || up === 'REGIONAL') return 'regional';
+  return s.toLowerCase();
+};
+
 export function aClasificacion(r: Record<string, unknown>): Clasificacion {
   return {
-    id: String(r.id), clave: texto(r.clave), nombre: String(r.nombre ?? ''), impuestoClave: texto(r.impuesto_clave),
-    enteId: texto(r.ente_id), descripcion: texto(r.descripcion), fuente: texto(r.fuente), activo: r.activo !== false,
+    id: String(r.id),
+    clave: texto(r.clave) ?? texto(r.territorio),
+    nombre: String(r.nombre ?? ''),
+    impuestoClave: texto(r.impuesto_clave) ?? normImpDesdeMgg(r.impuesto),
+    enteId: texto(r.ente_id ?? r.ente),
+    descripcion: texto(r.descripcion ?? r.territorio),
+    fuente: texto(r.fuente),
+    activo: r.activo !== false,
   };
 }
 
 export function aValorCodigo(r: Record<string, unknown>): ValorCodigo {
+  const rawSujeto = texto(r.sujeto);
+  const sujeto = (rawSujeto && SUJETOS_VALIDOS.includes(rawSujeto as SujetoGt)
+    ? (rawSujeto as SujetoGt)
+    : rawSujeto
+      ? (sujetoAGt(sujetoDeGt(rawSujeto)) as SujetoGt | null)
+      : null);
   return {
-    id: String(r.id), codigoId: String(r.codigo_id ?? ''), sujeto: (texto(r.sujeto) as SujetoGt | null),
+    id: String(r.id), codigoId: String(r.codigo_id ?? r.clasificacion_id ?? ''),
+    sujeto,
     pct: num(r.pct), basePct: num(r.base_pct) ?? 100, minimo: num(r.minimo), minimoUnidad: (texto(r.minimo_unidad) as UnidadMinimo | null),
-    sustraendoFactor: num(r.sustraendo_factor), tarifaId: texto(r.tarifa_id), desde: String(r.desde ?? ''), hasta: texto(r.hasta),
-    fuente: texto(r.fuente), motivo: String(r.motivo ?? ''), nota: texto(r.nota), actualizadoPor: texto(r.actualizado_por),
+    sustraendoFactor: num(r.sustraendo_factor), tarifaId: texto(r.tarifa_id),
+    desde: String(r.desde ?? r.vigente_desde ?? ''), hasta: texto(r.hasta ?? r.vigente_hasta),
+    fuente: texto(r.fuente), motivo: String(r.motivo ?? r.fuente ?? ''), nota: texto(r.nota), actualizadoPor: texto(r.actualizado_por),
   };
+}
+
+function agruparFilasMgg(filas: Record<string, unknown>[]): CodigoClasificacion[] {
+  const grupos = new Map<string, CodigoClasificacion>();
+  for (const r of filas) {
+    if (r.oculto === true) continue;
+    const codigo = String(r.codigo ?? '');
+    if (!codigo) continue;
+    const prev = grupos.get(codigo);
+    const val = aValorCodigo({ ...r, codigo_id: r.id });
+    const tieneValor = r.pct != null || r.minimo != null || r.tarifa_id != null || r.sustraendo_factor != null;
+    if (!prev) {
+      grupos.set(codigo, {
+        id: String(r.id),
+        clasificacionId: String(r.clasificacion_id ?? ''),
+        codigo,
+        descripcion: String(r.descripcion ?? ''),
+        orden: 100,
+        activo: r.activo !== false,
+        nota: texto(r.fuente),
+        valores: tieneValor ? [val] : [],
+      });
+    } else {
+      if (r.activo !== false) prev.activo = true;
+      if (tieneValor) prev.valores.push(val);
+    }
+  }
+  const res = Array.from(grupos.values());
+  res.forEach((c) => c.valores.sort((a, b) => b.desde.localeCompare(a.desde)));
+  return res.sort((a, b) => a.codigo.localeCompare(b.codigo, 'es', { numeric: true }));
 }
 
 export function aCodigo(r: Record<string, unknown>): CodigoClasificacion {
@@ -263,6 +329,12 @@ export async function listClasificaciones(): Promise<Clasificacion[]> {
 
 /** Los códigos de una clasificación con sus valores. */
 export async function listCodigos(clasificacionId: string): Promise<CodigoClasificacion[]> {
+  if (await esEsquemaMgg()) {
+    const { data, error } = await supabase.from(T_FILAS_MGG).select('*')
+      .eq('clasificacion_id', clasificacionId).order('codigo').order('vigente_desde', { ascending: false });
+    if (error) throw errorRetencion(error, 'No se pudieron leer los códigos.');
+    return agruparFilasMgg((data ?? []) as Record<string, unknown>[]);
+  }
   const { data, error } = await supabase.from(T_CODIGOS).select(`*, ${T_VALORES}(*)`)
     .eq('clasificacion_id', clasificacionId).order('orden').order('codigo');
   if (error) throw errorRetencion(error, 'No se pudieron leer los códigos.');
@@ -271,6 +343,15 @@ export async function listCodigos(clasificacionId: string): Promise<CodigoClasif
 
 /** Los códigos activos de las clasificaciones de un ente (las actividades del municipio, para el perfil del proveedor). */
 export async function codigosDeEnte(enteId: string): Promise<CodigoClasificacion[]> {
+  if (await esEsquemaMgg()) {
+    const { data: ks, error } = await supabase.from(T_CLASIFICACIONES).select('id').eq('ente', enteId).eq('activo', true);
+    if (error) throw errorRetencion(error, 'No se pudo leer la clasificación del municipio.');
+    const ids = ((ks ?? []) as { id: string }[]).map((k) => k.id);
+    if (!ids.length) return [];
+    const { data, error: e2 } = await supabase.from(T_FILAS_MGG).select('*').in('clasificacion_id', ids).eq('activo', true).order('codigo');
+    if (e2) throw errorRetencion(e2, 'No se pudieron leer las actividades del municipio.');
+    return agruparFilasMgg((data ?? []) as Record<string, unknown>[]);
+  }
   const { data: ks, error } = await supabase.from(T_CLASIFICACIONES).select('id').eq('ente_id', enteId).eq('activo', true);
   if (error) throw errorRetencion(error, 'No se pudo leer la clasificación del municipio.');
   const ids = ((ks ?? []) as { id: string }[]).map((k) => k.id);
@@ -312,6 +393,19 @@ export function faltaEnCodigoNuevo(c: CodigoNuevo): string | null {
 export async function crearClasificacion(k: ClasificacionNueva): Promise<string> {
   const falta = faltaEnClasificacion(k);
   if (falta) throw new Error(falta);
+  if (await esEsquemaMgg()) {
+    const { data, error } = await supabase.from(T_CLASIFICACIONES).insert({
+      ente: k.enteId || 'alcaldia_caroni',
+      impuesto: impAMgg(k.impuestoClave),
+      nombre: k.nombre.trim(),
+      territorio: k.descripcion?.trim() || k.clave || null,
+      fuente: k.fuente?.trim() || 'Ordenanza municipal',
+      activo: true,
+      oculto: false,
+    }).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo crear la clasificación.', { unico: 'Ya hay una clasificación con esa clave.' });
+    return exigir(data, 'la clasificación');
+  }
   const { data, error } = await supabase.from(T_CLASIFICACIONES).insert({
     clave: k.clave || null, nombre: k.nombre.trim(), impuesto_clave: k.impuestoClave, ente_id: k.enteId,
     descripcion: k.descripcion?.trim() || null, fuente: k.fuente?.trim() || null,
@@ -324,6 +418,20 @@ export async function crearCodigo(clasificacionId: string, c: CodigoNuevo): Prom
   const falta = faltaEnCodigoNuevo(c);
   if (falta) throw new Error(falta);
   const codigo = normalizarCodigo(c.codigo);
+  if (await esEsquemaMgg()) {
+    const { data, error } = await supabase.from(T_FILAS_MGG).insert({
+      clasificacion_id: clasificacionId,
+      codigo,
+      descripcion: c.descripcion.trim(),
+      base_pct: 100,
+      fuente: c.nota?.trim() || 'Alta manual',
+      vigente_desde: hoyIso(),
+      activo: true,
+      oculto: false,
+    }).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo crear el código.', { unico: `El código ${codigo} ya está en esta clasificación.` });
+    return exigir(data, 'el código');
+  }
   const { data, error } = await supabase.from(T_CODIGOS).insert({
     clasificacion_id: clasificacionId, codigo, descripcion: c.descripcion.trim(), orden: c.orden ?? 100, nota: c.nota?.trim() || null,
   }).select('id');
@@ -344,6 +452,16 @@ export async function editarCodigo(id: string, cambios: { descripcion?: string; 
   }
   if (cambios.nota !== undefined) patch.nota = cambios.nota?.trim() || null;
   if (cambios.activo !== undefined) patch.activo = cambios.activo;
+  if (await esEsquemaMgg()) {
+    const patchMgg: Record<string, unknown> = {};
+    if (patch.descripcion !== undefined) patchMgg.descripcion = patch.descripcion;
+    if (patch.activo !== undefined) patchMgg.activo = patch.activo;
+    if (cambios.nota !== undefined) patchMgg.fuente = cambios.nota?.trim() || 'Actualización';
+    const { data, error } = await supabase.from(T_FILAS_MGG).update(patchMgg).eq('id', id).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo guardar el código.');
+    exigir(data, 'el código');
+    return;
+  }
   const { data, error } = await supabase.from(T_CODIGOS).update(patch).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar el código.');
   exigir(data, 'el código');
@@ -363,6 +481,38 @@ const TEXTOS_VALOR = {
 export async function nuevoValorCodigo(codigoId: string, v: DatosValorCodigo, desde: string, motivo: string): Promise<string> {
   const falta = faltaEnValorCodigo(v, desde, motivo);
   if (falta) throw new Error(falta);
+  if (await esEsquemaMgg()) {
+    const { data: baseRow, error: eBase } = await supabase.from(T_FILAS_MGG).select('id, clasificacion_id, codigo, descripcion, sujeto, pct, minimo, tarifa_id').eq('id', codigoId).maybeSingle();
+    if (eBase || !baseRow) throw errorRetencion(eBase, 'No se encontró el código en la clasificación.');
+    const br = baseRow as { id: string; clasificacion_id: string; codigo: string; descripcion: string; sujeto: string | null; pct: number | null; minimo: number | null; tarifa_id: string | null };
+    const valorMgg = {
+      sujeto: v.sujeto ? sujetoDeGt(v.sujeto) : null,
+      pct: v.pct,
+      base_pct: v.basePct,
+      minimo: v.minimo,
+      minimo_unidad: v.minimo == null ? null : v.minimoUnidad,
+      sustraendo_factor: v.sustraendoFactor,
+      ...(v.tarifaId ? { tarifa_id: v.tarifaId } : {}),
+      fuente: v.fuente?.trim() || motivo.trim(),
+      vigente_desde: desde,
+    };
+    const esBaseVacia = br.pct == null && br.minimo == null && br.tarifa_id == null && br.sujeto == null;
+    if (esBaseVacia) {
+      const { data, error } = await supabase.from(T_FILAS_MGG).update(valorMgg).eq('id', br.id).select('id');
+      if (error) throw errorRetencion(error, 'No se pudo guardar el valor.', TEXTOS_VALOR);
+      return exigir(data, 'el valor');
+    }
+    const { data, error } = await supabase.from(T_FILAS_MGG).insert({
+      clasificacion_id: br.clasificacion_id,
+      codigo: br.codigo,
+      descripcion: br.descripcion,
+      ...valorMgg,
+      activo: true,
+      oculto: false,
+    }).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo guardar el valor.', TEXTOS_VALOR);
+    return exigir(data, 'el valor');
+  }
   const { data, error } = await supabase.from(T_VALORES).insert({ codigo_id: codigoId, ...filaValor(v), desde, motivo: motivo.trim() }).select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar el valor.', TEXTOS_VALOR);
   return exigir(data, 'el valor');
@@ -374,6 +524,21 @@ export async function corregirValorCodigo(id: string, v: DatosValorCodigo, motiv
   if (falta) throw new Error(falta);
   const { sujeto: _s, ...resto } = filaValor(v);
   void _s;
+  if (await esEsquemaMgg()) {
+    const patchMgg: Record<string, unknown> = {
+      pct: v.pct,
+      base_pct: v.basePct,
+      minimo: v.minimo,
+      minimo_unidad: v.minimo == null ? null : v.minimoUnidad,
+      sustraendo_factor: v.sustraendoFactor,
+      fuente: v.fuente?.trim() || motivo.trim(),
+      ...(v.tarifaId !== undefined ? { tarifa_id: v.tarifaId || null } : {}),
+    };
+    const { data, error } = await supabase.from(T_FILAS_MGG).update(patchMgg).eq('id', id).select('id');
+    if (error) throw errorRetencion(error, 'No se pudo corregir el valor.', TEXTOS_VALOR);
+    exigir(data, 'el valor');
+    return;
+  }
   const { data, error } = await supabase.from(T_VALORES).update({ ...resto, motivo: motivo.trim() }).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo corregir el valor.', TEXTOS_VALOR);
   exigir(data, 'el valor');

@@ -227,4 +227,40 @@ describe('formatos en la base (R8)', () => {
     expect(leido.textos?.encabezado).toBe('TÍTULO PROPIO');
     expect(leido.columnas?.map((c) => c.campo)).toEqual(['factura', 'base', 'causado', 'total_factura', 'monto']);
   });
+
+  it('ISAE municipal incluye las 14 columnas de ordenanza (incluido CODIGO ACTIVIDAD) y mapea contraparte_actividad_codigo en MGG', async () => {
+    expect(columnasFabrica('municipal').map((c) => c.campo)).toEqual([
+      'operacion', 'fecha', 'factura', 'control', 'nd', 'nc', 'clase', 'afectada',
+      'total_factura', 'sin_derecho', 'base', 'pct', 'actividad_codigo', 'monto',
+    ]);
+    const muestraMun = retencionDeMuestra('municipal', '2026-12-09');
+    expect(valoresDeColumnas(muestraMun).actividad_codigo).toBe('3.3.21');
+
+    faltanCols.add('retencion_formatos.columnas');
+    faltanCols.add('retencion_formatos.desde');
+    faltanCols.add('retencion_formatos.impuesto_clave');
+    faltanCols.add('retencion_formatos.hasta');
+    rpc.mockResolvedValueOnce({
+      data: ['operacion_numero', 'factura_fecha', 'factura_numero', 'base_imponible', 'porcentaje', 'contraparte_actividad_codigo', 'monto_retenido'],
+      error: null,
+    });
+    cola.push({ data: null, error: null });
+    cola.push({ data: null, error: null });
+    cola.push({ data: [{ id: 'mgg-mun-1' }], error: null });
+    const colsMun = [
+      { campo: 'operacion', rotulo: 'OPER No.', visible: true, orden: 1, ancho: null },
+      { campo: 'actividad_codigo', rotulo: 'CODIGO ACTIVIDAD', visible: true, orden: 2, ancho: null },
+      { campo: 'monto', rotulo: 'IMPUESTO MUNICIPAL RETENIDO', visible: true, orden: 3, ancho: null },
+    ];
+    await nuevaVersionFormato('MUNICIPAL', 'comprobante', '2026-12-09', 'Ordenanza Caroní', { ...contenido, columnas: colsMun });
+    const ins = llamadas.find((l) => l.metodos.some((m) => m[0] === 'insert'))?.metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    expect(ins.impuesto).toBe('municipal');
+    expect((ins.definicion as Record<string, unknown>).columnas).toMatchObject([
+      { campo: 'operacion_numero', rotulo: 'OPER No.' },
+      { campo: 'contraparte_actividad_codigo', rotulo: 'CODIGO ACTIVIDAD' },
+      { campo: 'monto_retenido', rotulo: 'IMPUESTO MUNICIPAL RETENIDO' },
+    ]);
+    const leido = aFormato({ ...ins, id: 'mgg-mun-1' });
+    expect(leido.columnas?.map((c) => c.campo)).toEqual(['operacion', 'actividad_codigo', 'monto']);
+  });
 });

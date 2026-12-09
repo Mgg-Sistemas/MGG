@@ -114,11 +114,21 @@ function aVersion(r: Record<string, unknown>): VersionImagen {
 
 export function aEnte(r: Record<string, unknown>): Ente {
   const id = String(r.id ?? r.ente ?? '');
+  const nombre = String(r.nombre ?? '');
+  const contexto = `${id} ${nombre}`.toLowerCase();
+  const tipoInferido: TipoEnte = /alcaldia|alcald[ií]a|municipal|caroni|caron[ií]/.test(contexto)
+    ? 'municipal'
+    : /gobernacion|gobernaci[oó]n|estadal/.test(contexto)
+      ? 'estadal'
+      : 'nacional';
+  const tipo = (texto(r.tipo) as TipoEnte | null) ?? tipoInferido;
+  const municipio = texto(r.municipio) ?? (id.includes('caroni') ? 'Caroní' : null);
+  const estado = texto(r.estado) ?? (id.includes('caroni') || id.includes('bolivar') ? 'Bolívar' : null);
   const imps = (r.retencion_ente_impuestos as Record<string, unknown>[] | undefined) ?? [];
   const logos = (r.retencion_ente_logos as Record<string, unknown>[] | undefined) ?? [];
   return {
-    id, nombre: String(r.nombre ?? ''), tipo: (r.tipo as TipoEnte) ?? 'nacional',
-    estado: texto(r.estado), municipio: texto(r.municipio), rif: texto(r.rif),
+    id, nombre, tipo,
+    estado, municipio, rif: texto(r.rif),
     activo: r.activo !== false, desde: String(r.desde ?? r.created_at ?? '').slice(0, 10), hasta: texto(r.hasta), motivo: texto(r.motivo),
     impuestos: imps.filter((i) => i.activo !== false).map((i) => String(i.impuesto_clave) as ClaveImpuesto)
       .sort(ordenClaves),

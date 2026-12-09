@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const tablasFaltantes = new Set<string>([
   'retenciones_conceptos',
   'retencion_contraparte_perfiles',
+  'retencion_contraparte_actividades',
+  'retencion_clasificacion_codigos',
   'retencion_documentos',
   'retencion_agente_condiciones',
   'retencion_impuesto_versiones',
@@ -22,6 +24,14 @@ const columnasFaltantes = new Set<string>([
   'retencion_config.retiene_estadal',
   'retencion_config.alicuota_municipal',
   'retencion_impuestos.ente_id',
+  'retencion_perfil_proveedor.licencia_estado',
+  'retencion_perfil_proveedor.licencia_tipo',
+  'retencion_perfil_proveedor.licencia_vence',
+  'retencion_perfil_proveedor.licencia_ente',
+  'retencion_perfil_proveedor.observacion',
+  'retencion_perfil_proveedor.actividad_ordenanza',
+  'retencion_perfil_proveedor.actividad_ente',
+  'retencion_perfil_proveedor.actividad_descripcion',
 ]);
 
 type Resp = { data: unknown; error: unknown };
@@ -84,6 +94,9 @@ import { multiEmpresaDisponible, olvidarDisponibilidad, r1Disponible } from './d
 import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
 import { guardarImpuesto } from './impuestos.repository';
 import { registrarFactura } from './retencionFacturas.repository';
+import { aEnte } from './entes.repository';
+import { codigosDeEnte, r4Disponible } from './clasificaciones.repository';
+import { agregarActividad, guardarPerfil } from './perfilesFiscales.repository';
 import {
   aRetencion,
   adjuntarComprobante,
@@ -376,5 +389,69 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     expect(res.lineas.map((l) => l.numeroComprobante)).toEqual(['20261200000217', '20261200000315']);
     const [, islrRpcArgs] = rpcMock.mock.calls[0] as [string, { p_datos: Record<string, unknown> }];
     expect(islrRpcArgs.p_datos).toMatchObject({ alicuota: 16, impuesto: 160 });
+  });
+
+  it('aEnte infiere municipal/estadal/nacional y municipio Caroní en retencion_entes de MGG', () => {
+    const caroni = aEnte({ ente: 'alcaldia_caroni', nombre: 'Alcaldía del Municipio Caroní', activo: true });
+    expect(caroni).toMatchObject({ id: 'alcaldia_caroni', tipo: 'municipal', municipio: 'Caroní', estado: 'Bolívar', activo: true });
+    const gob = aEnte({ ente: 'gobernacion_bolivar', nombre: 'Gobernación del Estado Bolívar', activo: true });
+    expect(gob).toMatchObject({ id: 'gobernacion_bolivar', tipo: 'estadal', estado: 'Bolívar' });
+    const seniat = aEnte({ ente: 'seniat', nombre: 'SENIAT', activo: true });
+    expect(seniat).toMatchObject({ id: 'seniat', tipo: 'nacional' });
+  });
+
+  it('r4Disponible y codigosDeEnte funcionan con retencion_clasificaciones + retencion_clasificacion_filas de MGG', async () => {
+    expect(await r4Disponible()).toBe(true);
+    encolar('retencion_clasificaciones', { data: [{ id: 'cl-caroni' }], error: null });
+    encolar('retencion_clasificacion_filas', {
+      data: [{
+        id: 'fl-1',
+        clasificacion_id: 'cl-caroni',
+        codigo: '3.3.21',
+        descripcion: 'Comercio de repuestos',
+        sujeto: null,
+        pct: 3,
+        base_pct: 100,
+        vigente_desde: '2026-01-01',
+        activo: true,
+        oculto: false,
+      }],
+      error: null,
+    });
+    const codigos = await codigosDeEnte('alcaldia_caroni');
+    expect(codigos).toHaveLength(1);
+    expect(codigos[0]).toMatchObject({ codigo: '3.3.21', descripcion: 'Comercio de repuestos' });
+    expect(codigos[0].valores[0]).toMatchObject({ pct: 3, basePct: 100, desde: '2026-01-01' });
+  });
+
+  it('guardarPerfil y agregarActividad persisten en retencion_perfil_proveedor omitiendo columnas opcionales ausentes', async () => {
+    encolar('retencion_perfil_proveedor', { data: null, error: null });
+    encolar('retencion_perfil_proveedor', { data: null, error: null });
+    await guardarPerfil('prov-1', {
+      tipoPersona: 'juridica',
+      residente: true,
+      tipoContribuyente: 'ordinario',
+      esAgenteRetencion: true,
+      licenciaEstado: 'vigente',
+      licenciaNumero: '030033600',
+      licenciaTipo: 'Permanente',
+      numeroId: 'ID-77',
+    }, '2026-12-09', 'Alta');
+    const insPerfil = llamadas.find((l) => l.tabla === 'retencion_perfil_proveedor' && l.metodos.some((m) => m[0] === 'insert'))?.metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    expect(insPerfil).toMatchObject({
+      proveedor_id: 'prov-1',
+      persona: 'pj_domiciliada',
+      sujeto_100_portal: true,
+      licencia_actividad: '030033600',
+      numero_id: 'ID-77',
+    });
+    expect('licencia_tipo' in insPerfil).toBe(false);
+
+    encolar('retencion_perfil_proveedor', { data: { proveedor_id: 'prov-1' }, error: null });
+    encolar('retencion_perfil_proveedor', { data: null, error: null });
+    await agregarActividad('prov-1', { ciiuCodigo: '5110', enteId: 'alcaldia_caroni', ordenanzaCodigo: '3.3.21', principal: true });
+    const updAct = llamadas.find((l) => l.tabla === 'retencion_perfil_proveedor' && l.metodos.some((m) => m[0] === 'update'))?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(updAct).toMatchObject({ actividad_codigo: '5110' });
+    expect('actividad_ordenanza' in updAct).toBe(false);
   });
 });

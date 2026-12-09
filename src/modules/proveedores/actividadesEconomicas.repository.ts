@@ -62,6 +62,36 @@ export async function crearActividad(codigoRaw: string, descripcion: string): Pr
   return data as ActividadEconomica;
 }
 
+/** Modifica la descripción de una actividad del catálogo CIIU. */
+export async function actualizarActividad(codigo: string, descripcion: string): Promise<void> {
+  const desc = descripcion.trim();
+  if (desc.length < 3) throw new Error('Escribe la descripción de la actividad (mínimo 3 letras).');
+  const { data, error } = await supabase
+    .from(TABLE)
+    .update({ descripcion: desc })
+    .eq('codigo', codigo)
+    .select('codigo');
+  if (error) {
+    if (error.code === '42501') throw new Error('No tienes permiso para modificar actividades económicas.');
+    throw new Error(error.message || 'No se pudo modificar la actividad económica.');
+  }
+  if (!data?.length) throw new Error('No se guardó: sin permiso de escritura en Proveedores, Pedidos o Retenciones.');
+}
+
+/** Habilita o deshabilita una actividad del catálogo CIIU sin borrarla. */
+export async function setActivaActividad(codigo: string, activa: boolean): Promise<void> {
+  const { data, error } = await supabase
+    .from(TABLE)
+    .update({ activa })
+    .eq('codigo', codigo)
+    .select('codigo');
+  if (error) {
+    if (error.code === '42501') throw new Error('No tienes permiso para cambiar el estado de actividades económicas.');
+    throw new Error(error.message || 'No se pudo cambiar el estado de la actividad económica.');
+  }
+  if (!data?.length) throw new Error('No se cambió el estado: sin permiso de escritura en Proveedores, Pedidos o Retenciones.');
+}
+
 /** Fija la actividad económica en la ficha del proveedor. Va por RPC porque quien
  *  registra la cotización (Compras) puede no tener permiso de escritura en Proveedores. */
 export async function fijarActividadProveedor(proveedorId: string, codigo: string | null): Promise<void> {

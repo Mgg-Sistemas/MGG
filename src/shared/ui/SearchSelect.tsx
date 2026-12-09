@@ -133,7 +133,7 @@ function DropdownPortal({ anchorRef, panelRef, open, onClose, children }: {
   const pos = useAnchoredPos(anchorRef, open);
   if (!open || !pos) return null;
   const style: CSSProperties = {
-    ...PANEL_LOOK, position: 'fixed', zIndex: 9500,
+    ...PANEL_LOOK, position: 'fixed', zIndex: 10201,
     left: pos.left, width: pos.width, maxWidth: 'calc(100vw - 16px)', boxSizing: 'border-box', maxHeight: pos.maxHeight,
     ...(pos.top != null ? { top: pos.top } : { bottom: pos.bottom }),
   };
@@ -141,7 +141,7 @@ function DropdownPortal({ anchorRef, panelRef, open, onClose, children }: {
     <>
       <div
         role="presentation"
-        style={{ position: 'fixed', inset: 0, zIndex: 9499, background: 'transparent' }}
+        style={{ position: 'fixed', inset: 0, zIndex: 10200, background: 'transparent' }}
         onMouseDown={onClose}
         onTouchStart={onClose}
       />

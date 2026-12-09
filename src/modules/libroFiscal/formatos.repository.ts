@@ -78,6 +78,7 @@ const ALIAS_CAMPO_MGG: Record<string, string[]> = {
   nc: ['nc', 'nota_credito_numero'],
   clase: ['clase', 'clase_operacion'],
   afectada: ['afectada', 'documento_afectado'],
+  actividad_codigo: ['actividad_codigo', 'contraparte_actividad_codigo'],
 };
 
 const MGG_A_CANONICO: Record<string, string> = {
@@ -108,6 +109,7 @@ const MGG_A_CANONICO: Record<string, string> = {
   nota_credito_numero: 'nc',
   clase_operacion: 'clase',
   documento_afectado: 'afectada',
+  contraparte_actividad_codigo: 'actividad_codigo',
 };
 
 function normalizarCampoDesdeBd(campo: string, impuestoNorm: string | null): string {

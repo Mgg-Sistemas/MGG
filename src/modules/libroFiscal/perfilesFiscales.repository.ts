@@ -146,19 +146,25 @@ export async function listPerfiles(): Promise<FilaPerfil[]> {
     tieneMgg ? supabase.from(T_PERFILES_MGG).select('*') : Promise.resolve({ data: [], error: null }),
   ]);
   if (prov.error) throw errorRetencion(prov.error, 'No se pudieron leer los proveedores.');
-  const estadosSinteticos = ((mggPerfiles.data ?? []) as Record<string, unknown>[]).map((r) => ({
-    proveedor_id: r.proveedor_id,
-    perfil_id: r.proveedor_id,
-    sujeto: sujetoAGt((r.persona as SujetoRetenido | null) ?? null),
-    tipo_contribuyente: r.tipo_contribuyente ?? null,
-    licencia_estado: r.licencia_actividad ? 'vigente' : 'por_solicitar',
-    actividades: r.actividad_codigo ? 1 : 0,
-    faltan: [
-      ...(r.persona ? [] : ['perfil']),
-      ...(r.actividad_codigo ? [] : ['actividad']),
-    ],
-    completo: Boolean(r.persona && r.actividad_codigo),
-  }));
+  const estadosSinteticos = ((mggPerfiles.data ?? []) as Record<string, unknown>[]).map((r) => {
+    const licEstado = (texto(r.licencia_estado) as EstadoLicencia | null) ?? (r.licencia_actividad ? 'vigente' : 'por_solicitar');
+    const tieneAct = Boolean(r.actividad_codigo || r.actividad_ordenanza);
+    return {
+      proveedor_id: r.proveedor_id,
+      perfil_id: r.proveedor_id,
+      sujeto: sujetoAGt((r.persona as SujetoRetenido | null) ?? null),
+      tipo_contribuyente: r.tipo_contribuyente ?? null,
+      licencia_estado: licEstado,
+      licencia_vence: texto(r.licencia_vence),
+      actividades: tieneAct ? 1 : 0,
+      faltan: [
+        ...(r.persona ? [] : ['perfil']),
+        ...(tieneAct ? [] : ['actividad']),
+        ...(licEstado === 'vencida' ? ['licencia_vencida'] : []),
+      ],
+      completo: Boolean(r.persona && tieneAct && licEstado !== 'vencida'),
+    };
+  });
   return unirPerfiles((prov.data ?? []) as ProveedorBase[], estadosSinteticos);
 }
 
@@ -177,6 +183,7 @@ export interface PerfilFiscal {
   licenciaEstado: EstadoLicencia;
   licenciaVence: string | null;
   licenciaEnteId: string | null;
+  numeroId?: string | null;
   datosSolicitadosEn: string | null;
   observacion: string | null;
   motivo: string | null;
@@ -197,6 +204,7 @@ export function aPerfil(r: Record<string, unknown>): PerfilFiscal {
     licenciaTipo: texto(r.licencia_tipo), licenciaNumero: texto(r.licencia_numero),
     licenciaEstado: (texto(r.licencia_estado) as EstadoLicencia | null) ?? 'por_solicitar',
     licenciaVence: texto(r.licencia_vence), licenciaEnteId: texto(r.licencia_ente_id),
+    numeroId: texto(r.numero_id),
     datosSolicitadosEn: texto(r.datos_solicitados_en), observacion: texto(r.observacion), motivo: texto(r.motivo),
     desde: String(r.desde ?? ''), hasta: texto(r.hasta),
     actualizadoEn: texto(r.actualizado_en), actualizadoPor: texto(r.actualizado_por),
@@ -226,14 +234,15 @@ export async function versionesPerfil(proveedorId: string): Promise<PerfilFiscal
           residente: !persona.includes('no_'),
           sujeto: (texto(x.persona) as SujetoRetenido | null) ?? null,
           tipoContribuyente: (texto(x.tipo_contribuyente) as TipoContribuyente | null) ?? 'ordinario',
-          esAgenteRetencion: x.tipo_contribuyente === 'especial',
-          licenciaTipo: null,
+          esAgenteRetencion: x.sujeto_100_portal === true || x.tipo_contribuyente === 'especial',
+          licenciaTipo: texto(x.licencia_tipo),
           licenciaNumero: texto(x.licencia_actividad),
-          licenciaEstado: x.licencia_actividad ? 'vigente' : 'por_solicitar',
-          licenciaVence: null,
-          licenciaEnteId: null,
+          licenciaEstado: (texto(x.licencia_estado) as EstadoLicencia | null) ?? (x.licencia_actividad ? 'vigente' : 'por_solicitar'),
+          licenciaVence: texto(x.licencia_vence),
+          licenciaEnteId: texto(x.licencia_ente),
+          numeroId: texto(x.numero_id),
           datosSolicitadosEn: null,
-          observacion: null,
+          observacion: texto(x.observacion),
           motivo: 'Perfil nativo MGG',
           desde: String(x.created_at ?? '').slice(0, 10) || '2020-01-01',
           hasta: null,
@@ -259,6 +268,7 @@ export interface PerfilNuevo {
   licenciaEstado: EstadoLicencia;
   licenciaVence?: string | null;
   licenciaEnteId?: string | null;
+  numeroId?: string | null;
   observacion?: string | null;
 }
 
@@ -269,11 +279,11 @@ export const sujetoDelPerfil = (p: Pick<PerfilNuevo, 'tipoPersona' | 'residente'
 /**
  * El tipo de licencia tiene que estar activo en el catálogo (la base lo
  * revisa sin distinguir mayúsculas ni espacios al borde: RET_LICENCIA_TIPO).
- * Vacío = sin tipo. Sin la lista a mano (null) no se revisa aquí.
+ * Vacío o sin catálogo cargado: no bloquea aquí.
  */
 export function faltaEnTipoLicencia(tipo: string | null | undefined, activos: string[] | null | undefined): string | null {
   const t = String(tipo ?? '').trim();
-  if (!t || !activos) return null;
+  if (!t || !activos?.length) return null;
   const igual = (x: string) => x.trim().toLocaleLowerCase('es') === t.toLocaleLowerCase('es');
   return activos.some(igual) ? null : `El tipo de licencia «${t}» no está en el catálogo o está inactivo: elígelo de la lista o agrégalo en Parámetros → Tipos de licencia.`;
 }
@@ -297,11 +307,26 @@ export async function guardarPerfil(proveedorId: string, p: PerfilNuevo, desde: 
   const falta = faltaEnPerfil(p, desde, motivo);
   if (falta) throw new Error(falta);
   if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_PERFILES))) {
-    const filaMgg = {
+    const [conEstado, conTipo, conVence, conEnte, conObs, conNumId] = await Promise.all([
+      disp.columnaDisponible(T_PERFILES_MGG, 'licencia_estado'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'licencia_tipo'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'licencia_vence'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'licencia_ente'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'observacion'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'numero_id'),
+    ]);
+    const filaMgg: Record<string, unknown> = {
       proveedor_id: proveedorId,
       tipo_contribuyente: p.tipoContribuyente,
       persona: sujetoDelPerfil(p),
+      sujeto_100_portal: p.esAgenteRetencion === true,
       licencia_actividad: p.licenciaNumero?.trim() || null,
+      ...(conNumId ? { numero_id: p.numeroId?.trim() || null } : {}),
+      ...(conEstado ? { licencia_estado: p.licenciaEstado } : {}),
+      ...(conTipo ? { licencia_tipo: p.licenciaTipo?.trim() || null } : {}),
+      ...(conVence ? { licencia_vence: p.licenciaVence || null } : {}),
+      ...(conEnte ? { licencia_ente: p.licenciaEnteId || null } : {}),
+      ...(conObs ? { observacion: p.observacion?.trim() || null } : {}),
     };
     const { data: ex } = await supabase.from(T_PERFILES_MGG).select('proveedor_id').eq('proveedor_id', proveedorId).maybeSingle();
     const { error } = ex
@@ -372,18 +397,20 @@ export function aActividad(r: Record<string, unknown>): ActividadContraparte {
 export async function listActividades(proveedorId: string): Promise<ActividadContraparte[]> {
   if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) {
     if (await tablaDisponible(T_PERFILES_MGG)) {
-      const { data } = await supabase.from(T_PERFILES_MGG).select('proveedor_id, actividad_codigo, created_at').eq('proveedor_id', proveedorId).maybeSingle();
+      const { data } = await supabase.from(T_PERFILES_MGG).select('*').eq('proveedor_id', proveedorId).maybeSingle();
       const x = data as Record<string, unknown> | null;
-      if (x?.actividad_codigo) {
+      const codCiiu = texto(x?.actividad_codigo);
+      const codOrd = texto(x?.actividad_ordenanza);
+      if (codCiiu || codOrd) {
         return [{
           id: `mgg-act-${proveedorId}`,
           proveedorId,
-          ciiuCodigo: texto(x.actividad_codigo),
-          enteId: null,
-          ordenanzaCodigo: null,
-          descripcion: null,
+          ciiuCodigo: codCiiu,
+          enteId: texto(x?.actividad_ente),
+          ordenanzaCodigo: codOrd,
+          descripcion: texto(x?.actividad_descripcion),
           principal: true,
-          desde: String(x.created_at ?? '').slice(0, 10) || '2020-01-01',
+          desde: String(x?.created_at ?? '').slice(0, 10) || '2020-01-01',
           hasta: null,
           activa: true,
           nota: 'Perfil nativo MGG',
@@ -427,11 +454,24 @@ export async function agregarActividad(proveedorId: string, a: ActividadNueva): 
   const falta = faltaEnActividad(a);
   if (falta) throw new Error(falta);
   if (Object.keys(disp).includes('columnaDisponible') && !(await tablaDisponible(T_ACTIVIDADES))) {
-    const cod = (a.ciiuCodigo?.trim() || normalizarCodigo(a.ordenanzaCodigo) || '').trim();
+    const codOrdenanza = normalizarCodigo(a.ordenanzaCodigo) || null;
+    const cod = (a.ciiuCodigo?.trim() || codOrdenanza || '').trim() || null;
+    const [conOrd, conEnte, conDesc] = await Promise.all([
+      disp.columnaDisponible(T_PERFILES_MGG, 'actividad_ordenanza'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'actividad_ente'),
+      disp.columnaDisponible(T_PERFILES_MGG, 'actividad_descripcion'),
+    ]);
+    const patchMgg: Record<string, unknown> = {
+      proveedor_id: proveedorId,
+      actividad_codigo: cod,
+      ...(conOrd ? { actividad_ordenanza: codOrdenanza } : {}),
+      ...(conEnte ? { actividad_ente: codOrdenanza ? (a.enteId || null) : null } : {}),
+      ...(conDesc ? { actividad_descripcion: a.descripcion?.trim() || null } : {}),
+    };
     const { data: ex } = await supabase.from(T_PERFILES_MGG).select('proveedor_id').eq('proveedor_id', proveedorId).maybeSingle();
     const { error } = ex
-      ? await supabase.from(T_PERFILES_MGG).update({ actividad_codigo: cod || null }).eq('proveedor_id', proveedorId)
-      : await supabase.from(T_PERFILES_MGG).insert({ proveedor_id: proveedorId, actividad_codigo: cod || null });
+      ? await supabase.from(T_PERFILES_MGG).update(patchMgg).eq('proveedor_id', proveedorId)
+      : await supabase.from(T_PERFILES_MGG).insert(patchMgg);
     if (error) throw errorRetencion(error, 'No se pudo guardar la actividad en el perfil.');
     return `mgg-act-${proveedorId}`;
   }

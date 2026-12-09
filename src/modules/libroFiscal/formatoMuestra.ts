@@ -8,6 +8,7 @@ export function retencionDeMuestra(tipo: TipoImpuesto, hoy: string): RetencionPr
   return {
     id: 'muestra', tipo, direccion: 'practicada', estado: 'registrada', docKind: 'manual', docId: null, docCodigo: null,
     contraparteId: null, contraparteRif: 'J-00000000-0', contraparteNombre: 'PROVEEDOR DE MUESTRA', contraparteSujeto: tipo === 'islr' ? 'pj_domiciliada' : null,
+    contraparteActividadCodigo: tipo === 'municipal' ? '3.3.21' : null,
     facturaNumero: '000123', facturaControl: '00-000456', facturaFecha: hoy, periodo, quincena: tipo === 'iva' ? 1 : null,
     numeroComprobante: tipo === 'igtf' ? '0000000001' : `${periodo}00000001`,
     fechaEntrega: hoy,

@@ -3442,7 +3442,14 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
               empresas={empresasRegimen}
             />
           )}
-          {r1 && seccion === 'perfiles' && <ParametrosPerfiles puedeEditar={puedeEditar} onIrALicencias={() => setSeccion('licencias')} />}
+          {r1 && seccion === 'perfiles' && (
+            <ParametrosPerfiles
+              puedeEditar={puedeEditar}
+              onIrALicencias={() => setSeccion('licencias')}
+              onIrAEntes={() => setSeccion('entes')}
+              onIrAClasificaciones={() => setSeccion('impuestos')}
+            />
+          )}
 
           {/* ── Tipos de licencia ── */}
           {seccion === 'licencias' && <SeccionLicencias puedeEditar={puedeEditar} />}
@@ -3487,6 +3494,8 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
 function SeccionLicencias({ puedeEditar }: { puedeEditar: boolean }) {
   const [tipos, setTipos] = useState<TipoLicencia[] | null>(null);
   const [nuevo, setNuevo] = useState('');
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [editNombre, setEditNombre] = useState('');
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -3514,6 +3523,15 @@ function SeccionLicencias({ puedeEditar }: { puedeEditar: boolean }) {
     if (await guardar([...tipos, { id: crypto.randomUUID(), nombre, activo: true }], 'Tipo de licencia agregado')) setNuevo('');
   }
 
+  async function guardarEdicion(id: string) {
+    const nombre = editNombre.trim();
+    if (!nombre || !tipos) return;
+    if (await guardar(tipos.map((x) => (x.id === id ? { ...x, nombre } : x)), 'Tipo de licencia actualizado')) {
+      setEditandoId(null);
+      setEditNombre('');
+    }
+  }
+
   if (!tipos && !error) return <p className="muted">Cargando…</p>;
 
   return (
@@ -3523,12 +3541,27 @@ function SeccionLicencias({ puedeEditar }: { puedeEditar: boolean }) {
       <div style={{ display: 'grid', gap: '.35rem' }}>
         {(tipos ?? []).map((t) => (
           <div key={t.id} style={{ display: 'flex', alignItems: 'center', gap: '.5rem', padding: '.4rem .6rem', borderRadius: 'var(--r-md)', background: 'var(--bg-1)', opacity: t.activo ? 1 : .5 }}>
-            <span style={{ flex: 1, fontSize: '.86rem' }}>{t.nombre}{!t.activo && <small className="muted"> · desactivado</small>}</span>
-            {puedeEditar && (
-              <button type="button" className="btn btn-sm btn-ghost"
-                onClick={() => void guardar((tipos ?? []).map((x) => x.id === t.id ? { ...x, activo: !x.activo } : x), t.activo ? 'Tipo desactivado' : 'Tipo activado')}>
-                {t.activo ? 'Desactivar' : 'Activar'}
-              </button>
+            {editandoId === t.id ? (
+              <>
+                <input className="input" style={{ flex: 1 }} value={editNombre}
+                  onChange={(e) => setEditNombre(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') void guardarEdicion(t.id); else if (e.key === 'Escape') { setEditandoId(null); setEditNombre(''); } }} />
+                <button type="button" className="btn btn-sm btn-primary" disabled={!editNombre.trim()} onClick={() => void guardarEdicion(t.id)}>Guardar</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setEditandoId(null); setEditNombre(''); }}>Cancelar</button>
+              </>
+            ) : (
+              <>
+                <span style={{ flex: 1, fontSize: '.86rem' }}>{t.nombre}{!t.activo && <small className="muted"> · desactivado</small>}</span>
+                {puedeEditar && (
+                  <>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setEditandoId(t.id); setEditNombre(t.nombre); }}>Editar</button>
+                    <button type="button" className="btn btn-sm btn-ghost"
+                      onClick={() => void guardar((tipos ?? []).map((x) => x.id === t.id ? { ...x, activo: !x.activo } : x), t.activo ? 'Tipo desactivado' : 'Tipo activado')}>
+                      {t.activo ? 'Desactivar' : 'Activar'}
+                    </button>
+                  </>
+                )}
+              </>
             )}
           </div>
         ))}
