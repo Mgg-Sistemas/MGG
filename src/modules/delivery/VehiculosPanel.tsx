@@ -14,7 +14,7 @@ import { CANALES_DELIVERY, type CanalDelivery, type PedidoDelivery } from './del
 import {
   COLORES_VEHICULO, ESTADOS_VEHICULO, ESTADOS_VEHICULO_LISTA, ICONOS_VEHICULO,
   agruparVehiculos, avisoCompatibilidad, colorVehiculo, detalleVehiculo, etiquetaVehiculo,
-  iconoVehiculo, motivoNoElegible, numeroTxt, vehiculoElegible,
+  iconoVehiculo, motivoNoElegible, numeroTxt,
   type EstadoVehiculo, type GrupoVehiculo, type TipoVehiculo, type VehiculoDelivery,
 } from './vehiculos';
 import {

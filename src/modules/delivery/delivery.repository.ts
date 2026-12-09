@@ -342,12 +342,13 @@ export interface FilaHistorialCruda {
     oc_codigo: string | null; codigo: string; total: number; moneda: string | null; proveedor_id: string | null;
     unidad_solicitante?: string | null; solicitante?: string | null; recibida_en?: string | null;
     modalidad_entrega?: string | null; entrega_modalidad?: string | null;
+    items?: Array<{ nombre?: string }> | null;
   } | null;
 }
 
 export async function listHistorialDelivery(desde: string, hasta: string, canal: CanalDelivery = 'delivery'): Promise<FilaHistorialCruda[]> {
   const { data, error } = await supabase.from('delivery_pedidos')
-    .select('id, orden_id, tipo, flota, estado, repartidor_nombre, repartidor_email, aceptado_en, en_ruta_en, entregado_en, cancelado_en, motivo_cancel, almacen_entrega, nota_entrega, fotos_recibo, fotos_entrega, orden:ordenes(oc_codigo, codigo, total, moneda, proveedor_id, solicitante, recibida_en, entrega_modalidad)')
+    .select('id, orden_id, tipo, flota, estado, repartidor_nombre, repartidor_email, aceptado_en, en_ruta_en, entregado_en, cancelado_en, motivo_cancel, almacen_entrega, nota_entrega, fotos_recibo, fotos_entrega, orden:ordenes(oc_codigo, codigo, total, moneda, proveedor_id, solicitante, recibida_en, entrega_modalidad, items)')
     .gte('aceptado_en', `${desde}T00:00:00-04:00`).lte('aceptado_en', `${hasta}T23:59:59.999-04:00`)
     .order('aceptado_en', { ascending: false });
   if (error) throw err(error, 'No se pudo leer el histórico.');

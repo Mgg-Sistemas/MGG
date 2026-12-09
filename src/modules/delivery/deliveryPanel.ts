@@ -123,6 +123,8 @@ export interface FilaHistorialDelivery {
   moneda: string;
   /** Minutos desde que lo tomó hasta que lo entregó (solo entregados). */
   minutos: number | null;
+  /** Nombres de los productos de la orden (para búsqueda en historial). */
+  productos?: string;
 }
 
 /** Las filas del histórico con el nombre del proveedor y el tiempo de entrega. */
@@ -155,6 +157,9 @@ export function armarFilasHistorial(rows: FilaCruda[], proveedores: Map<string, 
       total: retiro ? 0 : (Number(o?.total) || 0),
       moneda: o?.moneda || 'USD',
       minutos: estado === 'entregado' ? minutosEntre(r.aceptado_en, r.entregado_en) : null,
+      productos: Array.isArray((o as { items?: Array<{ nombre?: string }> } | null)?.items)
+        ? ((o as { items?: Array<{ nombre?: string }> }).items ?? []).map((it) => (it?.nombre ?? '').trim()).filter(Boolean).join(', ')
+        : undefined,
     };
   });
 }

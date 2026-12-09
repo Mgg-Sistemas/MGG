@@ -141,7 +141,7 @@ export function motivoNoElegible(v: Pick<VehiculoDelivery, 'activo' | 'estado' |
   if (!v.activo || v.estado === 'inactivo') return 'Inactivo';
   if (v.estado === 'taller') return 'En taller';
   if (v.en_viaje || v.estado === 'en_ruta') return 'En viaje';
-  if (v.estado !== 'disponible') return ESTADOS_VEHICULO[v.estado]?.label ?? 'No disponible';
+  if (v.estado !== 'disponible') return 'No disponible';
   return null;
 }
 

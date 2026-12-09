@@ -327,7 +327,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
     const q = histBuscar.trim().toLowerCase();
     if (!q) return histFilas;
     return histFilas.filter((f) => [
-      f.codigo, f.proveedor, f.destino, f.productos,
+      f.oc, f.proveedor, f.almacen_entrega, f.productos,
     ].some((x) => (x ?? '').toLowerCase().includes(q)));
   }, [histFilas, histBuscar]);
 
@@ -1000,16 +1000,16 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                         return (
                           <div key={f.id} className="dlv-trip-card" style={{ cursor: 'default' }}>
                             <div className="dlv-trip-header">
-                              <span className="dlv-trip-codigo">{f.codigo}</span>
-                              <span style={{ color: f.estado === 'entregado' ? '#34d399' : '#f87171', fontWeight: 700, fontSize: '.8rem' }}>
+                              <span className="dlv-trip-codigo">{f.oc}</span>
+                              <span style={{ color: f.estado === 'entregado' ? 'var(--success)' : 'var(--danger)', fontWeight: 700, fontSize: '.8rem' }}>
                                 {f.estado === 'entregado' ? '✅ Entregado' : '⛔ Cancelado'}
                               </span>
                             </div>
                             <div style={{ fontSize: '.82rem', color: '#cbd5e1', display: 'flex', flexDirection: 'column', gap: 3 }}>
-                              <div>🏭 {f.proveedor} → 🏬 {f.destino}</div>
+                              <div>🏭 {f.proveedor}{f.almacen_entrega ? ` → 🏬 ${f.almacen_entrega}` : ''}</div>
                               {f.productos && <div style={{ color: '#94a3b8', fontSize: '.76rem' }}>📦 {f.productos}</div>}
                               <div style={{ color: '#94a3b8', fontSize: '.74rem' }}>
-                                ⏱ {f.duracionMin != null ? `${f.duracionMin} min` : '—'} · {fechaHoraVE(f.entregadoEn ?? f.canceladoEn ?? f.aceptadoEn)}
+                                ⏱ {f.minutos != null ? `${f.minutos} min` : '—'} · {fechaHoraVE(f.entregado_en ?? f.cancelado_en ?? f.fecha)}
                               </div>
                             </div>
                             {pMatch && (
