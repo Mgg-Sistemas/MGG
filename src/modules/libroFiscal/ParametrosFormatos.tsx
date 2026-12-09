@@ -135,11 +135,35 @@ function EditorFormato({ edicion, hoy, onClose, onHecho }: { edicion: Edicion; h
   const [columnas, setColumnas] = useState<FilaColumna[]>(() => {
     const aplicado = aplicarFormato(imp.tipo, base);
     const propias = new Map(aplicado.columnas.map((c) => [c.campo, c]));
-    return columnasCatalogo(imp.tipo).map((c) => {
-      const p = propias.get(c.campo);
-      return { campo: c.campo, rotulo: p?.rotulo ?? c.rotulo, visible: !!p, orden: String(p?.orden ?? c.orden), ancho: p?.ancho ? numeroATexto(p.ancho) : '' };
-    });
+    return columnasCatalogo(imp.tipo)
+      .map((c) => {
+        const p = propias.get(c.campo);
+        return { campo: c.campo, rotulo: p?.rotulo ?? c.rotulo, visible: !!p, orden: String(p?.orden ?? c.orden), ancho: p?.ancho ? numeroATexto(p.ancho) : '' };
+      })
+      .sort((a, b) => Number(a.orden) - Number(b.orden));
   });
+  const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [dropIdx, setDropIdx] = useState<number | null>(null);
+  const [dragListoIdx, setDragListoIdx] = useState<number | null>(null);
+
+  function moverColumna(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= columnas.length || to >= columnas.length) return;
+    setColumnas((xs) => {
+      const next = [...xs];
+      const [movida] = next.splice(from, 1);
+      next.splice(to, 0, movida);
+      return next.map((col, idx) => ({ ...col, orden: String(idx + 1) }));
+    });
+  }
+
+  function ordenarPorNumeros() {
+    setColumnas((xs) => [...xs].sort((a, b) => (leerMonto(a.orden) ?? 999) - (leerMonto(b.orden) ?? 999)));
+  }
+
+  const ordenDesalineado = useMemo(
+    () => columnas.some((c, i) => i > 0 && (leerMonto(c.orden) ?? 0) < (leerMonto(columnas[i - 1].orden) ?? 0)),
+    [columnas],
+  );
   const [guardando, setGuardando] = useState(false);
   const [falla, setFalla] = useState<string | null>(null);
   const fabrica = textosFabrica(imp.tipo);
@@ -249,19 +273,100 @@ function EditorFormato({ edicion, hoy, onClose, onHecho }: { edicion: Edicion; h
               inicialAbierto={true}
             >
               <table className="table" style={{ fontSize: '.8rem', width: '100%' }}>
-                <thead><tr><th>Se ve</th><th>Rótulo</th><th>{ROTULO_ORDEN}</th><th>Ancho (pt)</th></tr></thead>
+                <thead>
+                  <tr>
+                    <th style={{ width: 52 }} title="Arrastra o usa ↑↓ para reordenar">Orden</th>
+                    <th>Se ve</th>
+                    <th>Rótulo</th>
+                    <th>{ROTULO_ORDEN}</th>
+                    <th>Ancho (pt)</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  {columnas.map((c, i) => (
-                    <tr key={c.campo}>
-                      <td><input type="checkbox" checked={c.visible} aria-label={`Mostrar ${c.rotulo}`} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)))} /></td>
-                      <td><input className="input" value={c.rotulo} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, rotulo: e.target.value } : x)))} /></td>
-                      <td><input className="input mono" style={{ width: 60 }} inputMode="numeric" value={c.orden} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, orden: e.target.value } : x)))} /></td>
-                      <td><input className="input mono" style={{ width: 70 }} inputMode="decimal" value={c.ancho} placeholder="auto" onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, ancho: e.target.value } : x)))} /></td>
-                    </tr>
-                  ))}
+                  {columnas.map((c, i) => {
+                    const esArrastrada = dragIdx === i;
+                    const esDestino = dropIdx === i && dragIdx !== null && dragIdx !== i;
+                    return (
+                      <tr
+                        key={c.campo}
+                        draggable={dragListoIdx === i}
+                        onDragStart={(e) => {
+                          setDragIdx(i);
+                          setDropIdx(i);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', c.campo);
+                        }}
+                        onDragOver={(e) => {
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = 'move';
+                          if (dropIdx !== i) setDropIdx(i);
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (dragIdx != null) moverColumna(dragIdx, i);
+                          setDragIdx(null);
+                          setDropIdx(null);
+                          setDragListoIdx(null);
+                        }}
+                        onDragEnd={() => { setDragIdx(null); setDropIdx(null); setDragListoIdx(null); }}
+                        style={{
+                          opacity: esArrastrada ? 0.45 : 1,
+                          background: esDestino ? 'rgba(245, 158, 11, 0.12)' : undefined,
+                          boxShadow: esDestino ? 'inset 0 2px 0 var(--primary, #f59e0b)' : undefined,
+                          transition: 'background .12s ease',
+                        }}
+                      >
+                        <td
+                          style={{ whiteSpace: 'nowrap', userSelect: 'none' }}
+                          onMouseEnter={() => setDragListoIdx(i)}
+                          onMouseLeave={() => { if (dragIdx === null) setDragListoIdx(null); }}
+                        >
+                          <span
+                            title="Arrastra para mover de posición"
+                            style={{ cursor: 'grab', display: 'inline-block', padding: '0 4px', color: 'var(--text-muted)', fontWeight: 700, letterSpacing: '-1px' }}
+                          >
+                            ⋮⋮
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            style={{ padding: '0 3px', fontSize: '.72rem', minHeight: 0 }}
+                            disabled={i === 0}
+                            aria-label={`Subir ${c.rotulo}`}
+                            onClick={() => moverColumna(i, i - 1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            style={{ padding: '0 3px', fontSize: '.72rem', minHeight: 0 }}
+                            disabled={i === columnas.length - 1}
+                            aria-label={`Bajar ${c.rotulo}`}
+                            onClick={() => moverColumna(i, i + 1)}
+                          >
+                            ↓
+                          </button>
+                        </td>
+                        <td><input type="checkbox" checked={c.visible} aria-label={`Mostrar ${c.rotulo}`} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, visible: e.target.checked } : x)))} /></td>
+                        <td><input className="input" value={c.rotulo} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, rotulo: e.target.value } : x)))} /></td>
+                        <td><input className="input mono" style={{ width: 60 }} inputMode="numeric" value={c.orden} onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, orden: e.target.value } : x)))} /></td>
+                        <td><input className="input mono" style={{ width: 70 }} inputMode="decimal" value={c.ancho} placeholder="auto" onChange={(e) => setColumnas((xs) => xs.map((x, j) => (j === i ? { ...x, ancho: e.target.value } : x)))} /></td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
-              <small className="hint muted">{ROTULO_ORDEN}: {AYUDA_ORDEN.charAt(0).toLowerCase()}{AYUDA_ORDEN.slice(1)}</small>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap', marginTop: '.25rem' }}>
+                <small className="hint muted">
+                  Arrastra desde ⋮⋮, usa ↑↓ o edita el número de «{ROTULO_ORDEN}»: {AYUDA_ORDEN.charAt(0).toLowerCase()}{AYUDA_ORDEN.slice(1)}
+                </small>
+                {ordenDesalineado && (
+                  <button type="button" className="btn btn-sm btn-ghost" style={{ fontSize: '.75rem' }} onClick={ordenarPorNumeros}>
+                    ↻ Alinear lista por número
+                  </button>
+                )}
+              </div>
             </ListaChecksAcordeon>
           </div>
         </>

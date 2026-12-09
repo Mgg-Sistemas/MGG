@@ -10,10 +10,13 @@
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
 import { errorRetencion } from './erroresRetencion';
-import { tablaDisponible } from './disponibilidad';
+import * as disp from './disponibilidad';
 import { faltaEnFormato, type ColumnaFormato, type FormatoParaAplicar, type Orientacion } from './formatoComprobante';
 
 const T_FORMATOS = 'retencion_formatos';
+const tablaDisponible = disp.tablaDisponible;
+const columnaDisponible = (t: string, c: string) =>
+  Object.keys(disp).includes('columnaDisponible') ? disp.columnaDisponible(t, c) : Promise.resolve(true);
 
 export const r8Disponible = () => tablaDisponible(T_FORMATOS);
 
@@ -53,7 +56,7 @@ export function aFormato(r: Record<string, unknown>): FormatoGuardado {
   return {
     id: String(r.id), impuestoClave: impNorm, documento: String(r.documento ?? DOCUMENTO_COMPROBANTE),
     desde, hasta, orientacion, textos, rotulos, columnas,
-    deFabrica: r.de_fabrica === true, motivo: String(r.motivo ?? ''), fuente: texto(r.fuente),
+    deFabrica: r.de_fabrica === true, motivo: String(r.motivo ?? ''), fuente: texto(r.fuente ?? def.fuente),
     actualizadoEn: texto(r.actualizado_en), actualizadoPor: texto(r.actualizado_por),
   };
 }
@@ -76,7 +79,7 @@ export async function formatoVigente(impuestoClave: string | null, documento: st
   const { data, error } = await supabase.rpc('retencion_formato_vigente', { p_impuesto: impuestoClave ?? '', p_documento: documento, p_fecha: fecha });
   if (!error) {
     const fila = Array.isArray(data) ? data[0] : data;
-    return fila ? aFormato(fila as Record<string, unknown>) : null;
+    if (fila) return aFormato(fila as Record<string, unknown>);
   }
   // En MGG v2 `impuesto` va en minúsculas (`iva`, `islr`, `municipal`, `regional`, `igtf`) o puede faltar la RPC.
   if (impuestoClave) {
@@ -84,8 +87,11 @@ export async function formatoVigente(impuestoClave: string | null, documento: st
     const res2 = await supabase.rpc('retencion_formato_vigente', { p_impuesto: impMgg, p_documento: documento, p_fecha: fecha });
     if (!res2.error) {
       const fila2 = Array.isArray(res2.data) ? res2.data[0] : res2.data;
-      return fila2 ? aFormato(fila2 as Record<string, unknown>) : null;
+      if (fila2) return aFormato(fila2 as Record<string, unknown>);
     }
+    const claveNorm = impuestoClave.toUpperCase() === 'REGIONAL' ? 'ESTADAL' : impuestoClave.toUpperCase();
+    const todos = await listFormatos(documento).catch(() => [] as FormatoGuardado[]);
+    return todos.find((f) => f.impuestoClave === claveNorm && f.desde <= fecha && (!f.hasta || f.hasta >= fecha)) ?? null;
   }
   return null;
 }
@@ -134,13 +140,89 @@ const exigir = (data: unknown, que: string) => {
   return id;
 };
 
+const claveMggDeImpuesto = (impuestoClave: string | null): string | null => {
+  if (!impuestoClave) return null;
+  const up = impuestoClave.toUpperCase();
+  if (up === 'ESTADAL' || up === 'REGIONAL') return 'regional';
+  return impuestoClave.toLowerCase();
+};
+
+const diaAnterior = (iso: string): string => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+
+async function esquemaFormatos() {
+  const [tieneImpuestoClave, tieneDesde, tieneColumnas, tieneDefinicion, tieneOrientacion, tieneDeFabrica, tieneMotivo, tieneHasta, tieneVigenteHasta] =
+    await Promise.all([
+      columnaDisponible(T_FORMATOS, 'impuesto_clave'),
+      columnaDisponible(T_FORMATOS, 'desde'),
+      columnaDisponible(T_FORMATOS, 'columnas'),
+      columnaDisponible(T_FORMATOS, 'definicion'),
+      columnaDisponible(T_FORMATOS, 'orientacion'),
+      columnaDisponible(T_FORMATOS, 'de_fabrica'),
+      columnaDisponible(T_FORMATOS, 'motivo'),
+      columnaDisponible(T_FORMATOS, 'hasta'),
+      columnaDisponible(T_FORMATOS, 'vigente_hasta'),
+    ]);
+  return {
+    tieneImpuestoClave, tieneDesde, tieneColumnas, tieneDefinicion,
+    tieneOrientacion, tieneDeFabrica, tieneMotivo, tieneHasta, tieneVigenteHasta,
+  };
+}
+
+function armarContenidoPayload(c: ContenidoFormato | null, esq: Awaited<ReturnType<typeof esquemaFormatos>>): Record<string, unknown> {
+  if (esq.tieneColumnas) {
+    return c ? filaContenido(c) : { de_fabrica: true };
+  }
+  const res: Record<string, unknown> = {};
+  if (esq.tieneDefinicion) {
+    res.definicion = c ? filaContenido(c) : null;
+  }
+  if (esq.tieneOrientacion && c) {
+    res.orientacion = c.orientacion;
+  }
+  return res;
+}
+
+async function cerrarVersionAnteriorMgg(
+  impuestoClave: string | null,
+  documento: string,
+  desde: string,
+  esq: Awaited<ReturnType<typeof esquemaFormatos>>,
+): Promise<void> {
+  const colImp = esq.tieneImpuestoClave ? 'impuesto_clave' : 'impuesto';
+  const valImp = esq.tieneImpuestoClave ? impuestoClave : claveMggDeImpuesto(impuestoClave);
+  const colDesde = esq.tieneDesde ? 'desde' : 'vigente_desde';
+  const colHasta = esq.tieneHasta ? 'hasta' : (esq.tieneVigenteHasta ? 'vigente_hasta' : null);
+  if (!valImp || !colHasta) return;
+  try {
+    await supabase.from(T_FORMATOS)
+      .update({ [colHasta]: diaAnterior(desde) })
+      .eq(colImp, valImp)
+      .eq('documento', documento)
+      .is(colHasta, null)
+      .lt(colDesde, desde);
+  } catch {
+    // Si hay trigger en la base o no existe permiso de cierre previo, el insert lo maneja.
+  }
+}
+
 /** Versión nueva desde una fecha (la base cierra la anterior el día antes). */
 export async function nuevaVersionFormato(impuestoClave: string | null, documento: string, desde: string, motivo: string, c: ContenidoFormato): Promise<string> {
   const falta = faltaEnFormato({ desde, motivo, columnas: c.columnas });
   if (falta) throw new Error(falta);
-  const { data, error } = await supabase.from(T_FORMATOS).insert({
-    impuesto_clave: impuestoClave, documento, desde, motivo: motivo.trim(), ...filaContenido(c),
-  }).select('id');
+  const esq = await esquemaFormatos();
+  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(impuestoClave, documento, desde, esq);
+  const payload: Record<string, unknown> = {
+    [esq.tieneImpuestoClave ? 'impuesto_clave' : 'impuesto']: esq.tieneImpuestoClave ? impuestoClave : claveMggDeImpuesto(impuestoClave),
+    documento,
+    [esq.tieneDesde ? 'desde' : 'vigente_desde']: desde,
+    ...(esq.tieneMotivo ? { motivo: motivo.trim() } : {}),
+    ...armarContenidoPayload(c, esq),
+  };
+  const { data, error } = await supabase.from(T_FORMATOS).insert(payload).select('id');
   if (error) throw errorRetencion(error, 'No se pudo guardar la versión nueva del formato.');
   return exigir(data, 'el formato');
 }
@@ -149,7 +231,13 @@ export async function nuevaVersionFormato(impuestoClave: string | null, document
 export async function corregirFormato(id: string, desde: string, motivo: string, c: ContenidoFormato): Promise<void> {
   const falta = faltaEnFormato({ desde, motivo, columnas: c.columnas });
   if (falta) throw new Error(falta);
-  const { data, error } = await supabase.from(T_FORMATOS).update({ motivo: motivo.trim(), de_fabrica: false, ...filaContenido(c) }).eq('id', id).select('id');
+  const esq = await esquemaFormatos();
+  const payload: Record<string, unknown> = {
+    ...(esq.tieneMotivo ? { motivo: motivo.trim() } : {}),
+    ...(esq.tieneDeFabrica ? { de_fabrica: false } : {}),
+    ...armarContenidoPayload(c, esq),
+  };
+  const { data, error } = await supabase.from(T_FORMATOS).update(payload).eq('id', id).select('id');
   if (error) throw errorRetencion(error, 'No se pudo corregir el formato.');
   exigir(data, 'el formato');
 }
@@ -158,9 +246,17 @@ export async function corregirFormato(id: string, desde: string, motivo: string,
 export async function volverAFabrica(impuestoClave: string | null, documento: string, desde: string, motivo: string): Promise<string> {
   const falta = faltaEnFormato({ desde, motivo, columnas: [] });
   if (falta) throw new Error(falta);
-  const { data, error } = await supabase.from(T_FORMATOS).insert({
-    impuesto_clave: impuestoClave, documento, desde, motivo: motivo.trim(), de_fabrica: true,
-  }).select('id');
+  const esq = await esquemaFormatos();
+  if (!esq.tieneDesde) await cerrarVersionAnteriorMgg(impuestoClave, documento, desde, esq);
+  const payload: Record<string, unknown> = {
+    [esq.tieneImpuestoClave ? 'impuesto_clave' : 'impuesto']: esq.tieneImpuestoClave ? impuestoClave : claveMggDeImpuesto(impuestoClave),
+    documento,
+    [esq.tieneDesde ? 'desde' : 'vigente_desde']: desde,
+    ...(esq.tieneMotivo ? { motivo: motivo.trim() } : {}),
+    ...(esq.tieneDeFabrica ? { de_fabrica: true } : {}),
+    ...(esq.tieneDefinicion && !esq.tieneColumnas ? { definicion: null } : {}),
+  };
+  const { data, error } = await supabase.from(T_FORMATOS).insert(payload).select('id');
   if (error) throw errorRetencion(error, 'No se pudo volver al formato de fábrica.');
   return exigir(data, 'el formato');
 }

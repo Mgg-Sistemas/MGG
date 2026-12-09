@@ -1190,7 +1190,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const conceptosDeLinea = (l: LineaUI) => conceptos.filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos')).map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva));
 
   // Una practicada sin OC, servicio ni compra directa queda «fuera del sistema»: se dice y se anota de dónde viene.
-  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && origenSeleccionado));
+  const tieneDocVinculado = Boolean(documento || s.docId || (modoOrigen === 'oc' && origenSeleccionado) || (modoOrigen === 'buzon' && buzonSeleccionadaId));
   const sinDocumento = direccion === 'practicada' && !tieneDocVinculado && !s.facturaYaRegistrada;
   const rifMal = rif.trim() !== '' && !rifValido(rif);
   // D43: el mensaje dice cuál RIF y dónde se corrige (practicada: en la ficha del proveedor).

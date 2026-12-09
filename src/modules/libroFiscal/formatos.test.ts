@@ -4,6 +4,7 @@ const cola: Array<{ data: unknown; error: unknown }> = [];
 const llamadas: { tabla: string; metodos: unknown[][] }[] = [];
 const rpc = vi.fn();
 let conR8 = true;
+const faltanCols = new Set<string>();
 
 function consulta(tabla: string) {
   const reg = { tabla, metodos: [] as unknown[][] };
@@ -19,14 +20,17 @@ function consulta(tabla: string) {
 }
 
 vi.mock('@/shared/lib/supabase', () => ({ supabase: { from: (t: string) => consulta(t), rpc: (...a: unknown[]) => rpc(...a) } }));
-vi.mock('./disponibilidad', () => ({ tablaDisponible: async () => conR8 }));
+vi.mock('./disponibilidad', () => ({
+  tablaDisponible: async () => conR8,
+  columnaDisponible: async (t: string, c: string) => !faltanCols.has(`${t}.${c}`),
+}));
 
 import { aplicarFormato, columnasCatalogo, columnasFabrica, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
 import { corregirFormato, filaContenido, formatoParaImprimir, nuevaVersionFormato, volverAFabrica } from './formatos.repository';
 import { montoExentoColumna, montoSinDerechoColumna, valoresDeColumnas } from './comprobanteRetencionPdf';
 import { retencionDeMuestra } from './formatoMuestra';
 
-beforeEach(() => { cola.length = 0; llamadas.length = 0; rpc.mockReset(); conR8 = true; });
+beforeEach(() => { cola.length = 0; llamadas.length = 0; rpc.mockReset(); conR8 = true; faltanCols.clear(); });
 
 const contenido = { orientacion: 'vertical' as const, textos: { encabezado: 'TÍTULO PROPIO', nota_legal: '', pie: '' }, rotulos: { total: 'TOTAL' }, columnas: [] };
 
@@ -168,5 +172,26 @@ describe('formatos en la base (R8)', () => {
     expect(await formatoParaImprimir('IVA', '2026-10-21', '2026-10-21')).toBeNull();
     conR8 = false;
     expect(await formatoParaImprimir('IVA', '2026-10-21', '2026-10-21')).toBeNull();
+  });
+
+  it('MGG v2 (sin columnas/desde/impuesto_clave): guarda en definicion, vigente_desde e impuesto en minúsculas', async () => {
+    faltanCols.add('retencion_formatos.columnas');
+    faltanCols.add('retencion_formatos.desde');
+    faltanCols.add('retencion_formatos.impuesto_clave');
+    faltanCols.add('retencion_formatos.hasta');
+    cola.push({ data: null, error: null }); // cerrarVersionAnteriorMgg update
+    cola.push({ data: [{ id: 'mgg-fmt-1' }], error: null }); // insert
+    const id = await nuevaVersionFormato('ISLR', 'comprobante', '2026-12-09', 'Formato corporativo', contenido);
+    expect(id).toBe('mgg-fmt-1');
+    const ins = llamadas.find((l) => l.metodos.some((m) => m[0] === 'insert'))?.metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    expect(ins).toMatchObject({
+      impuesto: 'islr',
+      documento: 'comprobante',
+      vigente_desde: '2026-12-09',
+      motivo: 'Formato corporativo',
+    });
+    expect(ins.columnas).toBeUndefined();
+    expect(ins.impuesto_clave).toBeUndefined();
+    expect(ins.definicion).toMatchObject({ orientacion: 'vertical', textos: { encabezado: 'TÍTULO PROPIO' } });
   });
 });

@@ -474,9 +474,9 @@ export function ColaPorHacerView({
                         type="button"
                         className="btn btn-sm lfv8-btn-reg"
                         onClick={() => onRegistrarBuzon(it.rawBuzon!)}
-                        title="Cargar y retener esta factura del buzón"
+                        title="Registrar retención de esta factura del buzón"
                       >
-                        Cargar en Retenciones
+                        Registrar Impuesto
                       </button>
                     )}
 
@@ -485,9 +485,9 @@ export function ColaPorHacerView({
                         type="button"
                         className="btn btn-sm lfv8-btn-reg"
                         onClick={() => onRegistrarArchivo(it.rawFacturaOrigen!)}
-                        title="Cargar y registrar factura de Compras"
+                        title="Registrar retención de esta factura de Compras"
                       >
-                        Cargar en Retenciones
+                        Registrar Impuesto
                       </button>
                     )}
 

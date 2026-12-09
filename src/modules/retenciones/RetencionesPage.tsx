@@ -717,7 +717,7 @@ export function RetencionesPage() {
       )}
 
       {/* ── Auditoría Fiscal (concisa y explícita) ── */}
-      {vista === 'auditoria' && <AuditoriaRetenciones exportable={false} />}
+      {vista === 'auditoria' && <AuditoriaRetenciones />}
 
       {/* ── Reintegros pendientes de proveedores (post-pago) ── */}
       {vista === 'reintegros' && (

@@ -1014,7 +1014,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
             <p>Recibida por Buzón Móvil. Pendiente de retener: {pendiente.impuestosPendientes.map((k) => labelImpuesto(k)).join(', ')}.</p>
             {canWrite && onRegistrarBuzon && (
               <button className="btn btn-primary" onClick={() => void onRegistrarBuzon(pendiente.rawBuzon!)}>
-                Cargar en Retenciones
+                Registrar Impuesto
               </button>
             )}
           </div>
