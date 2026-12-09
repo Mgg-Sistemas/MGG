@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ALMACEN_RETIRO, esRetiroAlmacen, ocDe, type PedidoDelivery } from './delivery';
 import {
-  calcularRuta, desviadoDeRuta, distanciaTxt, duracionTxt, paradasRuta, pasoActivo,
+  calcularMejorRuta, desviadoDeRuta, distanciaTxt, duracionTxt, paradasRuta, pasoActivo,
   type PuntoMapa, type RutaCalculada, type UbicacionesProveedores,
 } from './deliveryRutas';
 
@@ -77,7 +77,7 @@ export function ModoConduccion({
     }
 
     let vivo = true;
-    void calcularRuta(paradas.map((p) => p.punto), fetch, true)
+    void calcularMejorRuta(paradas.map((p) => p.punto))
       .then((r) => {
         if (!vivo) return;
         setRuta(r);
@@ -147,7 +147,7 @@ export function ModoConduccion({
         <div className="dlv-drive-meta">
           <strong style={{ fontFamily: 'var(--font-mono)' }}>{etiquetaPedido}</strong>
           <span>
-            {ruta ? `${distanciaTxt(ruta.metros)} ${duracionTxt(ruta.segundos)}` : nombreDestino}
+            {ruta ? `${distanciaTxt(ruta.metros)} ${duracionTxt(ruta.segundos)}${ruta.resumenVia ? ` · Vía ${ruta.resumenVia}` : ''}` : nombreDestino}
           </span>
         </div>
         <div className="dlv-drive-actions">

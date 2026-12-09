@@ -210,10 +210,15 @@ export function siguienteParada(
 export const OSRM_BASE = 'https://router.project-osrm.org';
 
 /** URL de la ruta en auto por esos puntos (OSRM pide lng,lat). */
-export function urlOsrm(puntos: PuntoMapa[], base = OSRM_BASE, conPasos = false): string | null {
+export function urlOsrm(
+  puntos: PuntoMapa[],
+  base = OSRM_BASE,
+  conPasos = false,
+  conAlternativas = false,
+): string | null {
   if (puntos.length < 2) return null;
   const coords = puntos.map((p) => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
-  return `${base}/route/v1/driving/${coords}?overview=full&geometries=geojson&alternatives=false&steps=${conPasos ? 'true' : 'false'}`;
+  return `${base}/route/v1/driving/${coords}?overview=full&geometries=geojson&alternatives=${conAlternativas ? 'true' : 'false'}&steps=${conPasos ? 'true' : 'false'}`;
 }
 
 export interface PasoNavegacion {
@@ -236,6 +241,10 @@ export interface RutaCalculada {
   fuente: 'osrm' | 'recta';
   /** Instrucciones giro a giro (solo cuando se piden pasos). */
   pasos?: PasoNavegacion[];
+  /** Nombre de la vía principal sugerida (si OSRM lo devuelve). */
+  resumenVia?: string;
+  /** Cuántas rutas evaluó OSRM para elegir la mejor. */
+  alternativasEvaluadas?: number;
 }
 
 /** Convierte una maniobra de OSRM en icono + instrucción clara en español. */
@@ -263,7 +272,7 @@ export function traducirManiobraOsrm(
   }
 }
 
-/** Lee la respuesta de OSRM. null si no trae una ruta usable. */
+/** Lee la respuesta de OSRM y elige la mejor ruta (menor tiempo, luego menor distancia). */
 export function parsearOsrm(json: unknown): RutaCalculada | null {
   const j = json as {
     code?: string;
@@ -272,6 +281,7 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
       duration?: number;
       geometry?: { coordinates?: unknown };
       legs?: Array<{
+        summary?: string;
         steps?: Array<{
           distance?: number;
           duration?: number;
@@ -282,7 +292,11 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
     }>;
   } | null;
   if (!j || j.code !== 'Ok' || !Array.isArray(j.routes) || !j.routes.length) return null;
-  const r = j.routes[0];
+  const candidatas = j.routes
+    .filter((rt) => Array.isArray(rt.geometry?.coordinates) && (rt.geometry?.coordinates as unknown[]).length >= 2 && Number.isFinite(Number(rt.distance)))
+    .sort((a, b) => (Number(a.duration) || Infinity) - (Number(b.duration) || Infinity) || (Number(a.distance) || Infinity) - (Number(b.distance) || Infinity));
+  if (!candidatas.length) return null;
+  const r = candidatas[0];
   const coords = Array.isArray(r.geometry?.coordinates) ? (r.geometry?.coordinates as unknown[]) : [];
   const linea: Array<[number, number]> = [];
   for (const c of coords) {
@@ -295,8 +309,10 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
   const s = Number(r.duration);
 
   const pasos: PasoNavegacion[] = [];
+  const resumenes: string[] = [];
   if (Array.isArray(r.legs)) {
     for (const leg of r.legs) {
+      if (leg.summary?.trim()) resumenes.push(leg.summary.trim());
       for (const st of leg.steps ?? []) {
         const loc = Array.isArray(st.maneuver?.location) ? st.maneuver?.location : null;
         const pt = loc && loc.length >= 2 ? puntoValido(loc[1], loc[0]) : null;
@@ -318,6 +334,8 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
       }
     }
   }
+  const viaMasLarga = pasos.slice().sort((a, b) => b.distanciaM - a.distanciaM).find((x) => x.calle)?.calle;
+  const resumenVia = resumenes.join(' → ') || viaMasLarga || undefined;
 
   return {
     metros,
@@ -325,6 +343,8 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
     linea,
     fuente: 'osrm',
     ...(pasos.length ? { pasos } : {}),
+    ...(resumenVia ? { resumenVia } : {}),
+    ...(candidatas.length > 1 ? { alternativasEvaluadas: candidatas.length } : {}),
   };
 }
 
@@ -352,12 +372,17 @@ let ultimaOsrm = 0;
  * La ruta en auto por esas paradas (OSRM). Si el servicio no responde, no hay
  * internet o tarda más de 8 s, devuelve la línea recta (nunca falla).
  */
-export function calcularRuta(puntos: PuntoMapa[], fetcher: typeof fetch = fetch, conPasos = false): Promise<RutaCalculada> {
+export function calcularRuta(
+  puntos: PuntoMapa[],
+  fetcher: typeof fetch = fetch,
+  conPasos = false,
+  conAlternativas = false,
+): Promise<RutaCalculada> {
   if (puntos.length < 2) return Promise.resolve(rutaRecta(puntos));
-  const k = `${claveRuta(puntos)}${conPasos ? ':steps' : ''}`;
+  const k = `${claveRuta(puntos)}${conPasos ? ':steps' : ''}${conAlternativas ? ':alt' : ''}`;
   const hit = cache.get(k);
   if (hit) return Promise.resolve(hit);
-  const url = urlOsrm(puntos, OSRM_BASE, conPasos);
+  const url = urlOsrm(puntos, OSRM_BASE, conPasos, conAlternativas);
   const tarea = cola.then(async (): Promise<RutaCalculada> => {
     const otra = cache.get(k);
     if (otra) return otra;
@@ -381,6 +406,11 @@ export function calcularRuta(puntos: PuntoMapa[], fetcher: typeof fetch = fetch,
   });
   cola = tarea.catch(() => undefined);
   return tarea;
+}
+
+/** Calcula la mejor ruta origen → destino evaluando alternativas e incluyendo pasos giro a giro. */
+export function calcularMejorRuta(puntos: PuntoMapa[], fetcher: typeof fetch = fetch): Promise<RutaCalculada> {
+  return calcularRuta(puntos, fetcher, true, true);
 }
 
 /** Moverse más que esto vuelve a pedir la ruta (para no consultar OSRM a cada paso). */

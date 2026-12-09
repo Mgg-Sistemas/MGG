@@ -41,7 +41,7 @@ import {
   type ChipDelivery, type EnvioGps,
 } from './deliveryMovil';
 import {
-  LUGAR_LOS_PINOS, RECALCULAR_RUTA_M, calcularRuta, claveRuta, distanciaTxt, duracionTxt, ordenarDisponibles, paradasRuta,
+  LUGAR_LOS_PINOS, RECALCULAR_RUTA_M, calcularMejorRuta, claveRuta, distanciaTxt, duracionTxt, ordenarDisponibles, paradasRuta,
   puntoLugar, puntoRecogida, siguienteParada, urlNavegacionDestino, type PuntoMapa, type RutaCalculada,
 } from './deliveryRutas';
 import { MapaMotorizado, type DestinoMapa } from './MapaMotorizado';
@@ -266,7 +266,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
     const ps = paradasRef.current;
     if (ps.length < 2) return;
     let vivo = true;
-    void calcularRuta(ps.map((x) => x.punto)).then((r) => { if (vivo) setRutaCalc({ clave: claveParadas, ruta: r }); });
+    void calcularMejorRuta(ps.map((x) => x.punto)).then((r) => { if (vivo) setRutaCalc({ clave: claveParadas, ruta: r }); });
     return () => { vivo = false; };
   }, [claveParadas]);
 
@@ -641,6 +641,35 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                         </button>
                       )}
                     </div>
+
+                    {/* Sugerencia de mejor ruta origen → destino */}
+                    {rutaVigente && (
+                      <div style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem',
+                        padding: '.55rem .7rem', borderRadius: 12,
+                        background: 'color-mix(in srgb, var(--primary) 12%, transparent)',
+                        border: '1px solid color-mix(in srgb, var(--primary) 40%, transparent)',
+                      }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--primary-2)' }}>
+                            ✨ Mejor ruta sugerida
+                            {rutaVigente.alternativasEvaluadas ? ` (${rutaVigente.alternativasEvaluadas} opciones)` : ''}
+                          </div>
+                          <div style={{ fontSize: '.76rem', color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {distanciaTxt(rutaVigente.metros)} {duracionTxt(rutaVigente.segundos)}
+                            {rutaVigente.resumenVia ? ` · Vía ${rutaVigente.resumenVia}` : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          style={{ flexShrink: 0 }}
+                          onClick={() => setModoConduccion(true)}
+                        >
+                          🧭 Seguir ruta
+                        </button>
+                      </div>
+                    )}
 
                     {/* Trazado y paradas de la carrera */}
                     <div className="dlv-trip-card" style={{ cursor: 'default' }}>

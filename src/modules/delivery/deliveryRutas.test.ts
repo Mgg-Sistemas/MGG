@@ -228,4 +228,18 @@ describe('Delivery · modo conducción giro a giro', () => {
     expect(desviadoDeRuta({ lat: 8.2869, lng: -62.7467 }, linea)).toBe(false);
     expect(desviadoDeRuta({ lat: 8.2869, lng: -62.7400 }, linea)).toBe(true);
   });
+
+  it('parsearOsrm elige la ruta más rápida entre alternativas y extrae la vía principal', () => {
+    const json = {
+      code: 'Ok',
+      routes: [
+        { distance: 3200, duration: 480, geometry: { coordinates: [[-62.7467, 8.2869], [-62.7467, 8.2969]] }, legs: [{ summary: 'Av. Lenta' }] },
+        { distance: 3500, duration: 290, geometry: { coordinates: [[-62.7467, 8.2869], [-62.7467, 8.2969]] }, legs: [{ summary: 'Av. Guayana' }] },
+      ],
+    };
+    const r = parsearOsrm(json);
+    expect(r?.segundos).toBe(290);
+    expect(r?.resumenVia).toBe('Av. Guayana');
+    expect(r?.alternativasEvaluadas).toBe(2);
+  });
 });
