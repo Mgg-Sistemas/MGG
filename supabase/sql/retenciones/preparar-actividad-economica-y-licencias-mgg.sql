@@ -117,7 +117,7 @@ begin
     v.alicuota,
     100,
     v.mt,
-    'MMV',
+    'mmv',
     'Gaceta Municipal de Caroní Ed. Extraordinaria N° 018/2024 (02/02/2024), Anexo Clasificador ISAE',
     date '2024-02-02',
     true,

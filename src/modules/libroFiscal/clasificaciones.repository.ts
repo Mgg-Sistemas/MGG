@@ -18,6 +18,7 @@ import * as disp from './disponibilidad';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { faltaEnClaveMinusculas, faltaEnCodigo, faltaEnFechaRango, leerOpcional, normalizarCodigo } from './parametrosNumeros';
 import { sujetoAGt, sujetoDeGt } from './retencionesFiscal.repository';
+import type { SujetoRetenido } from './retencionesCalculo';
 
 const tablaDisponible = disp.tablaDisponible;
 const T_CLASIFICACIONES = 'retencion_clasificaciones';
@@ -115,6 +116,20 @@ const impAMgg = (clave: string | null): string | null => {
   return s.toLowerCase();
 };
 
+const normUnidadDesdeMgg = (u: unknown): UnidadMinimo | null => {
+  const s = texto(u)?.toLowerCase();
+  if (s === 'ut') return 'UT';
+  if (s === 'bs') return 'Bs';
+  if (s === 'mmv') return 'MMV';
+  return null;
+};
+
+const unidadAMgg = (u: UnidadMinimo | null | undefined): 'ut' | 'bs' | 'mmv' | null => {
+  if (!u) return null;
+  const s = u.toLowerCase();
+  return s === 'ut' || s === 'bs' || s === 'mmv' ? s : null;
+};
+
 export function aClasificacion(r: Record<string, unknown>): Clasificacion {
   return {
     id: String(r.id),
@@ -133,12 +148,12 @@ export function aValorCodigo(r: Record<string, unknown>): ValorCodigo {
   const sujeto = (rawSujeto && SUJETOS_VALIDOS.includes(rawSujeto as SujetoGt)
     ? (rawSujeto as SujetoGt)
     : rawSujeto
-      ? (sujetoAGt(sujetoDeGt(rawSujeto)) as SujetoGt | null)
+      ? (sujetoAGt(rawSujeto as SujetoRetenido) as SujetoGt | null)
       : null);
   return {
     id: String(r.id), codigoId: String(r.codigo_id ?? r.clasificacion_id ?? ''),
     sujeto,
-    pct: num(r.pct), basePct: num(r.base_pct) ?? 100, minimo: num(r.minimo), minimoUnidad: (texto(r.minimo_unidad) as UnidadMinimo | null),
+    pct: num(r.pct), basePct: num(r.base_pct) ?? 100, minimo: num(r.minimo), minimoUnidad: normUnidadDesdeMgg(r.minimo_unidad),
     sustraendoFactor: num(r.sustraendo_factor), tarifaId: texto(r.tarifa_id),
     desde: String(r.desde ?? r.vigente_desde ?? ''), hasta: texto(r.hasta ?? r.vigente_hasta),
     fuente: texto(r.fuente), motivo: String(r.motivo ?? r.fuente ?? ''), nota: texto(r.nota), actualizadoPor: texto(r.actualizado_por),
@@ -423,7 +438,9 @@ export async function crearCodigo(clasificacionId: string, c: CodigoNuevo): Prom
       clasificacion_id: clasificacionId,
       codigo,
       descripcion: c.descripcion.trim(),
+      pct: 0,
       base_pct: 100,
+      tarifa_id: null,
       fuente: c.nota?.trim() || 'Alta manual',
       vigente_desde: hoyIso(),
       activo: true,
@@ -485,18 +502,22 @@ export async function nuevoValorCodigo(codigoId: string, v: DatosValorCodigo, de
     const { data: baseRow, error: eBase } = await supabase.from(T_FILAS_MGG).select('id, clasificacion_id, codigo, descripcion, sujeto, pct, minimo, tarifa_id').eq('id', codigoId).maybeSingle();
     if (eBase || !baseRow) throw errorRetencion(eBase, 'No se encontró el código en la clasificación.');
     const br = baseRow as { id: string; clasificacion_id: string; codigo: string; descripcion: string; sujeto: string | null; pct: number | null; minimo: number | null; tarifa_id: string | null };
+    const esTarifa = Boolean(v.tarifaId);
+    if (v.pct == null && !esTarifa) {
+      throw new Error('Indica la alícuota (%) o selecciona una tarifa.');
+    }
     const valorMgg = {
       sujeto: v.sujeto ? sujetoDeGt(v.sujeto) : null,
-      pct: v.pct,
+      pct: esTarifa ? null : v.pct,
       base_pct: v.basePct,
       minimo: v.minimo,
-      minimo_unidad: v.minimo == null ? null : v.minimoUnidad,
+      minimo_unidad: v.minimo == null ? null : unidadAMgg(v.minimoUnidad),
       sustraendo_factor: v.sustraendoFactor,
-      ...(v.tarifaId ? { tarifa_id: v.tarifaId } : {}),
+      tarifa_id: esTarifa ? v.tarifaId : null,
       fuente: v.fuente?.trim() || motivo.trim(),
       vigente_desde: desde,
     };
-    const esBaseVacia = br.pct == null && br.minimo == null && br.tarifa_id == null && br.sujeto == null;
+    const esBaseVacia = (br.pct == null || Number(br.pct) === 0) && br.minimo == null && br.tarifa_id == null && br.sujeto == null;
     if (esBaseVacia) {
       const { data, error } = await supabase.from(T_FILAS_MGG).update(valorMgg).eq('id', br.id).select('id');
       if (error) throw errorRetencion(error, 'No se pudo guardar el valor.', TEXTOS_VALOR);
@@ -525,14 +546,18 @@ export async function corregirValorCodigo(id: string, v: DatosValorCodigo, motiv
   const { sujeto: _s, ...resto } = filaValor(v);
   void _s;
   if (await esEsquemaMgg()) {
+    const esTarifa = Boolean(v.tarifaId);
+    if (v.pct == null && !esTarifa) {
+      throw new Error('Indica la alícuota (%) o selecciona una tarifa.');
+    }
     const patchMgg: Record<string, unknown> = {
-      pct: v.pct,
+      pct: esTarifa ? null : v.pct,
       base_pct: v.basePct,
       minimo: v.minimo,
-      minimo_unidad: v.minimo == null ? null : v.minimoUnidad,
+      minimo_unidad: v.minimo == null ? null : unidadAMgg(v.minimoUnidad),
       sustraendo_factor: v.sustraendoFactor,
       fuente: v.fuente?.trim() || motivo.trim(),
-      ...(v.tarifaId !== undefined ? { tarifa_id: v.tarifaId || null } : {}),
+      tarifa_id: esTarifa ? v.tarifaId : null,
     };
     const { data, error } = await supabase.from(T_FILAS_MGG).update(patchMgg).eq('id', id).select('id');
     if (error) throw errorRetencion(error, 'No se pudo corregir el valor.', TEXTOS_VALOR);

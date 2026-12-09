@@ -95,7 +95,14 @@ import { CONFIG_RETENCION_DEFECTO } from './retencionesCalculo';
 import { guardarImpuesto } from './impuestos.repository';
 import { registrarFactura } from './retencionFacturas.repository';
 import { aEnte } from './entes.repository';
-import { codigosDeEnte, r4Disponible } from './clasificaciones.repository';
+import {
+  aValorCodigo,
+  codigosDeEnte,
+  corregirValorCodigo,
+  crearCodigo,
+  nuevoValorCodigo,
+  r4Disponible,
+} from './clasificaciones.repository';
 import { agregarActividad, guardarPerfil } from './perfilesFiscales.repository';
 import {
   aRetencion,
@@ -453,5 +460,50 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
     const updAct = llamadas.find((l) => l.tabla === 'retencion_perfil_proveedor' && l.metodos.some((m) => m[0] === 'update'))?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
     expect(updAct).toMatchObject({ actividad_codigo: '5110' });
     expect('actividad_ordenanza' in updAct).toBe(false);
+  });
+
+  it('clasificaciones MGG cumple CHECKs de minimo_unidad minúsculas, XOR pct/tarifa_id y traduce sujeto', async () => {
+    const val = aValorCodigo({
+      id: 'v-1',
+      clasificacion_id: 'cl-1',
+      sujeto: 'pj_domiciliada',
+      pct: 2,
+      base_pct: 100,
+      minimo: 12,
+      minimo_unidad: 'mmv',
+      vigente_desde: '2026-01-01',
+    });
+    expect(val).toMatchObject({ sujeto: 'PJD', pct: 2, minimo: 12, minimoUnidad: 'MMV' });
+
+    encolar('retencion_clasificacion_filas', { data: [{ id: 'f-new' }], error: null });
+    const nuevoId = await crearCodigo('cl-1', { codigo: '2.1.01', descripcion: 'Industria de la carne' });
+    expect(nuevoId).toBe('f-new');
+    const insCod = llamadas.find((l) => l.tabla === 'retencion_clasificacion_filas' && l.metodos.some((m) => m[0] === 'insert'))?.metodos.find((m) => m[0] === 'insert')?.[1] as Record<string, unknown>;
+    expect(insCod).toMatchObject({ clasificacion_id: 'cl-1', codigo: '2.1.01', pct: 0, tarifa_id: null, base_pct: 100 });
+
+    llamadas.length = 0;
+    encolar('retencion_clasificacion_filas', {
+      data: { id: 'f-new', clasificacion_id: 'cl-1', codigo: '2.1.01', descripcion: 'Industria de la carne', sujeto: null, pct: 0, minimo: null, tarifa_id: null },
+      error: null,
+    });
+    encolar('retencion_clasificacion_filas', { data: [{ id: 'f-new' }], error: null });
+    await nuevoValorCodigo(
+      'f-new',
+      { sujeto: 'PJD', pct: 1, basePct: 100, minimo: 12, minimoUnidad: 'MMV', sustraendoFactor: null, tarifaId: null, fuente: 'Gaceta 018/2024', nota: null },
+      '2024-02-02',
+      'Carga inicial',
+    );
+    const updVal = llamadas.find((l) => l.tabla === 'retencion_clasificacion_filas' && l.metodos.some((m) => m[0] === 'update'))?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(updVal).toMatchObject({ sujeto: 'pj_domiciliada', pct: 1, tarifa_id: null, minimo: 12, minimo_unidad: 'mmv' });
+
+    llamadas.length = 0;
+    encolar('retencion_clasificacion_filas', { data: [{ id: 'f-new' }], error: null });
+    await corregirValorCodigo(
+      'f-new',
+      { sujeto: 'PJD', pct: null, basePct: 100, minimo: 5, minimoUnidad: 'UT', sustraendoFactor: null, tarifaId: 'tar-1', fuente: 'Gaceta', nota: null },
+      'Ajuste tarifa',
+    );
+    const corrVal = llamadas.find((l) => l.tabla === 'retencion_clasificacion_filas' && l.metodos.some((m) => m[0] === 'update'))?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
+    expect(corrVal).toMatchObject({ pct: null, tarifa_id: 'tar-1', minimo: 5, minimo_unidad: 'ut' });
   });
 });
