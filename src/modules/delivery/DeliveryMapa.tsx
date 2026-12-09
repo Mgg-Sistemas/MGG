@@ -172,6 +172,7 @@ export function DeliveryMapa({
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap',
+      className: 'dlv-tiles-dark',
     });
     const satelital = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{x}/{y}', {
       maxZoom: 19,
@@ -439,35 +440,35 @@ export function DeliveryMapa({
   const urlGmaps = paradaSiguiente && repSel ? urlNavegacionDestino(paradaSiguiente.punto, { lat: repSel.lat, lng: repSel.lng }) : null;
 
   return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>🗺 Centro de Despacho y Rutas en Vivo</span>
+    <div className="card" style={{ padding: '.75rem', marginBottom: 0 }}>
+      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap', marginBottom: '.55rem', fontSize: '.9rem' }}>
+        <span>🗺 Mapa en vivo</span>
         <span className="badge success">{conSenal} con señal</span>
         {ubicaciones.length - conSenal > 0 && <span className="badge warning">{ubicaciones.length - conSenal} sin señal</span>}
         {enRutaConMapa > 0 && <span className="badge info">🧭 {enRutaConMapa} en ruta</span>}
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-          <Link to="/app/proveedores" className="btn btn-ghost btn-sm" title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Ubicar proveedores</Link>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+          <Link to="/app/proveedores" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} title="Marca la ubicación en Proveedores › Editar › «Ubicación en el mapa»">📍 Proveedores</Link>
           {puedeMarcar && (
-            <button type="button" className={`btn btn-sm ${modoPinos ? 'btn-primary' : 'btn-ghost'}`} onClick={() => { setModoPinos((v) => !v); setPinosPendiente(null); }}>
-              {modoPinos ? '✕ Cancelar marcado' : losPinos ? '📍 Mover Almacén Los Pinos' : '📍 Marcar Almacén Los Pinos'}
+            <button type="button" className={`btn btn-sm ${modoPinos ? 'btn-primary' : 'btn-ghost'}`} style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={() => { setModoPinos((v) => !v); setPinosPendiente(null); }}>
+              {modoPinos ? '✕ Cancelar' : losPinos ? '📍 Mover Los Pinos' : '📍 Marcar Los Pinos'}
             </button>
           )}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={verATodos}>🎯 Ver a todos</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => mapa.current?.setView(PUERTO_ORDAZ, ZOOM_INICIAL)}>📍 Puerto Ordaz</button>
+          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={verATodos}>🎯 Todos</button>
+          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: '2px 7px', fontSize: '.74rem' }} onClick={() => mapa.current?.setView(PUERTO_ORDAZ, ZOOM_INICIAL)}>📍 P. Ordaz</button>
         </span>
       </div>
 
-      {error && <div className="aviso warning" style={{ marginBottom: '.6rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
+      {error && <div className="aviso warning" style={{ marginBottom: '.5rem' }}><span className="aviso-icono">⚠</span><div>{error}</div></div>}
       {modoPinos && (
-        <div className="aviso info sm" style={{ marginBottom: '.6rem' }}>
+        <div className="aviso info sm" style={{ marginBottom: '.5rem' }}>
           <span className="aviso-icono">📍</span><div>Haz clic en el mapa donde queda el {ALMACEN_RETIRO} (usa «Satelital» para ubicarlo mejor).</div>
         </div>
       )}
       {(sinUbicacion > 0 || (!losPinos && !modoPinos)) && (
-        <div className="aviso info sm" style={{ marginBottom: '.6rem', alignItems: 'center' }}>
+        <div className="aviso info sm" style={{ marginBottom: '.5rem', alignItems: 'center', padding: '.35rem .6rem', fontSize: '.76rem' }}>
           <span className="aviso-icono">📍</span>
           <div style={{ flex: 1 }}>
-            {sinUbicacion > 0 && <>{sinUbicacion} proveedor(es) con pedidos todavía no están en el mapa: sin ellos no hay ruta ni «más cercano». </>}
+            {sinUbicacion > 0 && <>{sinUbicacion} proveedor(es) sin ubicación en mapa. </>}
             {!losPinos && <>Almacén LOS PINOS sin ubicar: las rutas terminan en el proveedor{puedeMarcar ? ' (usa «📍 Marcar Almacén Los Pinos»)' : ''}. </>}
           </div>
           {sinUbicacion > 0 && <Link to="/app/proveedores" className="btn btn-ghost btn-sm">Ubicarlos</Link>}

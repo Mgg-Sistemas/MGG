@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    MGG · Delivery · Centro de control de la PC (10/11/2026)
    Cabecera, segmento de flota, métricas, mapa, Repartidores conectados y
    Trazabilidad y horarios. Solo diseño.
@@ -259,8 +259,8 @@
   padding-top: 6px;
 }
 
-/* ------------- Administraci�n de veh�culos (09/12/2026) -------------
-   Vive en la pantalla de Delivery: bot�n ? en la cabecera y drawer secundario.
+/* ------------- Administraci�n de veh�culos (09/12/2026) -------------
+   Vive en la pantalla de Delivery: bot�n ? en la cabecera y drawer secundario.
    No toca la barra lateral. z-index debajo de los modales (9000) para que
    las confirmaciones queden encima. */
 .dlv-veh-backdrop {
@@ -362,7 +362,7 @@
 .dlv-veh-reg { display: flex; flex-wrap: wrap; gap: .25rem .6rem; align-items: baseline; font-size: .78rem; padding: .45rem .6rem; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-2); }
 .dlv-veh-reg b { font-size: .8rem; }
 
-/* Veh�culo actual en la vista del conductor */
+/* Veh�culo actual en la vista del conductor */
 .dlv-vehiculo-actual {
   display: flex; align-items: center; gap: .6rem; padding: .55rem .7rem; border-radius: 13px;
   border: 1px solid rgba(56, 189, 248, .35); background: rgba(56, 189, 248, .09);
@@ -384,7 +384,7 @@
 /* ───────────── Centro de control 3 columnas (rediseño) ───────────── */
 .dlv-centro-grid {
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr) 390px;
+  grid-template-columns: minmax(270px, 300px) minmax(460px, 1fr) minmax(290px, 330px);
   gap: .9rem;
   align-items: start;
 }
@@ -491,9 +491,9 @@
   padding: .65rem;
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1420px) {
   .dlv-centro-grid {
-    grid-template-columns: 340px minmax(0, 1fr);
+    grid-template-columns: 300px minmax(0, 1fr);
   }
   .dlv-chat-panel {
     grid-column: 1 / -1;
@@ -509,5 +509,43 @@
   .dlv-chat-panel {
     max-height: none;
     min-height: 320px;
+  }
+}
+
+/* KPIs compactos encima del mapa y mapa oscuro acorde a MGG */
+.dlv-metricas-compact {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .5rem;
+  margin-bottom: 0;
+}
+.dlv-metricas-compact .dlv-metrica {
+  padding: .5rem .65rem;
+  gap: .55rem;
+}
+.dlv-metricas-compact .dlv-metrica .ico {
+  width: 34px;
+  height: 34px;
+  font-size: 1rem;
+  border-radius: 9px;
+}
+.dlv-metricas-compact .dlv-metrica .val {
+  font-size: 1.15rem;
+}
+.dlv-metricas-compact .dlv-metrica .lbl {
+  font-size: .65rem;
+}
+.dlv-metricas-compact .dlv-metrica .sub {
+  font-size: .66rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dlv-tiles-dark {
+  filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(92%);
+}
+@media (max-width: 1024px) {
+  .dlv-metricas-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

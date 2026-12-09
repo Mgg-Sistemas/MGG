@@ -352,35 +352,37 @@ function TableroTab({
       .finally(() => setGenerando(null));
   }
 
+  const kpisStrip = (
+    <div className={`dlv-metricas ${modoVista === 'centro' ? 'dlv-metricas-compact' : ''}`}>
+      <div className="dlv-metrica naranja">
+        <div className="ico" aria-hidden="true">💰</div>
+        <div><div className="val">{c.por_tomar}</div><div className="lbl">Por tomar</div>
+          <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Pagadas y retiros', retirosPorTomar ? `📦 ${retirosPorTomar} en Almacén` : '', rechazos.length ? `✕ ${rechazos.length} no disp.` : ''].filter(Boolean).join(' · ')}</div></div>
+      </div>
+      <div className="dlv-metrica azul">
+        <div className="ico" aria-hidden="true">🚚</div>
+        <div><div className="val">{c.en_ruta + c.aceptado}</div><div className="lbl">En tránsito</div>
+          <div className="sub">En camino / recogiendo</div></div>
+      </div>
+      <div className="dlv-metrica verde">
+        <div className="ico" aria-hidden="true">✅</div>
+        <div><div className="val">{entregadosHoy}</div><div className="lbl">Entregados hoy</div>
+          <div className="sub">{canceladosHoy ? `${canceladosHoy} cancelado(s)` : 'Sin cancelaciones'}</div></div>
+      </div>
+      <div className="dlv-metrica morado">
+        <div className="ico" aria-hidden="true">⏱</div>
+        <div><div className="val">{minutosTxt(promedioHoy)}</div><div className="lbl">Tiempo promedio</div>
+          <div className="sub">Tomado → entregado</div></div>
+      </div>
+    </div>
+  );
+
   return (
     <>
-      {/* 10/11/2026 (como MGG): métricas del Centro de control y el mapa en vivo debajo. */}
-      <div className="dlv-metricas">
-        <div className="dlv-metrica naranja">
-          <div className="ico" aria-hidden="true">💰</div>
-          <div><div className="val">{c.por_tomar}</div><div className="lbl">Por tomar</div>
-            <div className="sub">{[urgentes ? `${urgentes} urgente(s)` : 'Pagadas y retiros', retirosPorTomar ? `📦 ${retirosPorTomar} en Almacén` : '', rechazos.length ? `✕ ${rechazos.length} no disponible` : ''].filter(Boolean).join(' · ')}</div></div>
-        </div>
-        <div className="dlv-metrica azul">
-          <div className="ico" aria-hidden="true">🚚</div>
-          {/* 02/11/2026: al aceptar queda directo «En camino» (los «Aceptado» son de antes). */}
-          <div><div className="val">{c.en_ruta + c.aceptado}</div><div className="lbl">En tránsito</div>
-            <div className="sub">Aceptados por un delivery, sin entregar</div></div>
-        </div>
-        <div className="dlv-metrica verde">
-          <div className="ico" aria-hidden="true">✅</div>
-          <div><div className="val">{entregadosHoy}</div><div className="lbl">Entregados hoy</div>
-            <div className="sub">{canceladosHoy ? `${canceladosHoy} cancelado(s) hoy` : 'Sin cancelaciones hoy'}</div></div>
-        </div>
-        <div className="dlv-metrica morado">
-          <div className="ico" aria-hidden="true">⏱</div>
-          <div><div className="val">{minutosTxt(promedioHoy)}</div><div className="lbl">Tiempo promedio</div>
-            <div className="sub">De tomado a entregado, hoy</div></div>
-        </div>
-      </div>
+      {modoVista === 'tabla' && kpisStrip}
 
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.75rem' }}>
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.84rem' }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.6rem' }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', fontSize: '.82rem', color: 'var(--text-muted)' }}>
           <input type="checkbox" checked={verCerrados} onChange={(e) => setVerCerrados(e.target.checked)} />
           Ver también entregados y cancelados
         </label>
@@ -555,11 +557,10 @@ function TableroTab({
             </div>
           </section>
 
-          {/* Columna 2: Mapa en vivo */}
+          {/* Columna 2: KPIs compactos + Mapa en vivo */}
           <section className="dlv-mapa-col" aria-label="Mapa en vivo">
-            <div className="card dlv-mapa-card" style={{ marginBottom: 0 }}>
-              <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
-            </div>
+            {kpisStrip}
+            <DeliveryMapa pedidos={pedidos} canal={canal} repartidorEnfocar={repartidorEnfocar} />
           </section>
 
           {/* Columna 3: Chat integrado del pedido seleccionado */}
