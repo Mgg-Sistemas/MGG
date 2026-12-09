@@ -12,8 +12,10 @@ it.each([
   const items = [{ sku: 'PRUEBA', nombre: 'PRUEBA', cantidad: 1, precio: 20 }];
   const orden = { id: 'oc', clase, estado: 'oc_creada', items, total: 20,
     notas: 'Anterior', [campo]: 'SOLICITANTE ORIGINAL', [otro]: 'DATO DISTINTO', historial: [] } as unknown as Parameters<typeof actualizarOc>[0];
+  const single = { single: async () => ({ data: orden }) };
+  const selectChain = { select: () => single };
   const update = vi.fn((_patch: Record<string, unknown>) => ({
-    eq: () => ({ select: () => ({ single: async () => ({ data: orden }) }) }),
+    eq: () => ({ eq: () => selectChain, ...selectChain }),
   }));
   db.from.mockReturnValue({ update });
   await actualizarOc(orden, { items: orden.items, notas: 'Nota nueva' }, 'analista@example.test');
