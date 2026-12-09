@@ -15,6 +15,7 @@ import {
   type PedidoDelivery, type RechazoDelivery, type UbicacionDelivery,
 } from './delivery';
 import { puntoValido, type LugarDelivery, type PuntoMapa, type UbicacionesProveedores } from './deliveryRutas';
+import { listVehiculosDePedidos } from './vehiculos.repository';
 
 const BUCKET = 'delivery-fotos';
 
@@ -84,6 +85,24 @@ export async function listPedidosDelivery(incluirCerrados = false, canal: CanalD
       // Sin RPC de fotos_factura adicional, ya viene de normalizar
     }
   }
+
+  // Vehículo actual del pedido (catálogo propio de Delivery). Si la migración no está
+  // aplicada, el RPC falla y los pedidos siguen como antes, sin vehículo.
+  try {
+    const vehiculos = await listVehiculosDePedidos(pedidos.map((p) => p.pedido_id));
+    for (const p of pedidos) {
+      const v = p.pedido_id ? vehiculos.get(p.pedido_id) : null;
+      if (!v) continue;
+      p.vehiculo_id = v.vehiculo_id;
+      p.vehiculo_etiqueta = v.vehiculo_etiqueta;
+      p.vehiculo_placa = v.vehiculo_placa;
+      p.vehiculo_icono = v.vehiculo_icono;
+      p.vehiculo_color = v.vehiculo_color;
+      p.tipo_vehiculo_nombre = v.tipo_vehiculo_nombre;
+      p.tipo_requerido_id = v.tipo_requerido_id;
+      p.tipo_requerido_nombre = v.tipo_requerido_nombre;
+    }
+  } catch { /* catálogo aún no aplicado */ }
 
   return pedidos;
 }

@@ -38,6 +38,9 @@ export interface ResultadoBorradoToken {
   tipoMenu?: 'mencion' | 'referencia';
 }
 
+/** Módulo desde el que se abre el chat: cambia el orden de las menciones y el rótulo del hilo. */
+export type ContextoChatModulo = 'compras' | 'tesoreria' | 'administracion' | 'delivery';
+
 /** Normaliza y categoriza un departamento para priorización y agrupación limpia */
 export function normalizarDepartamento(deptoRaw?: string | null, email?: string): string {
   const d = (deptoRaw || '').trim().toUpperCase()
@@ -85,7 +88,7 @@ export function normalizarDepartamento(deptoRaw?: string | null, email?: string)
 }
 
 /** Orden de prioridad departamental según el contexto de origen del chat */
-export function ordenarDepartamentos(deptos: string[], contexto: 'compras' | 'tesoreria' | 'administracion'): string[] {
+export function ordenarDepartamentos(deptos: string[], contexto: ContextoChatModulo): string[] {
   let ordenPrioridad: string[] = [];
   if (contexto === 'compras') {
     ordenPrioridad = ['COMPRAS', 'TESORERIA', 'ADMINISTRACION', 'ALMACEN', 'DIRECTIVA', 'OPERACIONES'];
@@ -93,6 +96,9 @@ export function ordenarDepartamentos(deptos: string[], contexto: 'compras' | 'te
     ordenPrioridad = ['TESORERIA', 'COMPRAS', 'ADMINISTRACION', 'DIRECTIVA', 'ALMACEN', 'OPERACIONES'];
   } else if (contexto === 'administracion') {
     ordenPrioridad = ['ADMINISTRACION', 'TESORERIA', 'COMPRAS', 'DIRECTIVA', 'ALMACEN', 'OPERACIONES'];
+  } else if (contexto === 'delivery') {
+    // Delivery coordina con Compras y Almacén: sus personas van primero.
+    ordenPrioridad = ['COMPRAS', 'ALMACEN', 'TESORERIA', 'ADMINISTRACION', 'DIRECTIVA', 'OPERACIONES'];
   } else {
     ordenPrioridad = ['COMPRAS', 'TESORERIA', 'ADMINISTRACION'];
   }
@@ -322,7 +328,7 @@ export function construirReferenciasOrden(input: {
     estado?: string | null;
   }>;
   referenciasExtra?: Array<ReferenciaSugerida | string>;
-  contextoModulo?: 'compras' | 'tesoreria' | 'administracion';
+  contextoModulo?: ContextoChatModulo;
   query?: string;
 }): ReferenciaSugerida[] {
   const q = (input.query || '').trim().toLowerCase();
@@ -539,7 +545,7 @@ export function ChatOrden({
   ordenId: string;
   ordenLabel: string;
   autorNombre?: string | null;
-  contextoModulo?: 'compras' | 'tesoreria' | 'administracion';
+  contextoModulo?: ContextoChatModulo;
   fase?: string | null;
   tipoOperacion?: string | null;
   referenciasSugeridas?: Array<ReferenciaSugerida | string>;
@@ -589,11 +595,12 @@ export function ChatOrden({
   }, [todasLasOrdenes, ordenesCatalogo]);
 
   // Detección automática del módulo de contexto si no se pasa explícito
-  const ctxModulo: 'compras' | 'tesoreria' | 'administracion' = useMemo(() => {
+  const ctxModulo: ContextoChatModulo = useMemo(() => {
     if (contextoModulo) return contextoModulo;
     if (typeof window !== 'undefined') {
       if (window.location.hash.includes('tesoreria')) return 'tesoreria';
       if (window.location.hash.includes('administracion')) return 'administracion';
+      if (window.location.hash.includes('delivery') || window.location.hash.includes('carga-pesada')) return 'delivery';
     }
     return 'compras';
   }, [contextoModulo]);
@@ -922,7 +929,8 @@ export function ChatOrden({
     if (!t || !user?.email) return;
     setEnviando(true);
     try {
-      await enviarMensaje({ ordenId, ordenLabel, mensaje: t, autorEmail: user.email, autorNombre: autorNombre ?? null });
+      const link = ctxModulo === 'delivery' ? '#/app/delivery' : '#/app/pedidos';
+      await enviarMensaje({ ordenId, ordenLabel, mensaje: t, autorEmail: user.email, autorNombre: autorNombre ?? null, link });
       setTexto('');
       setMenuTipo(null);
       await cargar();
@@ -1098,7 +1106,11 @@ export function ChatOrden({
           </span>
         </div>
         <span className="muted" style={{ fontSize: '0.74rem' }}>
-          {ctxModulo === 'tesoreria' ? 'Tesorería ↔ Compras / Administración' : 'Compras ↔ Tesorería'}
+          {ctxModulo === 'tesoreria'
+            ? 'Tesorería ↔ Compras / Administración'
+            : ctxModulo === 'delivery'
+            ? 'Compras ↔ Delivery'
+            : 'Compras ↔ Tesorería'}
         </span>
       </div>
 
@@ -1147,6 +1159,28 @@ export function ChatOrden({
         )}
         {msgs.map((m) => {
           const propio = m.autor_email === user?.email;
+          if (m.tipo === 'evento') {
+            const ico = m.evento === 'entregado' ? '✅'
+              : m.evento === 'cancelado' ? '⛔'
+              : m.evento === 'cambio_vehiculo' ? '🔁'
+              : m.evento === 'incidencia' ? '⚠️'
+              : m.evento === 'en_ruta' ? '🚚'
+              : m.evento === 'pedido_tomado' ? '🛵' : '📌';
+            return (
+              <div key={m.id} style={{ display: 'flex', justifyContent: 'center', margin: '.15rem 0' }}>
+                <div
+                  style={{
+                    maxWidth: '88%', textAlign: 'center', padding: '.35rem .7rem', borderRadius: 999,
+                    fontSize: '.74rem', background: 'var(--surface-2, #2b3038)',
+                    border: '1px dashed var(--border, #333944)', color: 'var(--text-muted)',
+                  }}
+                >
+                  <span style={{ marginRight: 4 }}>{ico}</span>{m.mensaje}
+                  <span style={{ marginLeft: 6, opacity: .7, fontSize: '.64rem' }}>{dateTime(m.created_at)}</span>
+                </div>
+              </div>
+            );
+          }
           return (
             <div key={m.id} style={{ display: 'flex', justifyContent: propio ? 'flex-end' : 'flex-start' }}>
               <div

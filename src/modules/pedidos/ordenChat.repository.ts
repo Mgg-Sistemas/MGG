@@ -18,6 +18,10 @@ export interface MensajeOrden {
   autor_nombre: string | null;
   mensaje: string;
   created_at: string;
+  /** 'evento' = hito del pedido (tomado, cambio de vehículo, entregado…). */
+  tipo?: 'mensaje' | 'evento' | null;
+  evento?: string | null;
+  meta?: Record<string, unknown> | null;
 }
 
 function esErrorTablaNoExiste(err: unknown): boolean {
@@ -49,6 +53,9 @@ export async function listMensajes(ordenId: string): Promise<MensajeOrden[]> {
       autor_nombre: (r.autor_nombre as string) || null,
       mensaje: (r.texto as string) || '',
       created_at: r.created_at as string,
+      tipo: 'mensaje',
+      evento: null,
+      meta: null,
     }));
   }
   throw error;
@@ -61,11 +68,14 @@ export async function enviarMensaje(input: {
   mensaje: string;
   autorEmail?: string | null;
   autorNombre?: string | null;
+  /** Ruta que abre la notificación (por defecto, Compras). Delivery apunta a su módulo. */
+  link?: string | null;
 }): Promise<MensajeOrden> {
   const texto = input.mensaje.trim();
   if (!texto) throw new Error('Escribe un mensaje.');
   const autorEmail = input.autorEmail || 'sistema';
   const ordenLabel = input.ordenLabel || 'Orden';
+  const link = input.link || '#/app/pedidos';
   let resData: MensajeOrden | null = null;
 
   const { data, error } = await supabase
@@ -104,6 +114,9 @@ export async function enviarMensaje(input: {
       autor_nombre: (ocData.autor_nombre as string) || input.autorNombre || null,
       mensaje: (ocData.texto as string) || texto,
       created_at: ocData.created_at as string,
+      tipo: 'mensaje',
+      evento: null,
+      meta: null,
     };
   } else {
     throw error;
@@ -115,7 +128,7 @@ export async function enviarMensaje(input: {
       kind: 'info',
       title: `💬 Mensaje en ${ordenLabel}`,
       message: `${input.autorNombre || autorEmail}: ${texto.slice(0, 80)}`,
-      link: '#/app/pedidos',
+      link,
       dedup_key: `chat:${input.ordenId}`,
     });
   } catch { /* la notificación general no debe bloquear el envío */ }
@@ -139,6 +152,7 @@ export async function enviarMensaje(input: {
           autorEmail,
           autorNombre: input.autorNombre,
           destinatarios,
+          link,
         });
       }
     }
@@ -243,6 +257,7 @@ export async function enviarMensajeOc(input: {
   autorEmail?: string | null;
   autorNombre?: string | null;
   ordenLabel?: string;
+  link?: string | null;
 }): Promise<MensajeOrden> {
   return enviarMensaje({
     ordenId: input.ordenId,
@@ -250,6 +265,7 @@ export async function enviarMensajeOc(input: {
     mensaje: input.texto,
     autorEmail: input.autorEmail,
     autorNombre: input.autorNombre,
+    link: input.link,
   });
 }
 

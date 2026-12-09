@@ -77,9 +77,11 @@ function globoDetalle(
   }
   if (pedido) {
     const retiro = esRetiroAlmacen(pedido);
+    const vehTxt = [pedido.vehiculo_icono, pedido.vehiculo_etiqueta, pedido.vehiculo_placa].filter(Boolean).join(' ');
     partes.push(
       `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #e5e7eb">`
       + `<b>${escaparHtml(retiro ? pedido.codigo : ocDe(pedido))}</b> · ${escaparHtml(retiro ? `Retiro en ${ALMACEN_RETIRO}` : (pedido.proveedor_nombre ?? '—'))}`
+      + `${vehTxt ? `<br>Vehículo: <b>${escaparHtml(vehTxt)}</b>` : ''}`
       + `${pedido.almacen_destino && !retiro ? `<br>Hacia: ${escaparHtml(pedido.almacen_destino)}` : ''}`
       + `${esRetornoPendiente(pedido) ? '<br><span style="color:#0284c7;font-weight:700">📸 En retorno a almacén</span>' : ''}</div>`,
     );
@@ -200,16 +202,27 @@ export function DeliveryMapa({
     if (el) el.style.cursor = modoPinos ? 'crosshair' : '';
   }, [modoPinos]);
 
-  // Diferenciadores estables y persistentes para cada repartidor
+  // Diferenciadores estables y persistentes para cada repartidor, enriquecidos con el vehículo actual si lleva pedido.
   const diferenciadores = useMemo(() => {
     const mp = new Map<string, DiferenciadorRepartidor>();
     const ids = [...new Set(ubicaciones.map((u) => u.repartidor_id))].sort();
     ids.forEach((id, idx) => {
       const u = ubicaciones.find((x) => x.repartidor_id === id);
-      mp.set(id, obtenerDiferenciador(id, u?.repartidor_nombre || u?.repartidor_email, canal, idx));
+      const base = obtenerDiferenciador(id, u?.repartidor_nombre || u?.repartidor_email, canal, idx);
+      const pedido = u?.pedido_id ? pedidoPorId.get(u.pedido_id) : undefined;
+      if (pedido && (pedido.vehiculo_icono || pedido.vehiculo_color || pedido.vehiculo_etiqueta)) {
+        mp.set(id, {
+          ...base,
+          icono: pedido.vehiculo_icono || base.icono,
+          color: pedido.vehiculo_color || base.color,
+          codigo: pedido.vehiculo_etiqueta ? pedido.vehiculo_etiqueta.slice(0, 12) : base.codigo,
+        });
+      } else {
+        mp.set(id, base);
+      }
     });
     return mp;
-  }, [ubicaciones, canal]);
+  }, [ubicaciones, pedidoPorId, canal]);
 
   /* ── Ruta prevista de cada motorizado con pedido en curso ── */
   const [previstas, setPrevistas] = useState<Map<string, RutaPrevista>>(() => new Map());

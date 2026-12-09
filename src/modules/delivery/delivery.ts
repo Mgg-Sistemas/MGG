@@ -93,6 +93,15 @@ export interface PedidoDelivery {
   solicitante_telefono?: string | null;
   /** Cuándo Almacén revisó la SP (el «listo» de un retiro, como pagada_en en la OC). */
   revisada_en?: string | null;
+  // vehículo actual (catálogo propio de Delivery)
+  vehiculo_id?: string | null;
+  vehiculo_etiqueta?: string | null;
+  vehiculo_placa?: string | null;
+  vehiculo_icono?: string | null;
+  vehiculo_color?: string | null;
+  tipo_vehiculo_nombre?: string | null;
+  tipo_requerido_id?: string | null;
+  tipo_requerido_nombre?: string | null;
 }
 
 /** Ubicación del motorizado (una por motorizado). */

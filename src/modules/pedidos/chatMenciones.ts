@@ -228,6 +228,8 @@ export async function notificarMenciones(input: {
   autorEmail: string;
   autorNombre?: string | null;
   destinatarios: DestinatarioMencion[];
+  /** Ruta que abre la notificación (por defecto, Compras). Delivery apunta a su módulo. */
+  link?: string | null;
 }): Promise<void> {
   const autorNorm = input.autorEmail.toLowerCase().trim();
   const resumen = input.mensaje.length > 90 ? input.mensaje.slice(0, 87) + '…' : input.mensaje;
@@ -243,7 +245,7 @@ export async function notificarMenciones(input: {
             kind: 'info',
             title: `🔔 Te mencionaron en ${input.ordenLabel}`,
             message: `${remitente}: "${resumen}"`,
-            link: '#/app/pedidos',
+            link: input.link || '#/app/pedidos',
             dedup_key: `mention:${input.ordenId}:${d.email.toLowerCase()}:${Date.now()}`,
           });
         } catch {
