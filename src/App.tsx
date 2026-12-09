@@ -55,7 +55,6 @@ const TesoreriaPage = lazyReload(() => import('./modules/tesoreria/TesoreriaPage
 const TesoreriaMovilView = lazyReload(() => import('./modules/tesoreria/TesoreriaPage').then((m) => ({ default: m.TesoreriaMovilView })));
 const AdministracionPage = lazyReload(() => import('./modules/administracion/AdministracionPage').then((m) => ({ default: m.AdministracionPageApp })));
 const AdministracionDemoPage = import.meta.env.DEV ? lazyReload(() => import('./modules/administracion/demo/AdministracionDemoPage').then((m) => ({ default: m.AdministracionDemoPage }))) : null;
-const DeliveryDemoView = import.meta.env.DEV ? lazyReload(() => import('./modules/delivery/DeliveryDemoView').then((m) => ({ default: m.DeliveryDemoView }))) : null;
 const RetencionesPage = lazyReload(() => import('./modules/retenciones/RetencionesPage').then((m) => ({ default: m.RetencionesPage })));
 const ConciliacionPage = lazyReload(() => import('./modules/conciliacion/ConciliacionPage').then((m) => ({ default: m.ConciliacionPage })));
 const RetencionesMovilView = lazyReload(() => import('./modules/retenciones/RetencionesMovilView').then((m) => ({ default: m.RetencionesMovilView })));
@@ -145,7 +144,6 @@ export function App() {
         {/* Carnet público por QR (sin login): cualquiera puede verificarlo */}
         <Route path="/carnet/:id" element={<Suspense fallback={<PageLoader />}><CarnetPublicoPage /></Suspense>} />
         {AdministracionDemoPage && <Route path="/demo/administracion" element={<Suspense fallback={<PageLoader />}><AdministracionDemoPage /></Suspense>} />}
-        {DeliveryDemoView && <Route path="/demo/delivery" element={<Suspense fallback={<PageLoader />}><DeliveryDemoView /></Suspense>} />}
         {/* Rutas protegidas: exigen sesión iniciada */}
         <Route
           path="/app"
