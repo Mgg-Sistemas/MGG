@@ -32,6 +32,8 @@ import { ExportarProveedoresModal } from './ExportarProveedoresModal';
 import { SelectorUbicacionMapa } from './SelectorUbicacionMapa';
 import { guardarUbicacion, ubicacionDe } from './proveedores.repository';
 import { coordsTxt, parsearCoordenadas, type PuntoMapa } from './ubicacionProveedor';
+import { PerfilFiscalProveedorModal, usePerfilFiscalProveedor } from './PerfilFiscalProveedorModal';
+import { labelContribuyente } from '@/modules/libroFiscal/parametrosR1';
 
 type EstadoFilter = '' | EstadoGenerico;
 type ModoVista = 'tarjetas' | 'tabla';
@@ -1260,7 +1262,7 @@ export function ProveedoresPage() {
                   const val = Number(e.target.value);
                   setItemsPorPagina(val);
                   setPagina(1);
-                  try { localStorage.setItem('mgg.proveedores.por_pagina', String(val)); } catch {}
+                  try { localStorage.setItem('mgg.proveedores.por_pagina', String(val)); } catch { /* noop */ }
                 }}
               >
                 <option value={12}>12</option>
@@ -1371,6 +1373,9 @@ function ProveedorFormModal({ initial, isEdit, proveedores, onCancel, onSubmit }
     };
   });
   const [categorias, setCategorias] = useState<string[]>([]);
+  const [verPerfilFiscal, setVerPerfilFiscal] = useState(false);
+  const perfilFiscal = usePerfilFiscalProveedor(isEdit ? initial?.id : null);
+  const nActFiscal = perfilFiscal.actividades.filter((a) => a.activa !== false).length;
   useEffect(() => {
     let cancelled = false;
     getCategorias(proveedores)
@@ -1417,19 +1422,42 @@ function ProveedorFormModal({ initial, isEdit, proveedores, onCancel, onSubmit }
   }
 
   return (
+    <>
     <Modal
       title={isEdit ? 'Editar proveedor' : 'Nuevo proveedor'}
       size="lg"
       onClose={onCancel}
       footer={
-        <>
-          <button className="btn btn-ghost" onClick={onCancel}>
-            Cancelar
-          </button>
-          <button className="btn btn-primary" form="proveedor-form" type="submit">
-            {isEdit ? 'Guardar cambios' : 'Crear proveedor'}
-          </button>
-        </>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
+          <div>
+            {isEdit && initial?.id && (
+              perfilFiscal.cargando ? (
+                <span className="muted" style={{ fontSize: '.78rem' }}>Consultando perfil fiscal…</span>
+              ) : perfilFiscal.tienePerfil ? (
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => setVerPerfilFiscal(true)}
+                  title="Ver perfil fiscal y actividades de Ordenanza ISAE registradas en Retenciones (solo lectura)"
+                >
+                  🏛️ Ver perfil fiscal{nActFiscal > 0 ? ` (${nActFiscal} act.)` : ''}
+                </button>
+              ) : (
+                <span className="muted" style={{ fontSize: '.76rem' }}>
+                  Sin perfil fiscal en Retenciones
+                </span>
+              )
+            )}
+          </div>
+          <div style={{ display: 'flex', gap: '.5rem' }}>
+            <button className="btn btn-ghost" onClick={onCancel}>
+              Cancelar
+            </button>
+            <button className="btn btn-primary" form="proveedor-form" type="submit">
+              {isEdit ? 'Guardar cambios' : 'Crear proveedor'}
+            </button>
+          </div>
+        </div>
       }
     >
       <form id="proveedor-form" onSubmit={handleSubmit}>
@@ -1580,6 +1608,15 @@ function ProveedorFormModal({ initial, isEdit, proveedores, onCancel, onSubmit }
         </div>
       </form>
     </Modal>
+    {verPerfilFiscal && initial && (
+      <PerfilFiscalProveedorModal
+        razonSocial={form.razon_social || initial.razon_social}
+        rif={form.rif || initial.rif}
+        estado={perfilFiscal}
+        onClose={() => setVerPerfilFiscal(false)}
+      />
+    )}
+    </>
   );
 }
 
@@ -1598,6 +1635,8 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [tabDetalle, setTabDetalle] = useState<'ficha' | 'ordenes'>('ficha');
+  const [verPerfilFiscal, setVerPerfilFiscal] = useState(false);
+  const perfilFiscal = usePerfilFiscalProveedor(proveedor?.id);
 
   useEffect(() => {
     if (!proveedor) return;
@@ -1625,6 +1664,7 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
   const totalNegocios = ordenes.reduce((acc, o) => acc + (o.total ?? 0), 0);
   const totalRecibido = recibidas.reduce((acc, o) => acc + (o.total ?? 0), 0);
   const u = ubicacionDe(proveedor);
+  const activasFiscal = perfilFiscal.actividades.filter((a) => a.activa !== false);
 
   const iniciales = (proveedor.razon_social || 'PR')
     .split(' ')
@@ -1635,13 +1675,14 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
     .toUpperCase();
 
   return (
+    <>
     <Modal
       title=""
       size="lg"
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-          <div style={{ display: 'flex', gap: '.4rem' }}>
+          <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
             {canWrite && onEdit && (
               <button
                 type="button"
@@ -1649,6 +1690,16 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
                 onClick={() => onEdit(proveedor.id)}
               >
                 ✏️ Editar proveedor
+              </button>
+            )}
+            {perfilFiscal.tienePerfil && (
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setVerPerfilFiscal(true)}
+                title="Visualizar perfil fiscal y actividades de Ordenanza ISAE configuradas en Retenciones"
+              >
+                🏛️ Ver perfil fiscal{activasFiscal.length > 0 ? ` (${activasFiscal.length} act.)` : ''}
               </button>
             )}
           </div>
@@ -1699,9 +1750,9 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
             <span className="badge" style={{ fontSize: '.75rem' }}>
               {proveedor.origen === 'internacional' ? '🌎 Internacional' : '🇻🇪 Nacional'}
             </span>
-            {proveedor.actividad_economica && (
-              <span className="badge" style={{ fontSize: '.75rem' }} title="Código CIIU SENIAT">
-                CIIU: {proveedor.actividad_economica}
+            {perfilFiscal.tienePerfil && (
+              <span className="badge" style={{ fontSize: '.75rem' }} title="Configurado en Retenciones">
+                🏛️ Perfil fiscal{activasFiscal.length > 0 ? ` · ${activasFiscal.length} ISAE` : ''}
               </span>
             )}
           </div>
@@ -1911,7 +1962,28 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
             <div style={{ display: 'grid', gap: '.45rem' }}>
               <DetailRow label="RIF" value={<span className="mono" style={{ fontWeight: 700 }}>{proveedor.rif}</span>} />
               <DetailRow label="Origen" value={proveedor.origen === 'internacional' ? '🌎 Internacional' : '🇻🇪 Nacional'} />
-              <DetailRow label="Actividad CIIU" value={proveedor.actividad_economica || <span className="muted">Sin especificar</span>} />
+              <DetailRow
+                label="Perfil fiscal (Retenciones)"
+                value={
+                  perfilFiscal.cargando ? (
+                    <span className="muted">Consultando…</span>
+                  ) : perfilFiscal.tienePerfil ? (
+                    <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span>
+                        {perfilFiscal.perfil ? labelContribuyente(perfilFiscal.perfil.tipoContribuyente) : 'Actividades cargadas'}
+                        {activasFiscal.length > 0 ? ` · ${activasFiscal.length} actividad(es) ISAE` : ''}
+                      </span>
+                      <button type="button" className="btn btn-sm btn-ghost" onClick={() => setVerPerfilFiscal(true)}>
+                        Ver detalle
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="muted">
+                      Sin configurar en Retenciones{proveedor.actividad_economica ? ` (previa: ${proveedor.actividad_economica})` : ''}
+                    </span>
+                  )
+                }
+              />
               <DetailRow
                 label="Categorías"
                 value={
@@ -1976,6 +2048,15 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
         </div>
       )}
     </Modal>
+    {verPerfilFiscal && (
+      <PerfilFiscalProveedorModal
+        razonSocial={proveedor.razon_social}
+        rif={proveedor.rif}
+        estado={perfilFiscal}
+        onClose={() => setVerPerfilFiscal(false)}
+      />
+    )}
+    </>
   );
 }
 
