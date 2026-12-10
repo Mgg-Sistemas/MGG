@@ -3150,7 +3150,13 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
   const capaActual = seccion ? TODAS_PA[seccion].capa : capa;
   const tituloModal = capaActual === 'avanzados' ? '⚙ Parámetros · Ajustes avanzados' : '⚙ Parámetros de retenciones';
   // Con R1 y R3, Régimen y Valores guardan desde sus propias pantallas (con fecha), no con el botón general.
-  const seccionGuardable = seccion === 'empresa' || seccion === 'compras' || (seccion === 'regimen' && !(r1 && r3)) || (seccion === 'valores' && !r3) || hayCambios;
+  // Tampoco las pantallas inline (Entes, Perfiles, Firma, Motivos, Supuestos, Formatos, Licencias, Empresas) usan este botón.
+  const usaBotonGuardar = seccion === 'empresa'
+    || seccion === 'compras'
+    || seccion === 'buzon_telefono'
+    || (seccion === 'regimen' && !(r1 && r3))
+    || (seccion === 'valores' && !r3);
+  const seccionGuardable = usaBotonGuardar || (hayCambios && !seccion);
 
   return (
     <>
@@ -3166,7 +3172,7 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
           )}
         </>
       }>
-      <div onChange={marcarSucio}>
+      <div onChange={usaBotonGuardar ? marcarSucio : undefined}>
       {error && <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: '.75rem' }}><strong>Error:</strong> {error}</div>}
 
       {/* ── Pantalla de inicio: grilla de tarjetas ── */}
