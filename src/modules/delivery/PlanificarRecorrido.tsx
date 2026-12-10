@@ -55,6 +55,7 @@ export function PlanificarRecorrido({ disponibles, propios, yo, provs, lugares, 
         {p.tipo === 'recogida' ? 'Recoger' : 'Entregar'}: {p.nombre}<small>{p.pedidos.map(etiquetaPedidoRecorrido).join(', ')}</small>
       </li>)}</ol>
       {ruta && <p>{distanciaTxt(ruta.metros)} · {ruta.fuente === 'osrm' ? tiempoRutaTxt(ruta.segundos) : 'Sin ruta vial disponible'}</p>}
+      {ruta?.fuente === 'osrm' && <details><summary>Sobre el tiempo estimado</summary><small>*Con tráfico: margen orientativo de 50 % más, no tráfico medido. No es el tiempo transcurrido del pedido.</small></details>}
       {!ruta && plan.paradas.length >= 2 && <p role="status">Calculando ruta…</p>}
       {!yo && <p role="alert">Sin tu ubicación: puedes revisar los puntos registrados. Pulsa Ubícame para añadir el trayecto desde donde estás.</p>}
       {plan.sinUbicacion.length > 0 && <p role="alert">Faltan ubicaciones de recogida o entrega: {plan.sinUbicacion.map(etiquetaPedidoRecorrido).join(', ')}. El mapa solo muestra los puntos registrados.</p>}
