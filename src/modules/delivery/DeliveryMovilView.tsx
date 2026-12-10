@@ -223,6 +223,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [incidenciaDe, setIncidenciaDe] = useState<PedidoDelivery | null>(null);
   const [kmDe, setKmDe] = useState<PedidoDelivery | null>(null);
   const [modoConduccion, setModoConduccion] = useState(false);
+  useEffect(() => { setModoConduccion(false); }, [enCurso?.pedido_id]);
   const [rutaConduccion, setRutaConduccion] = useState<RutaCalculada | null>(null);
   const [modalLlamar, setModalLlamar] = useState(false);
 
@@ -458,6 +459,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
               🖥
             </Link>
           )}
+          {enCurso && <button type="button" className={`dlv-btn-icon-top ${modoConduccion ? 'dlv-nav-toggle-activo' : ''}`}
+            aria-label={modoConduccion ? 'Salir de navegación' : 'Entrar en navegación'} title={modoConduccion ? 'Salir de navegación' : 'Entrar en navegación'}
+            aria-pressed={modoConduccion} onClick={() => setModoConduccion(v => !v)}>🧭</button>}
           <button type="button" className="dlv-btn-icon-top" onClick={() => void reload()} title="Recargar pedidos">
             🔄
           </button>
@@ -488,7 +492,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
             onClick={() => setModoConduccion(true)}
             title="Iniciar navegación giro a giro con voz en la app"
           >
-            🧭 Conducir
+            🧭 Navegar
           </button>
           <button type="button" className="dlv-nav-hud-btn-gmaps" onClick={handleNavegar} title="Abrir navegación en Google Maps">
             🗺 Maps

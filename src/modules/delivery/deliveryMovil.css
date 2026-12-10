@@ -1148,6 +1148,7 @@
 .dlv-drive-hecho { margin-top: .3rem; font-size: .72rem; color: #8ca99a; }
 .dlv-drive-hecho.reciente { color: #6ee7b7; animation: dlv-hecho .4s ease-out; }
 .dlv-drive-microfono { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.dlv-btn-icon-top.dlv-nav-toggle-activo { color: #ffb020; border-color: #ffb020; background: #422b0b; }
 @keyframes dlv-hecho { from { opacity: .3; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
 @media (prefers-reduced-motion: reduce) { .dlv-drive-hecho.reciente { animation: none; } }
 .dlv-drive-command-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }

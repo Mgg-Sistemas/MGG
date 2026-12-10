@@ -152,7 +152,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
         </div>}</div>
       <div className="dlv-drive-actions">
         <button type="button" className={`dlv-drive-btn ${voz ? 'on' : ''}`} aria-pressed={voz} onClick={() => { if (voz) { hablaId.current++; window.speechSynthesis?.cancel(); setHablando(false); } setVoz(v => !v); }}>🔊 Indicaciones {voz ? 'sí' : 'no'}</button>
-        <button type="button" className="dlv-drive-btn salir" onClick={onSalir}>✕ Salir</button>
+        <button type="button" className="dlv-drive-btn salir" onClick={onSalir}>✕ Salir de navegación</button>
       </div>
       <div className="dlv-drive-comandos">
         <button type="button" className={`dlv-drive-btn dlv-drive-microfono ${comandos.activo ? 'on' : ''}`} aria-pressed={comandos.activo} disabled={!comandos.disponible}
