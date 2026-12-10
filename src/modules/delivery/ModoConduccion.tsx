@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { esRetiroAlmacen, ocDe, type PedidoDelivery } from './delivery';
 import { calcularMejorRuta, claveRuta, desviadoDeRuta, distanciaTxt, duracionTxt, paradasRuta,
-  type PuntoMapa, type RutaCalculada, type UbicacionesProveedores } from './deliveryRutas';
+  type ParadaRuta, type PuntoMapa, type RutaCalculada, type UbicacionesProveedores } from './deliveryRutas';
 import { distanciaMetros } from './deliveryMovil';
 import { maniobraSuperada, type ComandoNavegacion } from './navegacion';
 import { useComandosVoz } from './useComandosVoz';
@@ -9,9 +9,10 @@ import type { PosicionGps } from './usePosicionGps';
 import { gpsReciente } from './gpsNavegacion';
 import { IconoAyuda } from './IconoAyuda';
 
-export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, onAbrirGoogleMaps, onActualizarGps }: {
+export function ModoConduccion({ pedido, yo, provs, losPinos, destinoRecorrido, onRuta, onSalir, onAbrirGoogleMaps, onActualizarGps }: {
   pedido: PedidoDelivery; yo: (PuntoMapa & { precision?: number | null; t?: number }) | null;
   provs: UbicacionesProveedores; losPinos: PuntoMapa | null;
+  destinoRecorrido?: ParadaRuta;
   onRuta?: (ruta: RutaCalculada | null) => void; onSalir: () => void; onAbrirGoogleMaps: () => void;
   onActualizarGps?: () => Promise<PosicionGps>;
 }) {
@@ -25,7 +26,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
   const [ultimaRealizada, setUltimaRealizada] = useState('');
   const [llegada, setLlegada] = useState(false);
   const [oculta, setOculta] = useState(document.hidden);
-  const datos = useRef({ pedido, yo, provs, losPinos, onRuta }); datos.current = { pedido, yo, provs, losPinos, onRuta };
+  const datos = useRef({ pedido, yo, provs, losPinos, destinoRecorrido, onRuta }); datos.current = { pedido, yo, provs, losPinos, destinoRecorrido, onRuta };
   const rutaRef = useRef<RutaCalculada | null>(null);
   const anterior = useRef<PuntoMapa | null>(null);
   const ocupado = useRef(false);
@@ -61,7 +62,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
   const calcular = useCallback(async (forzar = false, posicion?: PuntoMapa) => {
     const d = datos.current, origen = posicion ?? d.yo;
     if (!origen) { setEstado('Activa el GPS para calcular desde tu ubicación.'); return; }
-    const ps = paradasRuta(d.pedido, origen, d.provs, d.losPinos).slice(0, 2);
+    const ps = d.destinoRecorrido ? [{ punto: origen }, d.destinoRecorrido] : paradasRuta(d.pedido, origen, d.provs, d.losPinos).slice(0, 2);
     if (ps.length < 2) { setEstado('Faltan coordenadas de la próxima parada.'); setRuta(null); rutaRef.current = null; d.onRuta?.(null); return; }
     const id = ++secuencia.current; ultimoCalculo.current = Date.now(); setTrabajando(true);
     setEstado('Calculando desde tu ubicación actual…');
@@ -74,7 +75,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
       setEstado(nueva.fuente === 'osrm' ? 'Ruta actualizada · tiempos estimados' : 'Sin ruta vial: línea aproximada. Reintenta o abre Maps.');
     } finally { if (montado.current && id === secuencia.current) setTrabajando(false); }
   }, []);
-  const objetivo = `${pedido.orden_id}:${claveRuta(paradasRuta(pedido, null, provs, losPinos).map(p => p.punto))}`;
+  const objetivo = `${pedido.orden_id}:${claveRuta(destinoRecorrido ? [destinoRecorrido.punto] : paradasRuta(pedido, null, provs, losPinos).map(p => p.punto))}`;
   const tieneGps = !!yo;
   useEffect(() => { void calcular(); }, [objetivo, tieneGps, calcular]);
   useEffect(() => {

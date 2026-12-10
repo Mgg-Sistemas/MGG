@@ -3658,20 +3658,8 @@ export async function reelegirModalidadEntregaOc(
   if (o.recibida_en) throw new Error('No se puede cambiar el transporte de una orden que ya fue recibida.');
   const ahora = new Date().toISOString();
 
-  // 1. Si tenía pedidos activos en delivery_pedidos para esta OC, cancelarlos para liberar la orden
-  try {
-    await supabase.from('delivery_pedidos')
-      .update({
-        estado: 'cancelado',
-        cancelado_en: ahora,
-        motivo_cancel: `Cambio de transporte a ${modalidad}${motivo ? `: ${motivo}` : ''}`,
-      })
-      .eq('orden_id', o.id)
-      .neq('estado', 'cancelado')
-      .neq('estado', 'entregado');
-  } catch (err) {
-    console.warn('reelegirModalidadEntregaOc: no se pudo cancelar pedido previo de delivery:', err);
-  }
+  // La base valida evidencias y cancela el Delivery en la misma transacción del cambio.
+  // Nunca desasignar primero: un fallo posterior dejaría una orden sin conductor.
 
   // 2. Actualizar la orden con la nueva modalidad y registrar en historial
   const updatePayload: Record<string, unknown> = {

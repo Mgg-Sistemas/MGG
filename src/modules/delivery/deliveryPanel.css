@@ -747,3 +747,21 @@ a.dlv-map-tool-btn:hover {
 .dlv-chat-panel-body > .orden-chat { flex: 1; min-height: 0; }
 @media (min-width: 1280px) { .dlv-chat-panel-body .orden-chat-mensajes { flex: 1; min-height: 130px !important; max-height: none !important; } }
 .dlv-chat-panel-body .orden-chat-compositor { flex-shrink: 0; }
+/* Controles del analista: prioridad visual y áreas cómodas de interacción. */
+.dlv-mapa-tools { align-items: flex-end; gap: .7rem; }
+.dlv-control-grupo { display: grid; gap: .3rem; }
+.dlv-control-grupo > small { color: var(--text-muted); font-size: .7rem; font-weight: 700; }
+.dlv-control-grupo > div { display: flex; flex-wrap: wrap; gap: .35rem; }
+.dlv-control-grupo .dlv-map-tool-btn, .dlv-control-opciones > summary { min-height: 40px; padding: .5rem .75rem; font-size: .8rem; }
+.dlv-map-tool-btn.dlv-atencion-accion { color: #201300; background: #ffba26; border: 2px solid #ffc84a; font-weight: 800; box-shadow: 0 2px 8px #f59e0b26; }
+.dlv-map-tool-btn.dlv-atencion-accion:hover:not(:disabled) { background: #ffd166; color: #201300; }
+.dlv-map-tool-btn.dlv-atencion-accion.activo { color: #ffe4a3; background: #633b0b; border-color: #ffbf47; }
+.dlv-map-tool-btn.dlv-atencion-accion:disabled { background: #453b27; color: #d4c49e; border-color: #75633a; cursor: not-allowed; box-shadow: none; opacity: 1; }
+.dlv-map-tool-btn:focus-visible { outline: 3px solid #38bdf8; outline-offset: 3px; }
+.dlv-control-opciones > div { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .5rem; }
+.dlv-alcance-ruta { display: flex; flex-wrap: wrap; gap: .4rem; margin: .6rem 0; }
+.dlv-alcance-ruta button { min-height: 40px; padding: .45rem .8rem; }
+.dlv-alcance-ruta button[aria-pressed=true] { background: #103f55; border-color: #38bdf8; color: #d9f4ff; }
+.dlv-recorrido-paradas { flex-basis: 100%; }
+.dlv-recorrido-paradas li { padding: .3rem; }
+.dlv-recorrido-paradas small { display: block; }

@@ -51,6 +51,9 @@ import { useAtencionesDelivery } from './atenciones.repository';
 import type { AtencionDelivery } from './atenciones';
 import { AtencionesDelivery } from './AtencionesDelivery';
 import './deliveryMovil.css';
+import { armarRecorrido, etiquetaPedidoRecorrido, tieneEvidenciaDelivery } from './recorridoDelivery';
+import { PlanificarRecorrido } from './PlanificarRecorrido';
+import { LiberarPedidoAdmin } from './LiberarPedidoAdmin';
 
 const nombreAlmacenVisible = (a: string | null | undefined) => (a ?? '').trim() || '—';
 export const RUTA_DELIVERY_TELEFONO = '/app/delivery/telefono';
@@ -157,10 +160,14 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
     return feedBase.map((f) => (f.disponible ? orden[i++] : f));
   }, [feedBase, distDe]);
 
-  const enCurso = useMemo(
-    () => feed.find((f) => !f.disponible && f.p.es_mio && (f.p.estado === 'aceptado' || f.p.estado === 'en_ruta'))?.p ?? null,
-    [feed],
-  );
+  const propios = useMemo(() => feed.filter(f => !f.disponible && f.p.es_mio && ['aceptado', 'en_ruta'].includes(f.p.estado)).map(f => f.p), [feed]);
+  const [pedidoActivoId, setPedidoActivoId] = useState<string | null>(null);
+  const enCurso = propios.find(p => p.pedido_id === pedidoActivoId) ?? propios[0] ?? null;
+  const [planificando, setPlanificando] = useState(false);
+  const recorrido = useMemo(() => armarRecorrido(propios, yo, provs, lugares), [propios, yo, provs, lugares]);
+  const proximaParada = recorrido.paradas.find(p => p.tipo !== 'yo');
+  const pedidoNavegacion = proximaParada?.pedidos[0] ?? enCurso;
+  useEffect(() => { if (proximaParada?.pedidos[0]?.pedido_id) setPedidoActivoId(proximaParada.pedidos[0].pedido_id); }, [proximaParada?.pedidos[0]?.pedido_id]);
 
   // Pestañas y estado del Bottom Sheet con Snap Points ('peek' | 'mid' | 'full')
   type SnapState = 'peek' | 'mid' | 'full';
@@ -223,7 +230,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [incidenciaDe, setIncidenciaDe] = useState<PedidoDelivery | null>(null);
   const [kmDe, setKmDe] = useState<PedidoDelivery | null>(null);
   const [modoConduccion, setModoConduccion] = useState(false);
-  useEffect(() => { setModoConduccion(false); }, [enCurso?.pedido_id]);
+  useEffect(() => { if (!enCurso) setModoConduccion(false); }, [enCurso]);
   const [rutaConduccion, setRutaConduccion] = useState<RutaCalculada | null>(null);
   const [modalLlamar, setModalLlamar] = useState(false);
 
@@ -266,7 +273,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
     setYoRuta((prev) => (!prev || distanciaMetros(prev, yo) > RECALCULAR_RUTA_M ? { lat: yo.lat, lng: yo.lng } : prev));
   }, [yo]);
 
-  const paradas = useMemo(() => (pedidoRuta ? paradasRuta(pedidoRuta, yoRuta, provs, losPinos) : []), [pedidoRuta, yoRuta, provs, losPinos]);
+  const paradas = useMemo(() => (propios.length > 1 && (!pedidoRuta || pedidoRuta.es_mio)
+    ? armarRecorrido(propios, yoRuta, provs, lugares).paradas
+    : pedidoRuta ? paradasRuta(pedidoRuta, yoRuta, provs, losPinos) : []), [propios, pedidoRuta, yoRuta, provs, lugares, losPinos]);
   const claveParadas = claveRuta(paradas.map((x) => x.punto));
   const paradasRef = useRef(paradas);
   useEffect(() => { paradasRef.current = paradas; });
@@ -398,7 +407,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   function hecho(titulo: string, texto: string) { setAccion(null); setListo({ titulo, texto }); void reload(); }
 
   // Parada siguiente del pedido en curso para Google Maps / Waze
-  const siguiente = useMemo(() => (enCurso ? siguienteParada(enCurso, provs, losPinos) : null), [enCurso, provs, losPinos]);
+  const siguiente = proximaParada ?? (enCurso ? siguienteParada(enCurso, provs, losPinos) : null);
 
   const handleNavegar = () => {
     if (siguiente?.punto) {
@@ -502,7 +511,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
       {modoConduccion && enCurso && (
         <ModoConduccion
-          pedido={enCurso}
+          pedido={pedidoNavegacion ?? enCurso}
+          destinoRecorrido={proximaParada}
           yo={yo}
           provs={provs}
           losPinos={losPinos}
@@ -537,11 +547,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                   <>
                     <span className="dlv-dot-live"></span>
                     <span>
-                      {enCurso.estado === 'aceptado'
-                        ? esRetornoPendiente(enCurso)
-                          ? '📸 Retorno preliminar'
-                          : 'Recogiendo'
-                        : 'En retorno'}: {esRetiroAlmacen(enCurso) ? enCurso.codigo : ocDe(enCurso)} · Almacén {nombreAlmacenVisible(enCurso.almacen_entrega ?? enCurso.almacen_destino)}
+                      {enCurso.fotos_recibo.length === 0 ? 'Recogida pendiente' : 'Entrega pendiente'}: {esRetiroAlmacen(enCurso) ? enCurso.codigo : ocDe(enCurso)} · Almacén {nombreAlmacenVisible(enCurso.almacen_entrega ?? enCurso.almacen_destino)}
                     </span>
                   </>
                 ) : (
@@ -625,12 +631,17 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
             {/* CONTENIDO SEGÚN LA PESTAÑA SELECCIONADA */}
             {!accion && !listo && (
               <>
+                {canWrite && tab !== 'entregados' && <button type="button" className="btn btn-primary dlv-plan-abrir" onClick={() => setPlanificando(true)}>🧭 Armar recorrido · {propios.length} a mi cargo</button>}
+                {tab === 'en_curso' && propios.length > 1 && <label className="dlv-plan-selector">Pedido a gestionar
+                  <select className="input" value={enCurso?.pedido_id ?? ''} onChange={e => setPedidoActivoId(e.target.value)}>{propios.map(p => <option key={p.pedido_id} value={p.pedido_id!}>{etiquetaPedidoRecorrido(p)}</option>)}</select>
+                  <small>Próxima parada: {proximaParada?.nombre ?? 'Ubicación pendiente'}</small>
+                </label>}
                 {/* PESTAÑA 1: COCKPIT DE PEDIDO EN CURSO */}
                 {tab === 'en_curso' && enCurso && (
                   <div className="dlv-cockpit">
                     <div className="dlv-cockpit-bar">
                       <span className="dlv-cockpit-tag">
-                        {enCurso.estado === 'aceptado'
+                        {enCurso.fotos_recibo.length === 0
                           ? esRetornoPendiente(enCurso)
                             ? '📸 FOTO CARGADA · RETORNO PRELIMINAR'
                             : '🚀 FASE 1: RETIRO EN CURSO'
@@ -682,7 +693,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--primary-2)' }}>
-                            {rutaVigente.fuente === 'osrm' ? '🧭 Ruta más rápida disponible' : '⚠ Línea aproximada · sin ruta vial'}
+                            {rutaVigente.fuente === 'osrm' ? '🧭 Recorrido sugerido' : '⚠ Línea aproximada · sin ruta vial'}
                             {rutaVigente.alternativasEvaluadas ? ` (${rutaVigente.alternativasEvaluadas} opciones)` : ''}
                           </div>
                           <div style={{ fontSize: '.76rem', color: 'var(--text)', whiteSpace: 'normal' }}>
@@ -777,7 +788,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                     )}
 
                     {/* BOTONES PROTAGONISTAS SEGÚN LA FASE ACTIVA */}
-                    {enCurso.estado === 'aceptado' && (
+                    {(enCurso.estado === 'aceptado' || enCurso.fotos_recibo.length === 0) && (
                       <>
                         {(enCurso.fotos_recibo?.length ?? 0) === 0 ? (
                           <>
@@ -826,10 +837,10 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       </>
                     )}
 
-                    {enCurso.estado === 'en_ruta' && (
+                    {enCurso.estado === 'en_ruta' && enCurso.fotos_recibo.length > 0 && (
                       <>
                         <div className="dlv-phase-badge-ok">
-                          <span>✓ Fase 1 completada · En camino al almacén de recepción</span>
+                          <span>✓ Recogida registrada · Entrega pendiente</span>
                         </div>
                         <button
                           type="button"
@@ -875,13 +886,15 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                         </button>
                       )}
 
-                      <button
+                      {!tieneEvidenciaDelivery(enCurso) && <button
                         type="button"
                         className="dlv-btn-subtle dlv-btn-subtle-danger"
                         onClick={() => setAccion({ tipo: 'cancelar', clave: claveDelivery(enCurso) })}
                       >
                         ✕ Desasignar / Cancelar
-                      </button>
+                      </button>}
+                      {tieneEvidenciaDelivery(enCurso) && <small>Pedido con evidencias registradas.</small>}
+                      <LiberarPedidoAdmin pedido={enCurso} onHecho={() => void reload()} />
 
                       {!esRetiroAlmacen(enCurso) && (
                         <button
@@ -1015,20 +1028,14 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                             <button
                               type="button"
                               className="dlv-btn-tomar-viaje"
-                              disabled={!!ocupado || (!!enCurso && enCurso.pedido_id !== p.pedido_id)}
+                              disabled={!!ocupado}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                if (enCurso && enCurso.pedido_id !== p.pedido_id) {
-                                  toast('Tienes un pedido activo. Finaliza o desasigna tu carrera actual antes de tomar otro.', 'warning');
-                                  return;
-                                }
                                 setConfirmarToma(p);
                               }}
                             >
                               <span>
-                                {enCurso && enCurso.pedido_id !== p.pedido_id
-                                  ? '⚠️ Carrera activa en curso'
-                                  : 'Aceptar pedido…'}
+                                Aceptar pedido…
                               </span>
                             </button>
                           )}
@@ -1180,6 +1187,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
       {comprobanteDe && <ComprobantePago p={comprobanteDe} onClose={() => setComprobanteDe(null)} />}
       {chatDe && <ChatDeliveryModal pedido={chatDe} onClose={() => setChatDe(null)} />}
+      {planificando && <PlanificarRecorrido disponibles={pedidosDisponibles.map(f => f.p)} propios={propios} yo={yo} provs={provs} lugares={lugares}
+        onClose={() => setPlanificando(false)} onHecho={() => { setPlanificando(false); setRutaClave(null); void reload().then(() => setModoConduccion(true)); }} />}
       {confirmarToma && <ConfirmDialog title="Aceptar pedido" confirmText="Confirmar y ponerme en camino"
         message={<><strong>{ocDe(confirmarToma)}</strong><p>Recoger en {esRetiroAlmacen(confirmarToma) ? ALMACEN_RETIRO : confirmarToma.proveedor_nombre || 'Proveedor'}.</p><p>Este pedido quedará a tu cargo.</p></>}
         onCancel={() => setConfirmarToma(null)} onConfirm={() => { const p = confirmarToma; setConfirmarToma(null); void tomar(p); }} />}
@@ -1234,6 +1243,7 @@ function FormCancelar({ p, quien, onCancel, onHecho }: {
   async function guardar(e: FormEvent) {
     e.preventDefault();
     if (!p.pedido_id) return;
+    if (tieneEvidenciaDelivery(p)) { toast('Este pedido tiene evidencias registradas y no se puede cancelar.', 'error'); return; }
     if (!motivo) { toast('Elige el motivo.', 'error'); return; }
     if (esOtro && !detalle.trim()) { toast('Escribe cuál es el motivo.', 'error'); return; }
     setGuardando(true);

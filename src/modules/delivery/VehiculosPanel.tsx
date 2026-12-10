@@ -292,7 +292,7 @@ export function CambiarVehiculoModal({ pedido, canal, canWrite = true, onClose, 
         <div className="dlv-veh-body" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: '.6rem' }}>
             <p className="muted" style={{ margin: 0 }}>
-              Solo se puede cambiar a un vehículo <b>sin pedido en curso</b>. El chat, el historial y los eventos del pedido se conservan.
+              El cambio se aplica a <b>todos los pedidos en curso del conductor en esta flota</b>. El vehículo elegido debe estar libre. Se conservan las fotos, el chat y el historial de cada pedido.
             </p>
             {canWrite && (
               <button type="button" className="btn btn-primary btn-sm" style={{ flexShrink: 0 }} onClick={() => setCreando(true)}>

@@ -43,6 +43,7 @@ export interface EventoDelivery { at: string; evento: string; actor?: string | n
 
 /** Una fila de `delivery_pedidos_listado`: la OC con su toma (si la hay). */
 export interface PedidoDelivery {
+  evidencia_registrada_en?: string | null;
   orden_id: string;
   /** Compatibilidad MGG */
   tipo?: TipoDelivery;

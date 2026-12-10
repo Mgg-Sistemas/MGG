@@ -70,6 +70,8 @@ export async function listPedidosDelivery(incluirCerrados = false, canal: CanalD
   // Intentar leer fotos de la factura si la base tiene delivery_fotos_factura
   const conPedido = Array.from(new Set(pedidos.map((p) => p.pedido_id).filter((x): x is string => !!x)));
   if (conPedido.length) {
+    const { data: protecciones } = await supabase.from('delivery_pedidos').select('id,evidencia_registrada_en').in('id', conPedido);
+    for (const p of pedidos) p.evidencia_registrada_en = protecciones?.find(x => x.id === p.pedido_id)?.evidencia_registrada_en ?? null;
     try {
       const { data: facs } = await supabase.rpc('delivery_fotos_factura', { p_pedido_ids: conPedido });
       if (facs && Array.isArray(facs)) {
@@ -113,8 +115,20 @@ export async function listPedidosDelivery(incluirCerrados = false, canal: CanalD
  */
 export async function tomarPedido(ordenId: string, origen: OrigenDelivery | TipoDelivery = 'compra'): Promise<void> {
   const tipo: TipoDelivery = origen === 'almacen' || origen === 'retiro_almacen' ? 'retiro_almacen' : 'oc';
-  const { error } = await supabase.rpc('delivery_tomar', { p_orden_id: ordenId, p_tipo: tipo });
+  const { error } = await supabase.rpc('delivery_tomar_recorrido', { p_pedidos: [{ orden_id: ordenId, tipo }] });
   if (error) throw err(error, 'No se pudo aceptar el pedido.');
+}
+
+export async function tomarRecorrido(pedidos: PedidoDelivery[]): Promise<void> {
+  const { error } = await supabase.rpc('delivery_tomar_recorrido', { p_pedidos: pedidos.map(p => ({
+    orden_id: p.orden_id, pedido_id: p.pedido_id, tipo: p.origen === 'almacen' || p.tipo === 'retiro_almacen' ? 'retiro_almacen' : 'oc',
+  })) });
+  if (error) throw err(error, 'No se pudo confirmar el recorrido.');
+}
+
+export async function liberarPedidoAdmin(pedidoId: string, motivo: string): Promise<void> {
+  const { error } = await supabase.rpc('delivery_liberar_admin', { p_pedido_id: pedidoId, p_motivo: motivo });
+  if (error) throw err(error, 'No se pudo liberar el pedido.');
 }
 
 /** 02/11/2026: «No disponible» con motivo (queda guardado; el pedido sigue libre para los demás). */

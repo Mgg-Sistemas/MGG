@@ -1166,3 +1166,11 @@
 .dlv-drive-tiempos summary::-webkit-details-marker { display: none; }
 .dlv-drive-ayuda summary { gap: .35rem; }
 .dlv-drive-tiempos details p { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0 0 8px; padding: 12px; background: #17212d; border: 1px solid #53677d; border-radius: 12px; font-size: .85rem; color: #fff; }
+
+.dlv-plan-abrir { width: 100%; min-height: 48px; margin-bottom: .8rem; }
+.dlv-plan-selector, .dlv-planificar { display: grid; gap: .8rem; margin-bottom: .8rem; }
+.dlv-plan-opcion { display: flex; align-items: center; gap: .8rem; padding: .7rem; border: 1px solid var(--border); border-radius: 10px; min-height: 48px; }
+.dlv-plan-opcion input { width: 22px; height: 22px; flex-shrink: 0; }
+.dlv-planificar small { display: block; color: var(--text-muted); margin: .25rem 0; }
+.dlv-planificar li { margin-bottom: .65rem; }
+.dlv-planificar > .btn-primary { min-height: 48px; font-size: .95rem; white-space: normal; }
