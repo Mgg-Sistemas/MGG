@@ -635,6 +635,9 @@ export interface RetencionPracticada {
   facturaAfectadaNro?: string | null;
   /** Monto total de la compra o factura con IVA incluido (PA 049). */
   facturaTotal?: number | null;
+  /** IVA del documento, independiente del impuesto causado de la retención. */
+  ivaDocumento?: number | null;
+  claseOperacion?: string | null;
   /** Compras sin derecho a crédito fiscal o monto exento (PA 049). */
   exento?: number | null;
   /** Monto manual «sin derecho a crédito IVA» (dato interno; no es un concepto literal del Art. 18.8). */
@@ -732,6 +735,8 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
     tipoDocumento: tipoDocRaw === 'nota_debito' || tipoDocRaw === 'nota_credito' ? tipoDocRaw : (tipoDocRaw === 'factura' ? 'factura' : null),
     facturaAfectadaNro: texto(facturaAfectadaRaw),
     facturaTotal: facturaTotalRaw == null ? null : n(facturaTotalRaw),
+    ivaDocumento: (r.monto_iva_documento ?? r.iva_monto ?? doc?.iva_monto) == null ? null : n(r.monto_iva_documento ?? r.iva_monto ?? doc?.iva_monto),
+    claseOperacion: texto(r.clase_operacion),
     exento: exentoRaw == null ? null : n(exentoRaw),
     sinDerechoCreditoIva: (r.monto_sin_derecho_credito_iva ?? doc?.monto_sin_derecho_credito_iva) == null
       ? null : n(r.monto_sin_derecho_credito_iva ?? doc?.monto_sin_derecho_credito_iva),
@@ -742,12 +747,12 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
     numeroOrigen: r.numero_origen === 'sistema' || r.numero_origen === 'dado' ? r.numero_origen : null,
     operacionNumero: r.operacion_numero == null ? null : n(r.operacion_numero),
     conceptoId: texto(r.concepto_id) ?? (r.concepto_codigo ? `${r.concepto_codigo}${(r.sujeto ?? doc?.sujeto) ? `:${r.sujeto ?? doc?.sujeto}` : ''}` : null),
-    conceptoNombre: texto(r.concepto_nombre ?? r.concepto),
+    conceptoNombre: texto(r.concepto_nombre ?? r.concepto_literal ?? r.concepto),
     moneda, tasa,
     baseImponible: n(r.base_imponible ?? r.base),
     baseBs: r.base_bs == null ? null : n(r.base_bs),
     alicuota: n(r.alicuota ?? r.iva_alicuota ?? doc?.iva_alicuota),
-    impuesto: n(r.impuesto ?? r.iva_monto ?? doc?.iva_monto ?? r.monto_iva_documento),
+    impuesto: n(r.impuesto ?? r.iva_monto ?? r.monto_iva_documento ?? doc?.iva_monto),
     impuestoCausado: impCausadoRaw == null ? null : n(impCausadoRaw),
     porcentaje: n(r.porcentaje),
     sustraendo: n(r.sustraendo),
@@ -1027,6 +1032,12 @@ export interface NuevaRetencion {
   tasa?: number | null;
   /** Total real de la factura o nota de débito (Art. 18.8), distinto de la base si aplica. */
   facturaTotal?: number | null;
+  exento?: number | null;
+  ivaDocumento?: number | null;
+  claseOperacion?: string | null;
+  tipoDocumento?: 'factura' | 'nota_debito' | 'nota_credito';
+  facturaAfectadaNro?: string | null;
+  operacionNumero?: number | null;
   baseImponible: number;
   alicuota?: number;
   impuesto?: number;
@@ -1104,6 +1115,15 @@ export function filaMggDeNueva(input: NuevaRetencion, numero: { entero: number |
     concepto_nombre: input.conceptoNombre?.trim() || null,
     moneda: input.moneda || 'Bs',
     tasa: input.tasa ?? null,
+    ...(input.facturaTotal != null ? { monto_total_documento: r2(input.facturaTotal) } : {}),
+    ...(input.exento != null ? { monto_exento: r2(input.exento) } : {}),
+    ...(input.ivaDocumento != null ? { monto_iva_documento: r2(input.ivaDocumento) } : {}),
+    ...(input.impuestoCausado != null ? { impuesto_causado: r2(input.impuestoCausado) } : {}),
+    ...(input.sinDerechoCreditoIva != null ? { monto_sin_derecho_credito_iva: r2(input.sinDerechoCreditoIva) } : {}),
+    ...(input.tipoDocumento ? { documento_tipo: input.tipoDocumento } : {}),
+    ...(input.facturaAfectadaNro != null ? { documento_afectado: input.facturaAfectadaNro } : {}),
+    ...(input.operacionNumero != null ? { operacion_numero: input.operacionNumero } : {}),
+    ...(input.claseOperacion ? { clase_operacion: input.claseOperacion } : {}),
     base_imponible: r2(input.baseImponible),
     alicuota: input.alicuota != null ? r2(n(input.alicuota)) : 0,
     impuesto: input.impuesto != null ? r2(n(input.impuesto)) : 0,
@@ -1384,7 +1404,8 @@ export async function corregirBaseRetencion(id: string, datos: DatosCorreccionRe
     const patchMgg: Record<string, unknown> = {
       base_imponible: datos.base,
       monto_retenido: datos.monto,
-      ...(datos.ivaMonto !== undefined ? { impuesto: datos.ivaMonto ?? 0 } : {}),
+      ...(datos.ivaMonto !== undefined ? { impuesto: datos.ivaMonto ?? 0, monto_iva_documento: datos.ivaMonto } : {}),
+      ...(datos.impuestoCausado !== undefined ? { impuesto_causado: datos.impuestoCausado } : {}),
       ...(datos.ivaAlicuota !== undefined ? { alicuota: datos.ivaAlicuota ?? 0 } : {}),
       ...(tieneUpdatedAt ? { updated_at: ahora } : {}),
     };

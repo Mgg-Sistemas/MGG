@@ -143,7 +143,15 @@ export function aFormato(r: Record<string, unknown>): FormatoGuardado {
   const rotulos = ((r.rotulos ?? def.rotulos) as Record<string, string> | null) ?? null;
   const rawCols = Array.isArray(r.columnas) ? (r.columnas as ColumnaFormato[]) : Array.isArray(def.columnas) ? (def.columnas as ColumnaFormato[]) : null;
   const columnas = rawCols
-    ? rawCols.map((c) => ({ ...c, campo: normalizarCampoDesdeBd(String(c.campo ?? ''), impNorm) }))
+    ? rawCols.map((c) => {
+      const campo = String(c.campo ?? '');
+      const identidad = (c as ColumnaFormato & { campo_ui?: string }).campo_ui;
+      // Dos columnas pueden compartir un alias en esquemas antiguos. Conservar su
+      // identidad, sin aceptar una asociación ajena al catálogo de equivalencias.
+      const canonico = identidad && ALIAS_CAMPO_MGG[identidad]?.includes(campo)
+        ? identidad : normalizarCampoDesdeBd(campo, impNorm);
+      return { ...c, campo: canonico };
+    })
     : null;
   return {
     id: String(r.id ?? r.formato_id ?? ''), impuestoClave: impNorm, documento: String(r.documento ?? DOCUMENTO_COMPROBANTE),
@@ -173,7 +181,7 @@ export async function formatoVigente(impuestoClave: string | null, documento: st
   const { data, error } = await supabase.rpc('retencion_formato_vigente', { p_impuesto: impuestoClave ?? '', p_documento: documento, p_fecha: fecha });
   if (!error) {
     const fila = Array.isArray(data) ? data[0] : data;
-    if (fila) return aFormato(fila as Record<string, unknown>);
+    if (fila) return aFormato({ impuesto: impuestoClave, ...(fila as Record<string, unknown>) });
   }
   // En MGG v2 `impuesto` va en minúsculas (`iva`, `islr`, `municipal`, `regional`, `igtf`) o puede faltar la RPC.
   if (impuestoClave) {
@@ -181,7 +189,7 @@ export async function formatoVigente(impuestoClave: string | null, documento: st
     const res2 = await supabase.rpc('retencion_formato_vigente', { p_impuesto: impMgg, p_documento: documento, p_fecha: fecha });
     if (!res2.error) {
       const fila2 = Array.isArray(res2.data) ? res2.data[0] : res2.data;
-      if (fila2) return aFormato(fila2 as Record<string, unknown>);
+      if (fila2) return aFormato({ impuesto: impMgg, ...(fila2 as Record<string, unknown>) });
     }
     const claveNorm = impuestoClave.toUpperCase() === 'REGIONAL' ? 'ESTADAL' : impuestoClave.toUpperCase();
     const todos = await listFormatos(documento).catch(() => [] as FormatoGuardado[]);
@@ -276,6 +284,7 @@ function armarDefinicionMgg(c: ContenidoFormato, camposImprimibles: Set<string>)
     const match = candidatos.find((cand) => camposImprimibles.has(cand)) ?? x.campo;
     return {
       campo: match,
+      campo_ui: x.campo,
       rotulo: x.rotulo.trim() || x.campo,
       visible: x.visible,
       orden: x.orden,

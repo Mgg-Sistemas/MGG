@@ -25,9 +25,9 @@ vi.mock('./disponibilidad', () => ({
   columnaDisponible: async (t: string, c: string) => !faltanCols.has(`${t}.${c}`),
 }));
 
-import { aplicarFormato, columnasCatalogo, columnasFabrica, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
+import { aplicarFormato, columnasCatalogo, columnasFabrica, columnasParaEditar, faltaEnFormato, ROTULOS_FABRICA, textosFabrica } from './formatoComprobante';
 import { aFormato, corregirFormato, filaContenido, formatoParaImprimir, nuevaVersionFormato, volverAFabrica } from './formatos.repository';
-import { montoExentoColumna, montoSinDerechoColumna, valoresDeColumnas } from './comprobanteRetencionPdf';
+import { montoExentoColumna, montoSinDerechoColumna, totalesDeColumnas, valoresDeColumnas } from './comprobanteRetencionPdf';
 import { retencionDeMuestra } from './formatoMuestra';
 
 beforeEach(() => { cola.length = 0; llamadas.length = 0; rpc.mockReset(); conR8 = true; faltanCols.clear(); });
@@ -151,14 +151,14 @@ describe('formatos en la base (R8)', () => {
     expect(catIva).toMatchObject({ campo: 'concepto', visible: false });
   });
 
-  it('montoExentoColumna y montoSinDerechoColumna unifican exento y sinDerechoCreditoIva sin doble conteo', () => {
+  it('montoExentoColumna y montoSinDerechoColumna conservan ceros explícitos y no sustituyen un importe por otro', () => {
     expect(montoExentoColumna({ exento: 50, sinDerechoCreditoIva: 0 })).toBe(50);
-    expect(montoExentoColumna({ exento: 0, sinDerechoCreditoIva: 40 })).toBe(40);
-    expect(montoSinDerechoColumna({ exento: 50, sinDerechoCreditoIva: 0 })).toBe(50);
+    expect(montoExentoColumna({ exento: 0, sinDerechoCreditoIva: 40 })).toBe(0);
+    expect(montoSinDerechoColumna({ exento: 50, sinDerechoCreditoIva: 0 })).toBe(0);
     expect(montoSinDerechoColumna({ exento: 50, sinDerechoCreditoIva: 30 })).toBe(30);
     const muestra = retencionDeMuestra('iva', '2026-10-21');
     const v = valoresDeColumnas({ ...muestra, exento: 25, sinDerechoCreditoIva: 0 });
-    expect(v.sin_derecho).toBe('Bs 25,00');
+    expect(v.sin_derecho).toBe('Bs 0,00');
     expect(v.exento).toBe('Bs 25,00');
   });
 
@@ -263,4 +263,84 @@ describe('formatos en la base (R8)', () => {
     const leido = aFormato({ ...ins, id: 'mgg-mun-1' });
     expect(leido.columnas?.map((c) => c.campo)).toEqual(['operacion', 'actividad_codigo', 'monto']);
   });
+});
+
+
+describe('todas las columnas activables: guardar, recuperar e imprimir', () => {
+  const tipos = ['iva', 'islr', 'municipal', 'regional', 'igtf'] as const;
+  for (const tipo of tipos) {
+    for (const esquema of ['GT', 'MGG']) {
+      it(tipo + ' · ' + esquema + ': conserva identidad, orden, título y ancho de cada columna', async () => {
+        if (esquema === 'MGG') {
+          for (const col of ['columnas', 'desde', 'impuesto_clave', 'hasta']) faltanCols.add('retencion_formatos.' + col);
+          rpc.mockResolvedValue({ data: null, error: null });
+        }
+        if (esquema === 'MGG') cola.push({ data: null, error: null }, { data: null, error: null });
+        cola.push({ data: [{ id: 'muestra' }], error: null });
+        const columnas = columnasCatalogo(tipo).map((c, i) => ({ ...c, visible: true, rotulo: 'Personalizado ' + i, orden: 100 - i, ancho: 12 + i }));
+        await nuevaVersionFormato(tipo === 'regional' ? 'ESTADAL' : tipo.toUpperCase(), 'comprobante', '2026-12-10', 'Prueba columnas', { ...contenido, columnas });
+        const ins = llamadas.flatMap(l => l.metodos).find(m => m[0] === 'insert')?.[1] as Record<string, unknown>;
+        expect(ins).toBeTruthy();
+        const recuperado = aFormato({ ...ins, id: 'muestra' });
+        expect(recuperado.columnas).toEqual(columnas.map(c => expect.objectContaining(c)));
+        const aplicado = aplicarFormato(tipo, recuperado);
+        expect(aplicado.columnas.map(c => c.campo)).toEqual([...columnas].reverse().map(c => c.campo));
+        const valores = valoresDeColumnas({ ...retencionDeMuestra(tipo, '2026-12-10'), exento: 31, sinDerechoCreditoIva: 47, impuesto: 160, impuestoCausado: 23, contraparteActividadCodigo: 'ACT-77' });
+        for (const c of aplicado.columnas) expect(valores[c.campo], c.campo).toBeTypeOf('string');
+        expect(valores.exento).toBe('Bs 31,00');
+        expect(valores.sin_derecho).toBe('Bs 47,00');
+        expect(valores.actividad_codigo).toBe('ACT-77');
+        expect(valores.causado).toBe('Bs 23,00');
+        if (tipo === 'municipal') expect(valores.iva).toBe('Bs 160,00');
+      });
+    }
+    it(tipo + ': reactivar una columna conserva su personalización', () => {
+      const campo = columnasCatalogo(tipo).at(-1)!.campo;
+      const formato = { columnas: [{ campo, visible: false, rotulo: 'Título conservado', orden: 98, ancho: 21 }] };
+      const columnas = columnasParaEditar(tipo, formato);
+      expect(columnas.find(c => c.campo === campo)).toMatchObject(formato.columnas[0]);
+      const activadas = columnas.map(c => c.campo === campo ? { ...c, visible: true } : c);
+      expect(aplicarFormato(tipo, { columnas: activadas }).columnas.find(c => c.campo === campo)).toMatchObject({ campo, rotulo: 'Título conservado', orden: 98, ancho: 21 });
+    });
+  }
+  it('totales con columnas reordenadas usan los mismos importes enriquecidos, sin totalizar porcentajes', () => {
+    const r = { ...retencionDeMuestra('municipal', '2026-12-10'), tipoDocumento: 'nota_credito' as const, impuesto: 160, impuestoCausado: 21, exento: 31, sinDerechoCreditoIva: 0 };
+    const v = valoresDeColumnas(r);
+    expect(totalesDeColumnas(r, ['factura', 'iva', 'pct', 'base', 'exento', 'sin_derecho', 'monto'])).toEqual(['TOTAL RETENIDO', v.iva, '', v.base, v.exento, v.sin_derecho, v.monto]);
+  });
+  it('ISLR, estadal e IGTF mantienen el número de la nota en DOCUMENTO', () => {
+    for (const tipo of ['islr', 'regional', 'igtf'] as const) {
+      for (const tipoDocumento of ['nota_credito', 'nota_debito'] as const) {
+        expect(valoresDeColumnas({ ...retencionDeMuestra(tipo, '2026-12-10'), tipoDocumento, facturaNumero: 'NOTA-77' }).factura).toBe('NOTA-77');
+      }
+    }
+  });
+  it('el impuesto causado registrado en cero se imprime como cero', () => {
+    const r = { ...retencionDeMuestra('islr', '2026-12-10'), impuestoCausado: 0, impuesto: 160 };
+    expect(valoresDeColumnas(r).causado).toBe('Bs 0,00');
+    expect(montoExentoColumna({ exento: null, sinDerechoCreditoIva: 40 })).toBe(0);
+  });
+});
+
+it('ISLR legado usa el bruto del cálculo del módulo, nunca el IVA de la factura', () => {
+  const r = { ...retencionDeMuestra('islr', '2026-12-10'), baseImponible: 1000, porcentaje: 2, impuesto: 160, impuestoCausado: null, sustraendo: 5, montoRetenido: 15 };
+  expect(valoresDeColumnas(r).causado).toBe('Bs 20,00');
+  expect(valoresDeColumnas(r).monto).toBe('Bs 15,00');
+});
+
+it('una base parcial o un pago IGTF no sustituye al total de factura ausente', () => {
+  for (const tipo of ['islr', 'municipal', 'regional', 'igtf'] as const) {
+    expect(valoresDeColumnas({ ...retencionDeMuestra(tipo, '2026-12-10'), facturaTotal: null, impuesto: 0 }).total_factura).toBe('—');
+  }
+});
+
+it('la RPC vigente conserva el impuesto aunque su respuesta no lo incluya', async () => {
+  rpc.mockResolvedValueOnce({ data: [], error: null });
+  rpc.mockResolvedValueOnce({ data: [{ formato_id: 'iva', vigente_desde: '2026-12-10', definicion: { columnas: [
+    { campo: 'monto_exento', rotulo: 'SIN DERECHO', visible: true, orden: 1 },
+    { campo: 'impuesto', rotulo: 'IVA CAUSADO', visible: true, orden: 2 },
+  ] } }], error: null });
+  const f = await formatoParaImprimir('IVA', '2026-12-10', '2026-12-10');
+  expect(f?.impuestoClave).toBe('IVA');
+  expect(f?.columnas?.map(c => c.campo)).toEqual(['sin_derecho', 'iva']);
 });

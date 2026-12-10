@@ -159,10 +159,22 @@ export function aplicarFormato(tipo: TipoImpuesto, f: FormatoParaAplicar | null 
   for (const k of CLAVES_TEXTO) { const v = textoDe(f.textos?.[k]); if (v != null) textos[k] = v; }
   const rotulos = { ...ROTULOS_FABRICA };
   for (const k of Object.keys(ROTULOS_FABRICA)) { const v = textoDe(f.rotulos?.[k]); if (v != null && v.trim()) rotulos[k] = v; }
+  const columnas = columnasParaEditar(tipo, f).filter(c => c.visible);
+  return {
+    orientacion: f.orientacion === 'vertical' ? 'vertical' : 'horizontal',
+    soportePapel: f.soportePapel === 'forma_libre_preimpresa' ? 'forma_libre_preimpresa' : 'hoja_blanca_digital',
+    textos,
+    rotulos,
+    columnas: columnas.length ? columnas : fabricaCols,
+  };
+}
+
+/** Incluye las ocultas para conservar su configuración al volver a activarlas. */
+export function columnasParaEditar(tipo: TipoImpuesto, f: FormatoParaAplicar | null | undefined): ColumnaFormato[] {
   // Columnas: se toman las del formato que existan en el impuesto; las que el formato no nombra quedan como de fábrica.
   const catalogoCols = columnasCatalogo(tipo);
   const delFormato = new Map<string, Partial<ColumnaFormato>>();
-  for (const c of Array.isArray(f.columnas) ? f.columnas : []) {
+  for (const c of Array.isArray(f?.columnas) && !f?.deFabrica ? f.columnas : []) {
     const x = c as Record<string, unknown>;
     if (typeof x?.campo === 'string') delFormato.set(x.campo, {
       rotulo: textoDe(x.rotulo) ?? undefined,
@@ -176,15 +188,8 @@ export function aplicarFormato(tipo: TipoImpuesto, f: FormatoParaAplicar | null 
       const o = delFormato.get(c.campo);
       return o ? { ...c, rotulo: o.rotulo?.trim() || c.rotulo, visible: o.visible ?? c.visible, orden: o.orden ?? c.orden, ancho: o.ancho ?? null } : c;
     })
-    .filter((c) => c.visible)
     .sort((a, b) => a.orden - b.orden);
-  return {
-    orientacion: f.orientacion === 'vertical' ? 'vertical' : 'horizontal',
-    soportePapel: f.soportePapel === 'forma_libre_preimpresa' ? 'forma_libre_preimpresa' : 'hoja_blanca_digital',
-    textos,
-    rotulos,
-    columnas: columnas.length ? columnas : fabricaCols,
-  };
+  return columnas;
 }
 
 /** Lo que falta en una versión antes de guardarla; null si está bien. */

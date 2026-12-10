@@ -17,7 +17,7 @@ import {
   type ContenidoFormato, type FormatoGuardado,
 } from './formatos.repository';
 import {
-  CLAVES_TEXTO, NOMBRE_ROTULO, ROTULOS_FABRICA, aplicarFormato, columnasCatalogo, faltaEnFormato, textosFabrica,
+  CLAVES_TEXTO, NOMBRE_ROTULO, ROTULOS_FABRICA, columnasCatalogo, columnasParaEditar, faltaEnFormato, textosFabrica,
   type ColumnaFormato, type Orientacion,
 } from './formatoComprobante';
 import { retencionDeMuestra } from './formatoMuestra';
@@ -133,14 +133,10 @@ function EditorFormato({ edicion, hoy, onClose, onHecho }: { edicion: Edicion; h
   const [textos, setTextos] = useState<Record<string, string>>(() => Object.fromEntries(CLAVES_TEXTO.map((k) => [k, String(base?.textos?.[k] ?? '')])));
   const [rotulos, setRotulos] = useState<Record<string, string>>(() => Object.fromEntries(Object.keys(ROTULOS_FABRICA).map((k) => [k, String(base?.rotulos?.[k] ?? '')])));
   const [columnas, setColumnas] = useState<FilaColumna[]>(() => {
-    const aplicado = aplicarFormato(imp.tipo, base);
-    const propias = new Map(aplicado.columnas.map((c) => [c.campo, c]));
-    return columnasCatalogo(imp.tipo)
-      .map((c) => {
-        const p = propias.get(c.campo);
-        return { campo: c.campo, rotulo: p?.rotulo ?? c.rotulo, visible: !!p, orden: String(p?.orden ?? c.orden), ancho: p?.ancho ? numeroATexto(p.ancho) : '' };
-      })
-      .sort((a, b) => Number(a.orden) - Number(b.orden));
+    return columnasParaEditar(imp.tipo, base).map(c => ({
+      campo: c.campo, rotulo: c.rotulo, visible: c.visible,
+      orden: String(c.orden), ancho: c.ancho ? numeroATexto(c.ancho) : '',
+    }));
   });
   const [dragIdx, setDragIdx] = useState<number | null>(null);
   const [dropIdx, setDropIdx] = useState<number | null>(null);

@@ -312,14 +312,14 @@ describe('aislamiento multi-empresa de logos institucionales', () => {
 });
 
 describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto 1808)', () => {
-  it('en ISLR sustituye descripciones de partida como "MANO DE OBRA" por el concepto fiscal oficial', () => {
+  it('conserva el concepto registrado sin deducir otra categoría', () => {
     const r = retencion({ tipo: 'islr', conceptoNombre: 'MANO DE OBRA' });
-    expect(conceptoFiscalPdf(r)).toBe('Servicios (contratistas y subcontratistas)');
+    expect(conceptoFiscalPdf(r)).toBe('MANO DE OBRA');
   });
 
-  it('en ISLR si viene null o vacío usa Servicios (contratistas y subcontratistas)', () => {
+  it('si falta el concepto muestra dato no disponible', () => {
     const r = retencion({ tipo: 'islr', conceptoNombre: null });
-    expect(conceptoFiscalPdf(r)).toBe('Servicios (contratistas y subcontratistas)');
+    expect(conceptoFiscalPdf(r)).toBe('—');
   });
 
   it('en ISLR respeta un concepto fiscal formal existente', () => {
@@ -327,9 +327,9 @@ describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto
     expect(conceptoFiscalPdf(r)).toBe('Honorarios profesionales');
   });
 
-  it('en IVA usa el concepto propio o SERVICIOS por defecto', () => {
+  it('en IVA usa el concepto propio o indica que falta', () => {
     const r1 = retencion({ tipo: 'iva', conceptoNombre: null });
-    expect(conceptoFiscalPdf(r1)).toBe('SERVICIOS');
+    expect(conceptoFiscalPdf(r1)).toBe('—');
     const r2 = retencion({ tipo: 'iva', conceptoNombre: 'COMPRAS' });
     expect(conceptoFiscalPdf(r2)).toBe('COMPRAS');
   });

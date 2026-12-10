@@ -266,10 +266,10 @@ describe('esquema MGG end-to-end con disponibilidad real', () => {
 
   it('corregirBaseRetencion en MGG actualiza base_imponible y monto_retenido sin columnas de GT', async () => {
     encolar('retenciones', { data: [{ id: 'ret-1' }], error: null });
-    await corregirBaseRetencion('ret-1', { base: 500, monto: 10, ivaMonto: 80, ivaAlicuota: 16 });
+    await corregirBaseRetencion('ret-1', { base: 500, monto: 10, ivaMonto: 80, ivaAlicuota: 16, impuestoCausado: 10 });
     const up = llamadas.find((l) => l.tabla === 'retenciones' && l.metodos.some((m) => m[0] === 'update'));
     const patch = up?.metodos.find((m) => m[0] === 'update')?.[1] as Record<string, unknown>;
-    expect(patch).toEqual({ base_imponible: 500, monto_retenido: 10, impuesto: 80, alicuota: 16 });
+    expect(patch).toEqual({ base_imponible: 500, monto_retenido: 10, impuesto: 80, monto_iva_documento: 80, impuesto_causado: 10, alicuota: 16 });
   });
 
   it('guardarConfigRetencion omite retiene_municipal y retiene_estadal en retencion_config cuando faltan', async () => {
