@@ -1162,4 +1162,6 @@
 .dlv-drive-tiempos > strong { grid-column: 1; font-size: 1.08rem; line-height: 1.3; color: var(--text); }
 .dlv-drive-tiempos details { grid-column: 2; grid-row: 1 / 4; align-self: center; }
 .dlv-drive-tiempos summary { cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; font-size: 1.25rem; }
+.dlv-drive-tiempos summary::-webkit-details-marker { display: none; }
+.dlv-drive-ayuda summary { gap: .35rem; }
 .dlv-drive-tiempos details p { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0 0 8px; padding: 12px; background: #17212d; border: 1px solid #53677d; border-radius: 12px; font-size: .85rem; color: #fff; }

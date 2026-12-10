@@ -7,6 +7,7 @@ import { maniobraSuperada, type ComandoNavegacion } from './navegacion';
 import { useComandosVoz } from './useComandosVoz';
 import type { PosicionGps } from './usePosicionGps';
 import { gpsReciente } from './gpsNavegacion';
+import { IconoAyuda } from './IconoAyuda';
 
 export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, onAbrirGoogleMaps, onActualizarGps }: {
   pedido: PedidoDelivery; yo: (PuntoMapa & { precision?: number | null; t?: number }) | null;
@@ -147,7 +148,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
           <small>Tiempo estimado</small>
           <strong>Sin tráfico: {duracionTxt(ruta.segundos)}</strong>
           <strong>Con tráfico: {duracionTxt(ruta.segundos * 1.5)}*</strong>
-          <details><summary aria-label="Información del tiempo estimado">ⓘ</summary><p>*Con tráfico es un escenario orientativo de 50 % más de tiempo, no una medición de congestión. Estos tiempos de recorrido no son el tiempo transcurrido del pedido.</p></details>
+          <details><summary aria-label="Información del tiempo estimado" title="Ayuda sobre el tiempo estimado"><IconoAyuda /></summary><p>*Con tráfico es un escenario orientativo de 50 % más de tiempo, no una medición de congestión. Estos tiempos de recorrido no son el tiempo transcurrido del pedido.</p></details>
         </div>}</div>
       <div className="dlv-drive-actions">
         <button type="button" className={`dlv-drive-btn ${voz ? 'on' : ''}`} aria-pressed={voz} onClick={() => { if (voz) { hablaId.current++; window.speechSynthesis?.cancel(); setHablando(false); } setVoz(v => !v); }}>🔊 Indicaciones {voz ? 'sí' : 'no'}</button>
@@ -162,7 +163,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
           onClick={() => { terminarPulsacion(); if (pulsacionLarga.current) { pulsacionLarga.current = false; return; } comandos.alternar(); }}>🎙 {comandos.activo ? (comandos.escuchando ? 'Escuchando' : 'Micrófono en pausa') : 'Activar comandos'}</button>
         <div className="dlv-drive-command-buttons"><button type="button" className="dlv-drive-btn" title="Ubícame · requiere ubicación" disabled={trabajando} onClick={() => void ejecutar('ubicame')}>Ubícame <span aria-hidden="true">📍</span></button><button type="button" className="dlv-drive-btn" title="Recalcula · requiere ubicación y conexión" disabled={trabajando} onClick={() => void ejecutar('recalcula')}>Recalcula <span aria-hidden="true">📍🌐</span></button><button type="button" className="dlv-drive-btn" title="Repite la indicación en voz alta" onClick={() => void ejecutar('repite')}>Repite <span aria-hidden="true">🔊</span></button><button type="button" className="dlv-drive-btn" title="Abre Google Maps · requiere conexión" onClick={() => void ejecutar('maps')}>Maps <span aria-hidden="true">↗🌐</span></button></div>
         <small>{comandos.error || (!comandos.disponible ? 'Voz no disponible. Usa los botones.' : '')}</small>
-        <details className="dlv-drive-ayuda"><summary>ⓘ Comandos</summary><dl>
+        <details className="dlv-drive-ayuda"><summary><IconoAyuda /> Comandos</summary><dl>
           <div><dt>Ubícame 📍</dt><dd>GPS y centrarte.</dd></div>
           <div><dt>Recalcula 🌐</dt><dd>Nueva ruta a la próxima parada.</dd></div>
           <div><dt>Repite 🔊</dt><dd>Escuchar indicación.</dd></div>

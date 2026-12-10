@@ -36,6 +36,7 @@ import {
 import { useAtencionesDelivery, crearAtencion } from './atenciones.repository';
 import { AtencionesDelivery } from './AtencionesDelivery';
 import { DURACIONES_ATENCION } from './atenciones';
+import { IconoAyuda } from './IconoAyuda';
 const ZOOM_INICIAL = 13;
 
 /** Pin ergonómico de controlador: badge compacto con código M-01 e ícono, sin textos largos que se solapen */
@@ -600,7 +601,7 @@ export function DeliveryMapa({
           : 'Servicio vial no disponible · línea aproximada, no navegable')
           : paradasPedido.length >= 2 ? 'Calculando ruta…' : 'Faltan coordenadas para calcular el recorrido completo.'}</span>
         {rutaPedido?.resumenVia && <span>Vía {rutaPedido.resumenVia}</span>}
-        <small>{paradasPedido.map(p => p.tipo === 'yo' ? 'Conductor' : p.nombre).join(' → ')}</small><details><summary>ⓘ Tiempo estimado</summary><small>*Con tráfico: escenario orientativo de 50 % más de tiempo, no congestión medida. No es el tiempo transcurrido del pedido.</small></details>
+        <small>{paradasPedido.map(p => p.tipo === 'yo' ? 'Conductor' : p.nombre).join(' → ')}</small><details><summary><IconoAyuda /> Tiempo estimado</summary><small>*Con tráfico: escenario orientativo de 50 % más de tiempo, no congestión medida. No es el tiempo transcurrido del pedido.</small></details>
         {paradasPedido.length >= 2 && <a className="dlv-map-tool-btn"
           href={urlGoogleMapsRuta(paradasPedido.map(p => p.punto), true) ?? undefined}
           target="_blank" rel="noopener noreferrer">🧭 Abrir navegación</a>}
