@@ -3391,7 +3391,12 @@ function OrdenDetailModal({
   // Tasa BCV del día para el «💬 WhatsApp para pagar»: el monto también sale en Bs (29-10-2026).
   const [tasaHoyBs, setTasaHoyBs] = useState<number | null>(null);
   useEffect(() => {
-    getTasaHoy().then((t) => setTasaHoyBs(Number(t.usd) > 0 ? Number(t.usd) : null)).catch(() => { /* sin tasa: no sale la línea en Bs */ });
+    const cargarTasa = () => {
+      getTasaHoy().then((t) => setTasaHoyBs(Number(t.usd) > 0 ? Number(t.usd) : null)).catch(() => { /* sin tasa: no sale la línea en Bs */ });
+    };
+    cargarTasa();
+    window.addEventListener('mgg:tasas', cargarTasa);
+    return () => window.removeEventListener('mgg:tasas', cargarTasa);
   }, []);
   function abrirEdicionCant() {
     const d: Record<string, string> = {};
@@ -3482,12 +3487,15 @@ function OrdenDetailModal({
   // 04-11-2026 (pedido de la administradora): el de pagar también lleva las cotizaciones;
   // 07-12-2026: ofrece versión larga (completa) y versión corta, indicando SP + OC en ambas.
   const textoPagoVersiones = async () => {
-    const cots = await cotizacionesMsg();
+    const [cots, tasaAct] = await Promise.all([
+      cotizacionesMsg(),
+      getTasaHoy().then((t) => (Number(t.usd) > 0 ? Number(t.usd) : tasaHoyBs)).catch(() => tasaHoyBs),
+    ]);
     const prov = nombreProveedorMsg();
     const pers = personasMsg();
     return {
-      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaHoyBs, cotizaciones: cots, version: 'larga' }),
-      corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaHoyBs, cotizaciones: cots, version: 'corta' }),
+      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones: cots, version: 'larga' }),
+      corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones: cots, version: 'corta' }),
     };
   };
   const textoAprobacion = async () =>
