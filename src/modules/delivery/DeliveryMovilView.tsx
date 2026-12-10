@@ -1188,6 +1188,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
       {comprobanteDe && <ComprobantePago p={comprobanteDe} onClose={() => setComprobanteDe(null)} />}
       {chatDe && <ChatDeliveryModal pedido={chatDe} onClose={() => setChatDe(null)} />}
       {planificando && <PlanificarRecorrido disponibles={pedidosDisponibles.map(f => f.p)} propios={propios} yo={yo} provs={provs} lugares={lugares}
+        onUbicar={async () => { const pos=await gps.actualizar(); setUbicacionSolicitada(pos); return pos; }}
         onClose={() => setPlanificando(false)} onHecho={() => { setPlanificando(false); setRutaClave(null); void reload().then(() => setModoConduccion(true)); }} />}
       {confirmarToma && <ConfirmDialog title="Aceptar pedido" confirmText="Confirmar y ponerme en camino"
         message={<><strong>{ocDe(confirmarToma)}</strong><p>Recoger en {esRetiroAlmacen(confirmarToma) ? ALMACEN_RETIRO : confirmarToma.proveedor_nombre || 'Proveedor'}.</p><p>Este pedido quedará a tu cargo.</p></>}
