@@ -659,9 +659,11 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   const cambioTexto = cambiaTexto(o, input) || cambiaSolicitud;
   const notaEditada = input.notas !== undefined && (input.notas?.trim() || '') !== (o.notas?.trim() || '');
   const estaPorPagar = o.estado === 'confirmada_metodo' || o.estado === 'oc_aprobada';
+  const ofertaDetalleCambia = input.oferta_detalle !== undefined
+    && JSON.stringify(input.oferta_detalle ?? null) !== JSON.stringify(o.oferta_detalle ?? null);
   const sinOtrosCambios = !hayCambiosMateriales(o, input) && !cambiaSolicitud
     && !cambiaTexto(o, { ...input, notas: undefined }) && ajusteMotivoOc === (o.ajuste_motivo ?? null)
-    && input.retencionMomento === undefined && input.retenciones === undefined;
+    && input.retencionMomento === undefined && input.retenciones === undefined && !ofertaDetalleCambia;
   if (estaPorPagar && notaEditada && sinOtrosCambios) {
     const { data, error } = await supabase.from(TABLE).update({
       notas: input.notas?.trim() || null,
@@ -674,7 +676,7 @@ export async function actualizarOc(o: Orden, input: EditarOcInput, actorEmail: s
   // también es algo que vale la pena guardar: abrir y guardar la repara sin reabrirla.
   const totalDesfasado = Math.abs(total - (Number(o.total) || 0)) > 0.005;
   const retCambiada = input.retencionMomento !== undefined || input.retenciones !== undefined;
-  if (!cambioMaterial && !cambioTexto && !totalDesfasado && !retCambiada) return o; // nada que guardar: sin evento
+  if (!cambioMaterial && !cambioTexto && !totalDesfasado && !retCambiada && !ofertaDetalleCambia) return o; // nada que guardar: sin evento
   const reabre = cambiaProveedor || (o.estado === 'confirmada_metodo' && cambioMaterial);
   const evento = reabre ? 'oc_reabierta_edicion'
     : (cambioMaterial || totalDesfasado || cambianNombres(o, input) || cambiaSolicitud) ? 'oc_editada'

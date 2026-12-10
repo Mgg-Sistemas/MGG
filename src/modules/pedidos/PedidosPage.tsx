@@ -5170,6 +5170,13 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
     setTasaAplicada(r);
     toast(`Precios ${dividir ? 'divididos entre' : 'multiplicados por'} la tasa ${r.toLocaleString('es-VE')}`, 'info');
   }
+  function fijarSoloTasa() {
+    const tNueva = Number(tasaConv.replace(',', '.')) || 0;
+    if (tNueva <= 0) { setError('Indica una nueva tasa válida (> 0).'); return; }
+    setTasaBase(String(tNueva));
+    setTasaAplicada(tNueva);
+    toast(`Tasa ${tNueva.toLocaleString('es-VE')} fijada sin alterar precios · presiona Guardar cambios`, 'info');
+  }
 
   // Retención editable en «Confirmada pagar» (oc_aprobada)
   const esConfirmadaPagar = orden.estado === 'oc_aprobada';
@@ -5406,6 +5413,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
         <input className="input mono" type="number" min={0} step="any" style={{ width: 95, padding: '.2rem .4rem', height: 'auto' }}
           value={tasaConv} onChange={(e) => setTasaConv(e.target.value)} placeholder="1100" disabled={saving} title="Nueva tasa a aplicar" />
         <button type="button" className="btn btn-sm btn-primary" onClick={recalcularPorCambioTasa} disabled={saving} title="Recalcula los precios en $ manteniendo el monto en Bs (precio × tasa anterior ÷ nueva tasa)">✓ Aplicar tasa</button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={fijarSoloTasa} disabled={saving} title="Guarda esta tasa en la OC sin alterar los precios unitarios actuales">📌 Solo fijar tasa</button>
         {tasaBcv > 0 && Number(tasaConv) !== tasaBcv && (
           <button type="button" className="btn btn-sm btn-ghost" onClick={() => setTasaConv(String(tasaBcv))} disabled={saving}>↻ Hoy ({tasaBcv.toLocaleString('es-VE')})</button>
         )}
