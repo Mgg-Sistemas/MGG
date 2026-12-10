@@ -287,8 +287,11 @@ export function textoOrdenPago(
       : `📌 *Se paga completo y luego se retiene* (neto tras retenciones: ${montoTxt(neto, mon)}${conBs(neto)})`);
   }
   const enBsRaw = lineaMontoBs(orden, opts?.tasaBs);
+  const tieneTasaOc = Number(orden.oferta_detalle?.tasa_oc) > 0;
   const enBs = esCorta && enBsRaw
-    ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV ')
+    ? (tieneTasaOc
+      ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*')
+      : enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV '))
     : enBsRaw;
   if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
   // Quién entrega (04-11-2026): solo en versión larga.

@@ -1618,6 +1618,8 @@ export interface CotizacionMoneda {
 export interface OfertaDetalle {
   /** EUR/USD original y las tasas usadas para llevarlo a USD a BCV. */
   cotizacion?: CotizacionMoneda | null;
+  /** Tasa aplicada manualmente al editar la OC (persiste al reabrir y en WhatsApp). */
+  tasa_oc?: number | null;
   marca?: string | null;
   modelo?: string | null;
   procedencia?: string | null;

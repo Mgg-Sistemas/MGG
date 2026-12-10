@@ -3487,9 +3487,12 @@ function OrdenDetailModal({
   // 04-11-2026 (pedido de la administradora): el de pagar también lleva las cotizaciones;
   // 07-12-2026: ofrece versión larga (completa) y versión corta, indicando SP + OC en ambas.
   const textoPagoVersiones = async () => {
+    const tasaOc = Number(o.oferta_detalle?.tasa_oc) > 0 ? Number(o.oferta_detalle?.tasa_oc) : null;
     const [cots, tasaAct] = await Promise.all([
       cotizacionesMsg(),
-      getTasaHoy().then((t) => (Number(t.usd) > 0 ? Number(t.usd) : tasaHoyBs)).catch(() => tasaHoyBs),
+      tasaOc != null
+        ? Promise.resolve(tasaOc)
+        : getTasaHoy().then((t) => (Number(t.usd) > 0 ? Number(t.usd) : tasaHoyBs)).catch(() => tasaHoyBs),
     ]);
     const prov = nombreProveedorMsg();
     const pers = personasMsg();
@@ -3498,8 +3501,10 @@ function OrdenDetailModal({
       corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones: cots, version: 'corta' }),
     };
   };
-  const textoAprobacion = async () =>
-    textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones: await cotizacionesMsg(), tasaBs: tasaHoyBs });
+  const textoAprobacion = async () => {
+    const tasaOc = Number(o.oferta_detalle?.tasa_oc) > 0 ? Number(o.oferta_detalle?.tasa_oc) : null;
+    return textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones: await cotizacionesMsg(), tasaBs: tasaOc ?? tasaHoyBs });
+  };
   // Abre la ventana «Avisar» (la de Combustible): se ve el mensaje y se elige copiarlo o mandarlo.
   const botonWhatsapp = (texto: () => string | Promise<string>, etiqueta: string, titulo: string, tituloVentana: string) => (
     <button type="button" className="btn btn-ghost" title={titulo} onClick={() => { void Promise.resolve(texto()).then((t) => setMensajeWs({ titulo: tituloVentana, texto: t })); }}>
@@ -5054,8 +5059,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const [descuentoStr, setDescuentoStr] = useState(orden.descuento_obtenido != null ? String(orden.descuento_obtenido) : '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tasaConv, setTasaConv] = useState('');
-  const [tasaBase, setTasaBase] = useState('');
+  const tasaGuardadaOc = Number(orden.oferta_detalle?.tasa_oc) > 0 ? Number(orden.oferta_detalle?.tasa_oc) : null;
+  const [tasaAplicada, setTasaAplicada] = useState<number | null>(tasaGuardadaOc);
+  const [tasaConv, setTasaConv] = useState(() => (tasaGuardadaOc ? String(tasaGuardadaOc) : ''));
+  const [tasaBase, setTasaBase] = useState(() => (tasaGuardadaOc ? String(tasaGuardadaOc) : ''));
   const [tasaBcv, setTasaBcv] = useState(0);
   useEffect(() => {
     getTasaHoy().then((t) => {
@@ -5082,6 +5089,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
       setDescuentoStr(nd > 0 ? String(nd) : '');
     }
     setTasaBase(String(tNueva));
+    setTasaAplicada(tNueva);
     toast(`Precios recalculados de tasa ${tAnt.toLocaleString('es-VE')} a ${tNueva.toLocaleString('es-VE')}`, 'success');
   }
   function convertirPreciosPorTasa(dividir: boolean) {
@@ -5096,6 +5104,8 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
       const nd = Math.round((dividir ? dNum / r : dNum * r) * 100) / 100;
       setDescuentoStr(nd > 0 ? String(nd) : '');
     }
+    setTasaBase(String(r));
+    setTasaAplicada(r);
     toast(`Precios ${dividir ? 'divididos entre' : 'multiplicados por'} la tasa ${r.toLocaleString('es-VE')}`, 'info');
   }
 
@@ -5218,7 +5228,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
     setError(null); setSaving(true);
     const baseFecha = orden.oc_aprobada_en ?? orden.oc_creada_en ?? orden.created_at ?? new Date().toISOString();
     const crNorm = cond === 'credito' ? normalizarCreditoDetalle(creditoDetalle, baseFecha) : null;
-    const nuevoOfertaDetalle = cond === 'credito'
+    const baseOfertaDetalle = cond === 'credito'
       ? { ...(orden.oferta_detalle ?? {}), credito: crNorm }
       : (() => {
           if (!orden.oferta_detalle) return null;
@@ -5226,6 +5236,9 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
           void _c;
           return Object.keys(rest).length ? rest : null;
         })();
+    const nuevoOfertaDetalle = tasaAplicada && tasaAplicada > 0
+      ? { ...(baseOfertaDetalle ?? {}), tasa_oc: tasaAplicada }
+      : baseOfertaDetalle;
     try {
       const guardada = await actualizarOc(orden, {
         items, condiciones_pago: cond || null, notas, proveedorId: proveedorId || null, descuentoObtenido: descuentoObt,
