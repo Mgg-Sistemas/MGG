@@ -16,6 +16,7 @@ import { etiquetaRetiroMotorizado } from './retiroMotorizado';
    combustible/mensajeMovimiento.ts). Solo por botón: nunca se envía solo.
    ============================================================ */
 import type { Orden } from '@/shared/lib/types';
+import { identidadEmpresa } from '@/shared/lib/empresa';
 import { entregaDe } from './entregaModalidad';
 import { etiquetaSede } from './revisionAlmacen';
 
@@ -36,7 +37,15 @@ export interface ExtraAvisoRetiro {
 }
 
 const SEPARADOR = '━━━━━━━━━━━━━━━━━━━━━━━━━━';
-const PIE = '🏢 *GOLDEN TOUCH 1127 C.A.* · Delivery';
+const pieEmpresa = (etiqueta?: string) => `🏢 *${identidadEmpresa().nombre}* · ${etiqueta || 'Delivery'}`;
+
+/** Indica si la orden tiene confirmación de retiro con aviso de WhatsApp para flota (delivery o carga pesada). */
+export function puedeMostrarWhatsappRetiro(
+  o: Pick<Orden, 'entrega_modalidad' | 'retiro_confirmado_en'>,
+): boolean {
+  const modalidad = entregaDe(o);
+  return Boolean(o.retiro_confirmado_en) && (modalidad === 'delivery' || modalidad === 'carga_pesada');
+}
 
 /** `27/11/2026, 10:41 a. m.` (hora de Venezuela, como el ejemplo aprobado). */
 function fechaHora(iso: string): string {
@@ -98,6 +107,6 @@ export function mensajeConfirmarRetiro(
   L.push('', '📦 *Productos:* NO se muestran aquí · para verlos, *revise el sistema*.', '', SEPARADOR);
   const quien = (confirmadoPor ?? o.retiro_confirmado_por ?? '').trim();
   L.push(`✅ *Retiro confirmado:*${quien ? ` ${quien} ·` : ''} 🕒 ${fechaHora(o.retiro_confirmado_en)}`);
-  L.push(motorizado ? PIE.replace(/Delivery$/, motorizado) : PIE);
+  L.push(pieEmpresa(motorizado));
   return L.join('\n');
 }

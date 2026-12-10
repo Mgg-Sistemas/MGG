@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mensajeConfirmarRetiro } from './mensajeConfirmarRetiro';
+import { mensajeConfirmarRetiro, puedeMostrarWhatsappRetiro } from './mensajeConfirmarRetiro';
 import { enlaceWhatsapp } from '@/modules/combustible/mensajeMovimiento';
 
 /** OC-2026-0309, el ejemplo que pidió la administración (27-11-2026). */
@@ -47,7 +47,7 @@ describe('mensajeConfirmarRetiro (27-11-2026)', () => {
       '',
       '━━━━━━━━━━━━━━━━━━━━━━━━━━',
       '✅ *Retiro confirmado:* JAVIER LEIVA · 🕒 27/11/2026, 10:41 a. m.',
-      '🏢 *GOLDEN TOUCH 1127 C.A.* · Delivery',
+      '🏢 *MINERAL GROUP GUAYANA C.A.* · Delivery',
     ]);
   });
 
@@ -116,4 +116,14 @@ it.each([
   expect(texto).toContain(`*CONFIRMAR RETIRO POR SISTEMAS - ${etiqueta}*`);
   expect(texto).toContain(`🚚 *Entrega:* ${etiqueta}`);
   expect(texto).toContain(` · ${etiqueta}`);
+  expect(texto).toContain(`🏢 *MINERAL GROUP GUAYANA C.A.* · ${etiqueta}`);
+});
+
+describe('puedeMostrarWhatsappRetiro (botón en Kanban)', () => {
+  it('habilita el botón en delivery y carga_pesada solo cuando el retiro fue confirmado', () => {
+    expect(puedeMostrarWhatsappRetiro({ entrega_modalidad: 'delivery', retiro_confirmado_en: '2026-12-10T10:00:00Z' })).toBe(true);
+    expect(puedeMostrarWhatsappRetiro({ entrega_modalidad: 'carga_pesada', retiro_confirmado_en: '2026-12-10T10:00:00Z' })).toBe(true);
+    expect(puedeMostrarWhatsappRetiro({ entrega_modalidad: 'delivery', retiro_confirmado_en: null })).toBe(false);
+    expect(puedeMostrarWhatsappRetiro({ entrega_modalidad: 'proveedor', retiro_confirmado_en: '2026-12-10T10:00:00Z' })).toBe(false);
+  });
 });

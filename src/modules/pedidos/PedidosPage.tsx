@@ -14,7 +14,7 @@ import { errorMotivoCambio, lineaCambioProveedor, lineaReaperturaOc } from './ca
 import { textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
 import { montoFinalOferta } from './score';
 import { MensajeWhatsappModal } from './MensajeWhatsappModal';
-import { mensajeConfirmarRetiro } from './mensajeConfirmarRetiro';
+import { mensajeConfirmarRetiro, puedeMostrarWhatsappRetiro } from './mensajeConfirmarRetiro';
 import { FichaEquipoCompras } from './FichaEquipoCompras';
 import { MAX_MINIMIZADAS, intercambiarMinimizada, minimizar, quitarMinimizada, vaciarMinimizadas } from '@/shared/lib/minimizadas';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -133,8 +133,9 @@ import { listAlmacenes } from '@/modules/inventario/almacenes.repository';
 import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
 import { listEquipos, type MaquinariaEquipo } from '@/modules/maquinaria/maquinariaEquipos.repository';
 import type { Almacen } from '@/shared/lib/types';
-import { OPCIONES_ENTREGA, enPendientePorRecibir, etiquetaEntrega, pendienteRetiro, pideEntrega, type EntregaModalidad } from './entregaModalidad';
+import { OPCIONES_ENTREGA, enPendientePorRecibir, entregaDe, etiquetaEntrega, pendienteRetiro, pideEntrega, type EntregaModalidad } from './entregaModalidad';
 import { ConfirmarRetiroModal } from './ConfirmarRetiroModal';
+import { etiquetaRetiroMotorizado } from './retiroMotorizado';
 import { OfertasComparativa } from './OfertasComparativa';
 import { AsignarProveedoresModal } from './AsignarProveedoresModal';
 import { AgregarOfertaModal } from './AgregarOfertaModal';
@@ -561,6 +562,30 @@ export function PedidosPage() {
     ),
     [usuarios, historialNombres]
   );
+
+  const armarMensajeRetiro = useCallback((o: Orden, emailConfirmador?: string | null): string | null => {
+    const provRetiro = o.proveedor_id ? proveedorMap.get(o.proveedor_id) : undefined;
+    const emailQuien = emailConfirmador ?? o.retiro_confirmado_por ?? null;
+    return mensajeConfirmarRetiro(
+      o,
+      provRetiro?.razon_social ?? null,
+      emailQuien ? persona(emailQuien, personaMap, o.retiro_confirmado_en) : null,
+      {
+        proveedorDireccion: provRetiro?.direccion ?? null,
+        solicita: quienSolicita(o),
+        analista: analistaDeOrden(o, (email, fecha) => persona(email ?? null, personaMap, fecha ?? null)),
+      },
+    );
+  }, [proveedorMap, personaMap]);
+
+  const abrirWhatsappRetiro = useCallback((o: Orden) => {
+    const texto = armarMensajeRetiro(o);
+    if (!texto) {
+      toast('Esta modalidad de entrega no genera aviso de WhatsApp para flota.', 'info');
+      return;
+    }
+    setMensajeRetiroWs({ titulo: `Confirmar retiro · ${o.oc_codigo ?? o.codigo}`, texto });
+  }, [armarMensajeRetiro]);
 
   // Admin o quien tenga FULL CONTROL de Pedidos/Compras puede hacer todo en el módulo.
   const isAdmin = usuario?.role === 'admin' || can('pedidos', 'full');
@@ -1039,9 +1064,12 @@ export function PedidosPage() {
         <KanbanBoard
           ordenes={filteredOrdenes}
           proveedorMap={proveedorMap}
+          personaMap={personaMap}
+          canManageProcurement={canManageProcurement}
           cols={kanbanCols}
           columnaDe={scope === 'oc' ? columnaOc : undefined}
           onOpen={openDetail}
+          onVerWhatsappRetiro={abrirWhatsappRetiro}
           noLeidos={noLeidos}
           // En Órdenes de Compra el tablero muestra hasta 10 por columna (el resto se ve en el
           // Histórico); «Pendiente (cargar ofertas)» queda SIN límite para no ocultar lo que falta cotizar.
@@ -1328,18 +1356,7 @@ export function PedidosPage() {
           onHecho={async (o) => {
             // 27-11-2026: el aviso se arma SOLO aquí, una vez, con la orden ya guardada.
             // Nunca desde refresh/realtime (reelegir transporte también refresca el retiro).
-            const provRetiro = o.proveedor_id ? proveedorMap.get(o.proveedor_id) : undefined;
-            const emailConfirma = usuario?.email ?? user?.email ?? null;
-            const texto = mensajeConfirmarRetiro(
-              o,
-              provRetiro?.razon_social ?? null,
-              emailConfirma ? persona(emailConfirma, personaMap, o.retiro_confirmado_en) : null,
-              {
-                proveedorDireccion: provRetiro?.direccion ?? null,
-                solicita: quienSolicita(o),
-                analista: analistaDeOrden(o, (email, fecha) => persona(email ?? null, personaMap, fecha ?? null)),
-              },
-            );
+            const texto = armarMensajeRetiro(o, usuario?.email ?? user?.email ?? null);
             setMensajeRetiroWs(texto ? { titulo: `Confirmar retiro · ${o.oc_codigo ?? o.codigo}`, texto } : null);
             notify(`Retiro confirmado · ${o.oc_codigo ?? o.codigo} · ${etiquetaEntrega(o.entrega_modalidad)}`, 'success', { link: '#/app/pedidos' });
             await refresh();
@@ -2938,8 +2955,11 @@ function OrdenesTable({ ordenes, proveedorMap, personaMap, canManageProcurement,
 interface KanbanBoardProps {
   ordenes: Orden[];
   proveedorMap: Map<string, Proveedor>;
+  personaMap: PersonasMap;
+  canManageProcurement: boolean;
   cols: { key: ColumnaKanban; label: string }[];
   onOpen: (id: string) => void;
+  onVerWhatsappRetiro: (o: Orden) => void;
   noLeidos: Map<string, number>;
   /** Máximo de tarjetas por columna (el resto se consulta en el Histórico). Sin definir = sin límite. */
   maxPorColumna?: number;
@@ -2948,7 +2968,7 @@ interface KanbanBoardProps {
   /** En qué tarjeta cae cada orden (sin definir = la de su estado). */
   columnaDe?: (o: Orden) => ColumnaKanban;
 }
-function KanbanBoard({ ordenes, proveedorMap, cols, onOpen, noLeidos, maxPorColumna, columnasSinLimite, columnaDe }: KanbanBoardProps) {
+function KanbanBoard({ ordenes, proveedorMap, personaMap, canManageProcurement, cols, onOpen, onVerWhatsappRetiro, noLeidos, maxPorColumna, columnasSinLimite, columnaDe }: KanbanBoardProps) {
   const byState = useMemo(() => {
     const map = new Map<ColumnaKanban, Orden[]>();
     cols.forEach((c) => map.set(c.key, []));
@@ -2988,7 +3008,10 @@ function KanbanBoard({ ordenes, proveedorMap, cols, onOpen, noLeidos, maxPorColu
                       key={o.id}
                       orden={o}
                       proveedor={o.proveedor_id ? proveedorMap.get(o.proveedor_id) ?? null : null}
+                      personaMap={personaMap}
+                      canManageProcurement={canManageProcurement}
                       onOpen={onOpen}
+                      onVerWhatsappRetiro={onVerWhatsappRetiro}
                       sinLeer={noLeidos.get(o.id) ?? 0}
                     />
                   ))}
@@ -3010,12 +3033,18 @@ function KanbanBoard({ ordenes, proveedorMap, cols, onOpen, noLeidos, maxPorColu
 const KanbanCard = memo(function KanbanCard({
   orden,
   proveedor,
+  personaMap,
+  canManageProcurement,
   onOpen,
+  onVerWhatsappRetiro,
   sinLeer,
 }: {
   orden: Orden;
   proveedor: Proveedor | null;
+  personaMap: PersonasMap;
+  canManageProcurement: boolean;
   onOpen: (id: string) => void;
+  onVerWhatsappRetiro: (o: Orden) => void;
   sinLeer: number;
 }) {
   // Solo tiene sentido cuadrar una OC ya emitida: antes de eso el total es 0 a propósito.
@@ -3088,7 +3117,7 @@ const KanbanCard = memo(function KanbanCard({
           <span className="badge warning" style={{ fontSize: '.62rem', padding: '.05rem .35rem' }} title="Pagada: falta que Compras confirme el retiro y quién entrega">⏳ Confirmar retiro</span>
         ) : orden.estado === 'pagada' && !orden.recibida_en ? (
           <span className="badge info" style={{ fontSize: '.62rem', padding: '.05rem .35rem' }} title="Pagada, falta recibirla en el almacén">
-            ✓ Pagada{orden.retiro_confirmado_en ? ` · ${etiquetaEntrega(orden.entrega_modalidad)}` : ''}
+            ✓ Pagada
           </span>
         ) : orden.estado === 'por_recibir' ? (
           <span className="badge info" style={{ fontSize: '.62rem', padding: '.05rem .35rem' }} title="Contra entrega o crédito saldado: falta recibirla">📦 Por recepción</span>
@@ -3132,6 +3161,39 @@ const KanbanCard = memo(function KanbanCard({
         )}
         <span className="muted">· {dateTime(orden.created_at)}</span>
       </div>
+      {enPendientePorRecibir(orden) && (orden.oc_creada_por || orden.aprobada_por) && (
+        <div className="meta" style={{ fontSize: '.72rem', marginTop: '.1rem', marginBottom: '.25rem' }}>
+          <span>🛒 Analista: <strong>{analistaDeOrden(orden, (email, fecha) => persona(email ?? null, personaMap, fecha ?? null))}</strong></span>
+        </div>
+      )}
+      {orden.retiro_confirmado_en && !orden.recibida_en && (() => {
+        const mod = entregaDe(orden);
+        const moto = mod === 'delivery' ? etiquetaRetiroMotorizado(orden.historial) : undefined;
+        const quienConf = orden.retiro_confirmado_por ? persona(orden.retiro_confirmado_por, personaMap, orden.retiro_confirmado_en) : '';
+        return (
+          <div className="kanban-retiro-box">
+            <div
+              className="kanban-retiro-pill"
+              title={`Confirmado${quienConf ? ` por ${quienConf}` : ''} · ${dateTime(orden.retiro_confirmado_en)}${moto ? ` · ${moto}` : ''}`}
+            >
+              ✅ Retiro confirmado · {etiquetaEntrega(orden.entrega_modalidad)}{moto ? ` · ${moto}` : ''}
+            </div>
+            {canManageProcurement && puedeMostrarWhatsappRetiro(orden) && (
+              <button
+                type="button"
+                className="kanban-wa-btn"
+                title="Ver o reenviar el mensaje de WhatsApp enviado a delivery / carga pesada"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onVerWhatsappRetiro(orden);
+                }}
+              >
+                💬 Ver msj de WhatsApp
+              </button>
+            )}
+          </div>
+        );
+      })()}
       {orden.anticipo_monto != null && (
         <div className="meta" style={{ fontSize: '.7rem', marginTop: '.15rem', flexWrap: 'wrap' }} title="Pago anticipado y pendiente (crédito en Tesorería)">
           <span style={{ color: 'var(--success)' }}>💳 Anticipo {money(orden.anticipo_monto, orden.anticipo_moneda ?? orden.moneda)}</span>
