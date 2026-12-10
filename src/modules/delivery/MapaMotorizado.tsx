@@ -53,6 +53,7 @@ export function MapaMotorizado({
   iconoVehiculo = '🛵',
   atenciones = [],
   atencionEnfocar,
+  ubicacionSolicitada,
   onElegir,
 }: {
   yo: PosicionGps | null;
@@ -63,6 +64,7 @@ export function MapaMotorizado({
   iconoVehiculo?: string;
   atenciones?: AtencionDelivery[];
   atencionEnfocar?: AtencionDelivery | null;
+  ubicacionSolicitada?: PosicionGps | null;
   onElegir?: (clave: string) => void;
 }) {
   const contenedor = useRef<HTMLDivElement | null>(null);
@@ -77,6 +79,11 @@ export function MapaMotorizado({
   const yoCirculo = useRef<L.Circle | null>(null);
   const centrado = useRef(false);
   const [autoSeguir, setAutoSeguir] = useState(true);
+  useEffect(() => {
+    if (!ubicacionSolicitada || !mapa.current) return;
+    setAutoSeguir(true);
+    mapa.current.setView([ubicacionSolicitada.lat, ubicacionSolicitada.lng], Math.max(16, mapa.current.getZoom()), { animate: true });
+  }, [ubicacionSolicitada]);
   const elegir = useRef(onElegir);
   useEffect(() => { elegir.current = onElegir; }, [onElegir]);
 

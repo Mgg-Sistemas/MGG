@@ -1,10 +1,10 @@
 import { distanciaMetros } from './deliveryMovil';
 import type { PasoNavegacion, PuntoMapa } from './deliveryRutas';
-export type ComandoNavegacion = 'actualiza' | 'recalcula' | 'repite';
+export type ComandoNavegacion = 'ubicame' | 'recalcula' | 'repite';
 export function interpretarComando(texto: string): ComandoNavegacion | null {
   const t = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.,!?¿¡]/g, '').trim().replace(/\s+/g, ' ');
-  if (['actualiza', 'actualiza ubicacion', 'actualiza la ubicacion', 'actualizar ubicacion'].includes(t)) return 'actualiza';
-  if (['recalcula', 'recalcula ruta', 'recalcula la ruta', 'recalcular ruta'].includes(t)) return 'recalcula';
+  if (['ubicame', 'ubicarme', 'ubica mi posicion', 'ubica mi ubicacion'].includes(t)) return 'ubicame';
+  if (['recalcula', 'recalcular', 'recalcula ruta', 'recalcula la ruta', 'recalcular ruta'].includes(t)) return 'recalcula';
   if (['repite', 'repite indicacion', 'repite la indicacion', 'repite instruccion', 'repite la instruccion'].includes(t)) return 'repite';
   return null;
 }

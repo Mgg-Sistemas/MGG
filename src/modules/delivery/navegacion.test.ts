@@ -5,7 +5,11 @@ const giro: PasoNavegacion = { instruccion:'Derecha', icono:'→', calle:'', dis
 const siguiente: PasoNavegacion = {...giro,punto:{lat:8.28,lng:-62.738},tipo:'arrive'};
 describe('Comandos de navegación',()=>{
   it('reconoce únicamente órdenes puntuales, tolerando acentos y puntuación',()=>{
-    expect(interpretarComando('¡Actualiza la ubicación!')).toBe('actualiza');
+    expect(interpretarComando('¡Ubícame!')).toBe('ubicame');
+    expect(interpretarComando('ubicame')).toBe('ubicame');
+    expect(interpretarComando('Actualiza')).toBeNull();
+    expect(interpretarComando('No me ubiques')).toBeNull();
+    expect(interpretarComando('Recalcular')).toBe('recalcula');
     expect(interpretarComando('Recalcula')).toBe('recalcula');
     expect(interpretarComando('Repite la instrucción.')).toBe('repite');
     expect(interpretarComando('No recalcula')).toBeNull();

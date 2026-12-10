@@ -35,7 +35,7 @@ export function useComandosVoz(ejecutar: (c: ComandoNavegacion) => void, pausado
       for (let i = e.resultIndex; i < e.results.length; i++) {
         if (!e.results[i].isFinal) continue;
         const c = interpretarComando(e.results[i][0].transcript);
-        if (!c) { setError('Di “Actualiza”, “Recalcula” o “Repite”.'); continue; }
+        if (!c) { setError('Di “Ubícame”, “Recalcula” o “Repite”.'); continue; }
         if (ultimo.current.comando === c && Date.now() - ultimo.current.t < 1500) continue;
         ultimo.current = { comando: c, t: Date.now() }; fallos = 0; setError(null); accion.current(c);
       }
@@ -52,5 +52,7 @@ export function useComandosVoz(ejecutar: (c: ComandoNavegacion) => void, pausado
     iniciar();
     return () => { vivo = false; clearTimeout(timer); r.onend = null; r.onresult = null; r.onerror = null; r.onstart = null; r.abort(); };
   }, [activo, pausado]);
-  return { activo, escuchando, disponible, error, alternar: () => { setError(null); setActivo(v => !v); } };
+  return { activo, escuchando, disponible, error,
+    activar: () => { setError(null); setActivo(true); },
+    alternar: () => { setError(null); setActivo(v => !v); } };
 }

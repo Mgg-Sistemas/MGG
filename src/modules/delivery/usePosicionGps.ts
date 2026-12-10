@@ -10,6 +10,7 @@
    ============================================================ */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { distanciaMetros, errorUbicacion } from './deliveryMovil';
+import { solicitarGps } from './gpsNavegacion';
 
 export interface PosicionGps {
   lat: number;
@@ -28,6 +29,7 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
   const [pos, setPos] = useState<PosicionGps | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ultima = useRef<PosicionGps | null>(null);
+  const pendiente = useRef<Promise<PosicionGps> | null>(null);
 
   useEffect(() => {
     if (!activo) return;
@@ -42,7 +44,7 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
     const id = navigator.geolocation.watchPosition((g) => {
       const nueva: PosicionGps = {
         lat: g.coords.latitude, lng: g.coords.longitude, precision: g.coords.accuracy ?? null,
-        velocidad: g.coords.speed ?? null, rumbo: g.coords.heading ?? null, t: Date.now(),
+        velocidad: g.coords.speed ?? null, rumbo: g.coords.heading ?? null, t: g.timestamp || Date.now(),
       };
       const u = ultima.current;
       setError(null);
@@ -53,14 +55,14 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
     return () => navigator.geolocation.clearWatch(id);
   }, [activo]);
 
-  const actualizar = useCallback(() => new Promise<PosicionGps>((resolve, reject) => {
-    if (!activo || !navigator.geolocation) { reject(new Error('GPS no disponible.')); return; }
-    navigator.geolocation.getCurrentPosition(g => {
-      const nueva: PosicionGps = { lat: g.coords.latitude, lng: g.coords.longitude, precision: g.coords.accuracy,
-        velocidad: g.coords.speed, rumbo: g.coords.heading, t: Date.now() };
-      ultima.current = nueva; setPos(nueva); setError(null); resolve(nueva);
-    }, e => { const mensaje = errorUbicacion(e.code); setError(mensaje); reject(new Error(mensaje)); },
-    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
-  }), [activo]);
+  const actualizar = useCallback(() => {
+    if (pendiente.current) return pendiente.current;
+    if (!activo || typeof navigator === 'undefined') return Promise.reject(new Error('GPS no disponible.'));
+    pendiente.current = solicitarGps(navigator.geolocation).then(nueva => {
+      ultima.current = nueva; setPos(nueva); setError(null); return nueva;
+    }).catch(e => { setError(e instanceof Error ? e.message : 'No se pudo leer el GPS.'); throw e; })
+      .finally(() => { pendiente.current = null; });
+    return pendiente.current;
+  }, [activo]);
   return { pos, error, actualizar };
 }

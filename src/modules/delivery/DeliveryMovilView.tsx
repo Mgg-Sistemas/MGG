@@ -139,6 +139,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
   const gps = usePosicionGps(true);
   const yo = gps.pos;
+  const [ubicacionSolicitada, setUbicacionSolicitada] = useState<PosicionGps | null>(null);
 
   const idsProveedores = useMemo(() => activos.map((p) => p.proveedor_id), [activos]);
   const { provs, lugares } = useUbicacionesRuta(idsProveedores);
@@ -418,6 +419,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           yo={yo}
           atenciones={avisos.atenciones}
           atencionEnfocar={atencionEnfocar}
+          ubicacionSolicitada={ubicacionSolicitada}
           destinos={destinosMapa}
           lugares={lugares}
           losPinos={losPinos}
@@ -501,7 +503,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           losPinos={losPinos}
           onRuta={setRutaConduccion}
           onSalir={() => { setModoConduccion(false); setRutaConduccion(null); }}
-          onActualizarGps={gps.actualizar}
+          onActualizarGps={async () => { const pos = await gps.actualizar(); setUbicacionSolicitada(pos); return pos; }}
           onAbrirGoogleMaps={handleNavegar}
         />
       )}

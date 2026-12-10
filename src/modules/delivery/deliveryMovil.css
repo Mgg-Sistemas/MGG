@@ -1139,6 +1139,17 @@
 .dlv-drive-estado { margin-top: .5rem; color: #b6c3d4; font-size: .72rem; }
 .dlv-drive-comandos { width: 100%; display: grid; gap: .5rem; }
 .dlv-drive-comandos small { color: #aab8ca; font-size: .7rem; }
+.dlv-drive-ayuda { grid-column: 1 / -1; font-size: .8rem; }
+.dlv-drive-ayuda summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; color: #7dd3fc; }
+.dlv-drive-ayuda dl { margin: 0 0 .4rem; display: grid; gap: .4rem; }
+.dlv-drive-ayuda dl div { display: grid; grid-template-columns: 80px 1fr; gap: .5rem; }
+.dlv-drive-ayuda dt { font-weight: 700; }
+.dlv-drive-ayuda dd { margin: 0; color: #cbd5e1; }
+.dlv-drive-hecho { margin-top: .3rem; font-size: .72rem; color: #8ca99a; }
+.dlv-drive-hecho.reciente { color: #6ee7b7; animation: dlv-hecho .4s ease-out; }
+.dlv-drive-microfono { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+@keyframes dlv-hecho { from { opacity: .3; transform: translateY(3px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .dlv-drive-hecho.reciente { animation: none; } }
 .dlv-drive-command-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
 .dlv-drive-command-buttons button { padding: .6rem .25rem; min-height: 44px; }
 .dlv-drive-completada .dlv-drive-ico { color: #5ee6b2; border-color: #34d399; background: #064e3b; animation: dlv-check .5s ease-out; }
