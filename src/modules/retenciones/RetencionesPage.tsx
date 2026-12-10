@@ -418,7 +418,7 @@ export function RetencionesPage() {
     () => construirColaPorHacer({
       empresaId,
       esGt,
-      facturasBuzon,
+      facturasBuzon: buzonVisible ? facturasBuzon : [],
       facturasCompras,
       pendientesOrdenes: pendientes,
       todasOrdenes,
@@ -429,7 +429,7 @@ export function RetencionesPage() {
       configFiscal,
       impuestosActivos: impuestosActivos?.claves ?? null,
     }),
-    [empresaId, esGt, facturasBuzon, facturasCompras, pendientes, todasOrdenes, directosExtra, soportesFisicos, registradas, practica, configFiscal, impuestosActivos],
+    [empresaId, esGt, buzonVisible, facturasBuzon, facturasCompras, pendientes, todasOrdenes, directosExtra, soportesFisicos, registradas, practica, configFiscal, impuestosActivos],
   );
 
   // La semilla del registro sale del archivo: su orden y, si es una OC que ya está en la lista, proveedor y montos.
@@ -502,10 +502,10 @@ export function RetencionesPage() {
       libroPracticadas,
       hechasOrdenes: hechas,
       todasOrdenes,
-      facturasBuzon,
+      facturasBuzon: buzonVisible ? facturasBuzon : [],
       directosExtra,
     }),
-    [empresaId, esGt, libroPracticadas, hechas, todasOrdenes, facturasBuzon, directosExtra],
+    [empresaId, esGt, buzonVisible, libroPracticadas, hechas, todasOrdenes, facturasBuzon, directosExtra],
   );
 
   // La lista unificada de Realizadas: búsqueda, fechas, filtros de Tesorería / Impuesto / Origen y orden.
@@ -623,6 +623,7 @@ export function RetencionesPage() {
             onChange={setEmpresaId}
             conteos={conteosPorEmpresa}
             esEspecial={esGt ? (configFiscal.esContribuyenteEspecial === true) : Boolean(empresaActual?.esContribuyenteEspecial)}
+            buzonActivo={configFiscal.buzonActivo !== false}
           />
         )}
         <div className="lfv8-cabeza-acciones">
@@ -755,6 +756,7 @@ export function RetencionesPage() {
           onVerDetalle={(item, soporte) => setSel({ ...item, soporteCola: soporte })}
           onNoAplica={conNoAplica && canWrite ? setNoAplica : undefined}
           onVerEnLibro={abrirEnLibro}
+          buzonActivo={buzonVisible}
         />
       )}
 
@@ -946,6 +948,7 @@ export function RetencionesPage() {
           empresaFicha={buzonEnRegistro ? fichaDeBuzon(buzonEnRegistro.empresaId) : empresaFicha}
           colaPendientes={colaPorHacer}
           directosExtra={directosExtra}
+          buzonActivo={configFiscal.buzonActivo !== false}
           onClose={() => { setRegistrarFactura(null); setBuzonEnRegistro(null); }}
           onHecho={async () => {
             const buz = buzonEnRegistro;

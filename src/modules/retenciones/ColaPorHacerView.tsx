@@ -44,6 +44,8 @@ export interface ColaPorHacerViewProps {
   onNoAplica?: (obj: ObjetivoNoAplica) => void;
   /** Abre el libro con el contexto de esta fila (factura, RIF y fecha). */
   onVerEnLibro?: (item: ItemColaPorHacer) => void;
+  /** Si el Buzón Móvil está habilitado en Parámetros (si false, oculta el filtro del buzón). */
+  buzonActivo?: boolean;
 }
 
 export function ColaPorHacerView({
@@ -58,6 +60,7 @@ export function ColaPorHacerView({
   onVerDetalle,
   onNoAplica,
   onVerEnLibro,
+  buzonActivo = true,
 }: ColaPorHacerViewProps) {
   const [q, setQ] = useState('');
   const [fImp, setFImp] = useState('');
@@ -192,7 +195,7 @@ export function ColaPorHacerView({
               onChange={(e) => { setFOrigen(e.target.value as '' | 'buzon' | 'compras'); setPag(1); }}
             >
               <option value="">Todas</option>
-              <option value="buzon">📱 Buzón Móvil</option>
+              {buzonActivo && <option value="buzon">📱 Buzón Móvil</option>}
               <option value="compras">🛒 Compras</option>
             </select>
           </label>

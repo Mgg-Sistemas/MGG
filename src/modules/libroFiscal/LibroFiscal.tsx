@@ -1728,7 +1728,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
 
       {facturaVarias && (
         <RegistrarFacturaRetencion actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto} empresaId={empresaId} empresaFicha={empresaFicha}
-          colaPendientes={colaPendientes} directosExtra={directosExtra}
+          colaPendientes={colaPendientes} directosExtra={directosExtra} buzonActivo={config.buzonActivo !== false}
           semilla={retenerSobre ? { documento: retenerSobre, adjunto: retenerSobreAdjunto } : semillaCompra}
           onClose={() => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); }}
           onHecho={async () => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); await reload().catch(() => { /* se reintenta al filtrar */ }); }} />
@@ -2512,9 +2512,18 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <div className="form-row">
               <label>¿A quién se le retiene?</label>
               <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                <select className="select" style={{ flex: '1 1 240px' }} value={sujeto} onChange={(e) => setSujeto(e.target.value as SujetoRetenido)}>
-                  {SUJETOS.filter((s) => s.key !== 'todos').map((s) => <option key={s.key} value={s.key}>{rotuloSujeto(s.key)}</option>)}
-                </select>
+                <div style={{ flex: '1 1 240px' }}>
+                  <SearchSelect
+                    value={sujeto}
+                    onChange={(v) => setSujeto(v as SujetoRetenido)}
+                    options={SUJETOS.filter((s) => s.key !== 'todos').map((s) => ({
+                      value: s.key,
+                      label: rotuloSujeto(s.key),
+                      keywords: [s.key, rotuloSujeto(s.key)],
+                    }))}
+                    placeholder="Buscar sujeto pasivo…"
+                  />
+                </div>
                 {(() => { const sug = sugerirSujetoPorRif(rif); return sug ? (
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSujeto(sug.sujeto)}
                     title={`Según el RIF: ${rotuloSujeto(sug.sujeto)}`}>Sugerir por el RIF</button>
@@ -2525,12 +2534,19 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           )}
           <div className="form-row">
             <label>{tipo === 'islr' ? 'Concepto del ISLR: qué se le paga al proveedor' : 'Actividad económica del proveedor (ordenanza)'}</label>
-            <select className="select" value={conceptoId} onChange={(e) => setConceptoId(e.target.value)}>
-              {!conceptosDelTipo.length && <option value="">— sin conceptos activos para este caso —</option>}
-              {conceptosDelTipo.map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva)).map((c) => (
-                <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>
-              ))}
-            </select>
+            <SearchSelect
+              value={conceptoId}
+              onChange={(v) => setConceptoId(v)}
+              options={conceptosDelTipo.map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva)).map((c) => ({
+                value: c.id,
+                label: `${c.codigo ? `${c.codigo} · ` : ''}${c.nombre} — ${c.porcentaje}%`,
+                hint: `${c.porcentaje}%`,
+                keywords: [c.codigo ?? '', c.nombre, `${c.porcentaje}%`, String(c.porcentaje)],
+              }))}
+              pageSize={40}
+              placeholder={tipo === 'islr' ? 'Buscar concepto ISLR por código, nombre o %…' : 'Buscar actividad económica por código, rubro o %…'}
+              emptyText="— sin conceptos activos para este caso —"
+            />
             <small className="hint muted">
               {tipo === 'islr'
                 ? 'Por ejemplo: honorarios, servicios, fletes, arrendamiento. Define el % que se retiene.'
@@ -2605,12 +2621,18 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       )}
 
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap' }}>
-        <div className="form-row" style={{ flex: '0 1 110px' }}>
+        <div className="form-row" style={{ flex: '0 1 130px' }}>
           <label>Moneda de la factura</label>
-          <select className="select" value={moneda} disabled={!!elegida} onChange={(e) => setMoneda(e.target.value)}>
-            <option value="Bs">Bs</option>
-            <option value="USD">$</option>
-          </select>
+          <SearchSelect
+            value={moneda}
+            disabled={!!elegida}
+            onChange={(v) => setMoneda(v)}
+            options={[
+              { value: 'Bs', label: 'Bs', keywords: ['bs', 'bolivar', 'bolivares'] },
+              { value: 'USD', label: '$', keywords: ['usd', 'dolar', 'dolares', '$'] },
+            ]}
+            placeholder="Moneda…"
+          />
         </div>
         {moneda !== 'Bs' && (
           <div className="form-row" style={{ flex: '0 1 150px' }}>
@@ -2727,18 +2749,15 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <details style={{ fontSize: '.8rem' }}>
               <summary className="muted" style={{ cursor: 'pointer' }}>¿Quieres reemplazar o adjuntar otro archivo diferente?</summary>
               <div style={{ marginTop: '.4rem', display: 'grid', gap: '.35rem' }}>
-                <select
-                  className="select"
+                <SearchSelect
                   value={tipoArchivo}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  onChange={(val) => {
                     setTipoArchivo(val);
                     if (val !== 'Otro documento') setOtroDetalle('');
                   }}
-                >
-                  <option value="">— ¿Qué documento es? —</option>
-                  {TIPOS_RESPALDO.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+                  options={TIPOS_RESPALDO.map((t) => ({ value: t, label: t, keywords: [t] }))}
+                  placeholder="— ¿Qué documento es? —"
+                />
                 <input className="input" type="file" accept="application/pdf,image/*" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
                 {archivo && <small className="muted">{archivo.name}</small>}
               </div>
@@ -2749,19 +2768,17 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
             <label style={{ color: archivo || semilla.adjunto || precarga ? 'var(--text-normal)' : 'var(--danger, #ef4444)' }}>
               Documento de respaldo (PDF o imagen) {!semilla.adjunto && !precarga && <span style={{ color: 'var(--danger, #ef4444)' }}>* OBLIGATORIO</span>}
             </label>
-            <select
-              className="select"
-              value={tipoArchivo}
-              onChange={(e) => {
-                const val = e.target.value;
-                setTipoArchivo(val);
-                if (val !== 'Otro documento') setOtroDetalle('');
-              }}
-              style={{ marginBottom: '.3rem' }}
-            >
-              <option value="">— ¿Qué documento es? —</option>
-              {TIPOS_RESPALDO.map((t) => <option key={t} value={t}>{t}</option>)}
-            </select>
+            <div style={{ marginBottom: '.3rem' }}>
+              <SearchSelect
+                value={tipoArchivo}
+                onChange={(val) => {
+                  setTipoArchivo(val);
+                  if (val !== 'Otro documento') setOtroDetalle('');
+                }}
+                options={TIPOS_RESPALDO.map((t) => ({ value: t, label: t, keywords: [t] }))}
+                placeholder="— ¿Qué documento es? —"
+              />
+            </div>
             {tipoArchivo === 'Otro documento' && (
               <div style={{ margin: '.3rem 0 .5rem', padding: '.5rem .6rem', background: 'rgba(255, 170, 0, 0.08)', border: '1px solid var(--primary)', borderRadius: '6px' }}>
                 <label style={{ fontSize: '.78rem', fontWeight: 600, color: 'var(--primary)', display: 'block', marginBottom: '.25rem' }}>
@@ -2796,10 +2813,14 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
           <label htmlFor="lf-motivo-0">Motivo del 0 %: ¿por qué no se retiene? (obligatorio)</label>
           {motivosNa.length > 0 && (
             <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginBottom: '.4rem' }}>
-              <select className="select" style={{ flex: '1 1 240px' }} value={motivoNaId} onChange={(e) => elegirMotivoNa(e.target.value, '')}>
-                <option value="">Elegir un motivo de la lista…</option>
-                {motivosNa.map((m) => <option key={m.id} value={m.id}>{m.texto}</option>)}
-              </select>
+              <div style={{ flex: '1 1 240px' }}>
+                <SearchSelect
+                  value={motivoNaId}
+                  onChange={(v) => elegirMotivoNa(v, '')}
+                  options={motivosNa.map((m) => ({ value: m.id, label: m.texto, keywords: [m.texto] }))}
+                  placeholder="Elegir o buscar motivo de la lista…"
+                />
+              </div>
               {motivoNa?.requiereTexto && (
                 <input className="input" style={{ flex: '1 1 240px' }} placeholder="Detalle (obligatorio para este motivo)"
                   value={motivoNaDetalle} onChange={(e) => elegirMotivoNa(motivoNaId, e.target.value)} />

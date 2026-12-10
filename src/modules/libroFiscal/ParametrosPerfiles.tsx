@@ -17,6 +17,7 @@ import { paginar } from './listas';
 import { Paginador } from './ListaControles';
 import { listEntes, type Ente } from './entes.repository';
 import { codigosDeEnte, r4Disponible, type CodigoClasificacion } from './clasificaciones.repository';
+import { ParametrosClasificaciones } from './ParametrosClasificaciones';
 import {
   ESTADOS_LICENCIA, TEXTO_FALTA, agregarActividad, anotarPerfil, bajaActividad, faltaEnActividad, faltaEnPerfil,
   filtrarPerfiles, guardarPerfil, listActividades, listPerfiles, marcarPrincipal, perfilVigente, pideLicencia,
@@ -52,6 +53,8 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
   const [pag, setPag] = useState(1);
   const [tam, setTam] = useState(25);
   const [abierto, setAbierto] = useState<FilaPerfil | null>(null);
+  const [vistaActividades, setVistaActividades] = useState(false);
+  const [tabActividades, setTabActividades] = useState<'ordenanza' | 'todas' | 'ciiu'>('ordenanza');
 
   const cargar = useCallback(async () => {
     try { setFilas(await listPerfiles()); setError(null); } catch (e) { setError(mensaje(e, 'No se pudieron leer los perfiles.')); }
@@ -63,6 +66,51 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
   const visibles = useMemo(() => filtrarPorCompleto(filtrarPerfiles(filas ?? [], { texto: q }), filtro), [filas, q, filtro]);
   const pagina = paginar(visibles, pag, tam);
   const incompletos = (filas ?? []).filter((f) => !f.completo).length;
+
+  if (vistaActividades) {
+    return (
+      <div>
+        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.65rem' }}>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => { setVistaActividades(false); void cargar(); }}
+          >
+            ← Volver a Perfiles fiscales
+          </button>
+          <strong style={{ fontSize: '.94rem' }}>📊 Actividades económicas y porcentajes (%)</strong>
+          <div role="tablist" style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
+            {([
+              ['ordenanza', 'Ordenanza ISAE (%)'],
+              ['todas', 'Todas las clasificaciones'],
+              ['ciiu', 'Catálogo CIIU'],
+            ] as const).map(([k, lbl]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tabActividades === k}
+                className={`btn btn-sm ${tabActividades === k ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setTabActividades(k)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="muted" style={{ fontSize: '.82rem', marginTop: 0 }}>
+          {tabActividades === 'ordenanza'
+            ? 'Añade códigos de actividad económica de la ordenanza municipal y configura su alícuota (%) vigente sin necesidad de abrir la ficha de un proveedor.'
+            : tabActividades === 'todas'
+              ? 'Gestiona todas las clasificaciones y sus alícuotas o valores vigentes (ISAE e ISLR).'
+              : 'Añade, modifica o deshabilita códigos en el catálogo general CIIU / actividades económicas.'}
+        </p>
+        {tabActividades === 'ordenanza' && <ParametrosClasificaciones puedeEditar={puedeEditar} impuestoClave="MUNICIPAL" />}
+        {tabActividades === 'todas' && <ParametrosClasificaciones puedeEditar={puedeEditar} />}
+        {tabActividades === 'ciiu' && <CatalogoCiiuPanel puedeEditar={puedeEditar} />}
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -77,6 +125,15 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
             <button key={k} type="button" className={`btn btn-sm ${filtro === k ? 'btn-primary' : ''}`} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{l}</button>
           ))}
         </div>
+        <button
+          type="button"
+          className="btn btn-sm"
+          style={{ marginLeft: 'auto' }}
+          onClick={() => setVistaActividades(true)}
+          title="Gestionar actividades económicas y sus alícuotas (%) sin abrir ningún proveedor"
+        >
+          📊 Gestionar actividades económicas y %
+        </button>
       </div>
 
       {error && (
@@ -413,56 +470,21 @@ export function PerfilFiscalModal({ fila, puedeEditar, onClose, onCambio, onIrAL
   );
 }
 
-function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCambio, onIrAEntes, onIrAClasificaciones }: {
-  proveedorId: string;
-  actividades: ActividadContraparte[];
-  municipales: Ente[];
+/** Panel compartido para añadir, editar o habilitar/deshabilitar códigos en el catálogo CIIU / actividades económicas. */
+function CatalogoCiiuPanel({
+  puedeEditar,
+  onAgregada,
+}: {
   puedeEditar: boolean;
-  onCambio: () => void;
-  onIrAEntes?: () => void;
-  onIrAClasificaciones?: () => void;
+  onAgregada?: (codigo: string, descripcion: string) => void;
 }) {
   const { actividades: catalogo, recargar: recargarCatalogo } = useActividadesEconomicas();
-  const [ciiu, setCiiu] = useState('');
-  const [gestionCiiuOpen, setGestionCiiuOpen] = useState(false);
   const [nuevoCiiuCod, setNuevoCiiuCod] = useState('');
   const [nuevoCiiuDesc, setNuevoCiiuDesc] = useState('');
   const [editCiiuCod, setEditCiiuCod] = useState<string | null>(null);
   const [editCiiuDesc, setEditCiiuDesc] = useState('');
   const [filtroCiiu, setFiltroCiiu] = useState('');
   const [creandoCiiu, setCreandoCiiu] = useState(false);
-  const [enteId, setEnteId] = useState('');
-  const [ordenanza, setOrdenanza] = useState('');
-  const [descripcion, setDescripcion] = useState('');
-  const [principal, setPrincipal] = useState(false);
-  const [trabajando, setTrabajando] = useState(false);
-  useEffect(() => {
-    if (!enteId && municipales.length === 1) setEnteId(municipales[0].id);
-  }, [enteId, municipales]);
-  // R4: con la alcaldía elegida, sus códigos se eligen de su clasificación (la base vincula el código solo).
-  const [conR4, setConR4] = useState(false);
-  const [codigosEnte, setCodigosEnte] = useState<CodigoClasificacion[]>([]);
-  useEffect(() => { r4Disponible().then(setConR4).catch(() => setConR4(false)); }, []);
-  useEffect(() => {
-    let vivo = true;
-    if (conR4 && enteId) codigosDeEnte(enteId).then((xs) => { if (vivo) setCodigosEnte(xs); }).catch(() => { if (vivo) setCodigosEnte([]); });
-    else setCodigosEnte([]);
-    return () => { vivo = false; };
-  }, [conR4, enteId]);
-  const opcionesEnte = useMemo(() => codigosEnte.map((c) => ({ value: c.codigo, label: `${c.codigo} · ${c.descripcion}`, hint: c.codigo, keywords: [c.codigo, c.descripcion] })), [codigosEnte]);
-  function elegirCodigoEnte(codigo: string) {
-    setOrdenanza(codigo);
-    const c = codigosEnte.find((x) => x.codigo === codigo);
-    if (c && !descripcion.trim()) setDescripcion(c.descripcion);
-  }
-
-  const opciones = useMemo(() => opcionesActividades(catalogo, ciiu), [catalogo, ciiu]);
-  const nombreCiiu = (c: string | null) => (c ? catalogo.find((a) => a.codigo === c)?.descripcion ?? '' : '');
-  const nombreEnte = (id: string | null) => municipales.find((m) => m.id === id)?.nombre ?? '';
-  const activas = actividades.filter((a) => a.activa);
-  const nueva = { ciiuCodigo: ciiu, enteId: ordenanza.trim() ? (enteId || null) : null, ordenanzaCodigo: ordenanza, descripcion, principal: principal || activas.length === 0 };
-  const falta = faltaEnActividad(nueva);
-  const pistaOrdenanza = pistaClave(ordenanza, normalizarCodigo(ordenanza));
 
   async function agregarCiiuAlCatalogo() {
     const err = validarActividadNueva(nuevoCiiuCod, nuevoCiiuDesc, catalogo);
@@ -471,8 +493,7 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
     try {
       const creada = await crearActividad(nuevoCiiuCod, nuevoCiiuDesc);
       recargarCatalogo();
-      setCiiu(creada.codigo);
-      if (!descripcion.trim()) setDescripcion(creada.descripcion);
+      onAgregada?.(creada.codigo, creada.descripcion);
       setNuevoCiiuCod('');
       setNuevoCiiuDesc('');
       toast(`Actividad ${creada.codigo} agregada al catálogo.`, 'success');
@@ -515,6 +536,106 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
     const t = filtroCiiu.trim().toLowerCase();
     return catalogo.filter((a) => !t || `${a.codigo} ${a.descripcion}`.toLowerCase().includes(t));
   }, [catalogo, filtroCiiu]);
+
+  return (
+    <div className="card" style={{ padding: '.6rem', marginTop: '.45rem', background: 'var(--bg-2)' }}>
+      <strong style={{ display: 'block', fontSize: '.82rem', marginBottom: '.4rem' }}>Catálogo CIIU (añadir, modificar o deshabilitar)</strong>
+      {puedeEditar && (
+        <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '.5rem' }}>
+          <div className="form-row" style={{ flex: '0 1 150px', margin: 0 }}>
+            <label>Código actividad</label>
+            <input className="input mono" value={nuevoCiiuCod} maxLength={17} placeholder="4520 o 3.2.09.01"
+              onChange={(e) => setNuevoCiiuCod(e.target.value.replace(/[^0-9.-]/g, ''))} />
+          </div>
+          <div className="form-row" style={{ flex: '2 1 240px', margin: 0 }}>
+            <label>Descripción</label>
+            <input className="input" value={nuevoCiiuDesc} maxLength={160} placeholder="Nombre de la actividad económica…"
+              onChange={(e) => setNuevoCiiuDesc(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void agregarCiiuAlCatalogo(); } }} />
+          </div>
+          <button type="button" className="btn btn-primary btn-sm" disabled={creandoCiiu} onClick={() => void agregarCiiuAlCatalogo()}>
+            {creandoCiiu ? 'Guardando…' : '+ Añadir CIIU'}
+          </button>
+        </div>
+      )}
+      <input className="input" style={{ marginBottom: '.35rem', fontSize: '.8rem' }} placeholder="Filtrar actividades CIIU cargadas…"
+        value={filtroCiiu} onChange={(e) => setFiltroCiiu(e.target.value)} />
+      <div style={{ maxHeight: 240, overflowY: 'auto', display: 'grid', gap: '.25rem' }}>
+        {ciiuFiltrado.map((a) => (
+          <div key={a.codigo} style={{ display: 'flex', gap: '.4rem', alignItems: 'center', padding: '.25rem .4rem', borderRadius: 6, background: 'var(--bg-1)', opacity: a.activa ? 1 : .55, fontSize: '.78rem' }}>
+            <span className="mono" style={{ minWidth: 78 }}>{a.codigo}</span>
+            {editCiiuCod === a.codigo ? (
+              <>
+                <input className="input" style={{ flex: 1, fontSize: '.78rem' }} value={editCiiuDesc}
+                  onChange={(e) => setEditCiiuDesc(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void guardarEditCiiu(a.codigo); } else if (e.key === 'Escape') { setEditCiiuCod(null); } }} />
+                <button type="button" className="btn btn-sm btn-primary" disabled={creandoCiiu || editCiiuDesc.trim().length < 3} onClick={() => void guardarEditCiiu(a.codigo)}>Guardar</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditCiiuCod(null)}>Cancelar</button>
+              </>
+            ) : (
+              <>
+                <span style={{ flex: 1 }}>{a.descripcion}{!a.activa && <small className="muted"> · deshabilitada</small>}</span>
+                {puedeEditar && (
+                  <>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setEditCiiuCod(a.codigo); setEditCiiuDesc(a.descripcion); }}>Editar</button>
+                    <button type="button" className="btn btn-sm btn-ghost" disabled={creandoCiiu} onClick={() => void toggleActivaCiiu(a.codigo, a.activa)}>
+                      {a.activa ? 'Deshabilitar' : 'Habilitar'}
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCambio, onIrAEntes, onIrAClasificaciones }: {
+  proveedorId: string;
+  actividades: ActividadContraparte[];
+  municipales: Ente[];
+  puedeEditar: boolean;
+  onCambio: () => void;
+  onIrAEntes?: () => void;
+  onIrAClasificaciones?: () => void;
+}) {
+  const { actividades: catalogo } = useActividadesEconomicas();
+  const [ciiu, setCiiu] = useState('');
+  const [gestionCiiuOpen, setGestionCiiuOpen] = useState(false);
+  const [enteId, setEnteId] = useState('');
+  const [ordenanza, setOrdenanza] = useState('');
+  const [descripcion, setDescripcion] = useState('');
+  const [principal, setPrincipal] = useState(false);
+  const [trabajando, setTrabajando] = useState(false);
+  useEffect(() => {
+    if (!enteId && municipales.length === 1) setEnteId(municipales[0].id);
+  }, [enteId, municipales]);
+  // R4: con la alcaldía elegida, sus códigos se eligen de su clasificación (la base vincula el código solo).
+  const [conR4, setConR4] = useState(false);
+  const [codigosEnte, setCodigosEnte] = useState<CodigoClasificacion[]>([]);
+  useEffect(() => { r4Disponible().then(setConR4).catch(() => setConR4(false)); }, []);
+  useEffect(() => {
+    let vivo = true;
+    if (conR4 && enteId) codigosDeEnte(enteId).then((xs) => { if (vivo) setCodigosEnte(xs); }).catch(() => { if (vivo) setCodigosEnte([]); });
+    else setCodigosEnte([]);
+    return () => { vivo = false; };
+  }, [conR4, enteId]);
+  const opcionesEnte = useMemo(() => codigosEnte.map((c) => ({ value: c.codigo, label: `${c.codigo} · ${c.descripcion}`, hint: c.codigo, keywords: [c.codigo, c.descripcion] })), [codigosEnte]);
+  function elegirCodigoEnte(codigo: string) {
+    setOrdenanza(codigo);
+    const c = codigosEnte.find((x) => x.codigo === codigo);
+    if (c && !descripcion.trim()) setDescripcion(c.descripcion);
+  }
+
+  const opciones = useMemo(() => opcionesActividades(catalogo, ciiu), [catalogo, ciiu]);
+  const nombreCiiu = (c: string | null) => (c ? catalogo.find((a) => a.codigo === c)?.descripcion ?? '' : '');
+  const nombreEnte = (id: string | null) => municipales.find((m) => m.id === id)?.nombre ?? '';
+  const activas = actividades.filter((a) => a.activa);
+  const nueva = { ciiuCodigo: ciiu, enteId: ordenanza.trim() ? (enteId || null) : null, ordenanzaCodigo: ordenanza, descripcion, principal: principal || activas.length === 0 };
+  const falta = faltaEnActividad(nueva);
+  const pistaOrdenanza = pistaClave(ordenanza, normalizarCodigo(ordenanza));
 
   async function hacer(fn: () => Promise<unknown>, ok: string) {
     setTrabajando(true);
@@ -596,51 +717,13 @@ function Actividades({ proveedorId, actividades, municipales, puedeEditar, onCam
             </div>
           </div>
           {gestionCiiuOpen && (
-            <div className="card" style={{ padding: '.6rem', marginTop: '.45rem', background: 'var(--bg-2)' }}>
-              <strong style={{ display: 'block', fontSize: '.82rem', marginBottom: '.4rem' }}>Catálogo CIIU (añadir, modificar o deshabilitar)</strong>
-              <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'flex-end', marginBottom: '.5rem' }}>
-                <div className="form-row" style={{ flex: '0 1 150px', margin: 0 }}>
-                  <label>Código actividad</label>
-                  <input className="input mono" value={nuevoCiiuCod} maxLength={17} placeholder="4520 o 3.2.09.01"
-                    onChange={(e) => setNuevoCiiuCod(e.target.value.replace(/[^0-9.-]/g, ''))} />
-                </div>
-                <div className="form-row" style={{ flex: '2 1 240px', margin: 0 }}>
-                  <label>Descripción</label>
-                  <input className="input" value={nuevoCiiuDesc} maxLength={160} placeholder="Nombre de la actividad económica…"
-                    onChange={(e) => setNuevoCiiuDesc(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void agregarCiiuAlCatalogo(); } }} />
-                </div>
-                <button type="button" className="btn btn-primary btn-sm" disabled={creandoCiiu} onClick={() => void agregarCiiuAlCatalogo()}>
-                  {creandoCiiu ? 'Guardando…' : '+ Añadir CIIU'}
-                </button>
-              </div>
-              <input className="input" style={{ marginBottom: '.35rem', fontSize: '.8rem' }} placeholder="Filtrar actividades CIIU cargadas…"
-                value={filtroCiiu} onChange={(e) => setFiltroCiiu(e.target.value)} />
-              <div style={{ maxHeight: 190, overflowY: 'auto', display: 'grid', gap: '.25rem' }}>
-                {ciiuFiltrado.map((a) => (
-                  <div key={a.codigo} style={{ display: 'flex', gap: '.4rem', alignItems: 'center', padding: '.25rem .4rem', borderRadius: 6, background: 'var(--bg-1)', opacity: a.activa ? 1 : .55, fontSize: '.78rem' }}>
-                    <span className="mono" style={{ minWidth: 78 }}>{a.codigo}</span>
-                    {editCiiuCod === a.codigo ? (
-                      <>
-                        <input className="input" style={{ flex: 1, fontSize: '.78rem' }} value={editCiiuDesc}
-                          onChange={(e) => setEditCiiuDesc(e.target.value)}
-                          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void guardarEditCiiu(a.codigo); } else if (e.key === 'Escape') { setEditCiiuCod(null); } }} />
-                        <button type="button" className="btn btn-sm btn-primary" disabled={creandoCiiu || editCiiuDesc.trim().length < 3} onClick={() => void guardarEditCiiu(a.codigo)}>Guardar</button>
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditCiiuCod(null)}>Cancelar</button>
-                      </>
-                    ) : (
-                      <>
-                        <span style={{ flex: 1 }}>{a.descripcion}{!a.activa && <small className="muted"> · deshabilitada</small>}</span>
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setEditCiiuCod(a.codigo); setEditCiiuDesc(a.descripcion); }}>Editar</button>
-                        <button type="button" className="btn btn-sm btn-ghost" disabled={creandoCiiu} onClick={() => void toggleActivaCiiu(a.codigo, a.activa)}>
-                          {a.activa ? 'Deshabilitar' : 'Habilitar'}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CatalogoCiiuPanel
+              puedeEditar={puedeEditar}
+              onAgregada={(codigo, desc) => {
+                setCiiu(codigo);
+                if (!descripcion.trim()) setDescripcion(desc);
+              }}
+            />
           )}
           <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'flex-end', marginTop: '.4rem' }}>
             <div className="form-row" style={{ flex: '3 1 280px', margin: 0 }}>

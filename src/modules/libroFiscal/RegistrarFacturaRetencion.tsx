@@ -52,6 +52,7 @@ import {
 } from './clasificaciones.repository';
 import { listActividades, type ActividadContraparte } from './perfilesFiscales.repository';
 import { reglaUsaClasificacion } from './probarRegla';
+import { validarOrigenFactura } from './origenFacturaValidacion';
 import { useDescartar } from './confirmarDescartar';
 import {
   cargarDatosDirectosPorIds, cargarSemillaDeFacturaOrigen, facturasPorRegistrar, urlFacturaDeOrigen,
@@ -188,7 +189,7 @@ const nuevaLinea = (over: Partial<LineaUI> = {}): LineaUI => ({
 // esManual…) se deja intacto a propósito: «recibida» sigue existiendo para ventas.
 const OFRECER_DIRECCION: boolean = false;
 
-export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra }: {
+export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra, buzonActivo = true }: {
   semilla?: SemillaFactura;
   /** En una practicada, solo se ofrecen los proveedores con retenciones por realizar (si se pasa). */
   proveedorIdsPendientes?: Set<string>;
@@ -208,9 +209,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   colaPendientes?: ItemColaPorHacer[];
   /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
   directosExtra?: Map<string, DatosDirectoExtra>;
+  /** Si el Buzón Móvil / Vista teléfono está activado en Parámetros. */
+  buzonActivo?: boolean;
 }) {
   const [configBase, setConfigBase] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [configCargada, setConfigCargada] = useState(false);
+  const buzonHabilitado = (configCargada ? configBase.buzonActivo !== false : buzonActivo !== false) || Boolean(s.buzonId);
   // Con R3, los valores (UT, % del IVA) de la fecha de la factura; sin R3, los de Parámetros.
   const [config, setConfig] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [avisoFecha, setAvisoFecha] = useState<string | null>(null);
@@ -310,21 +314,28 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [modoOrigen, setModoOrigen] = useState<'oc' | 'buzon' | 'manual'>(() => {
     if (s.buzonId) return 'buzon';
     if (s.facturaYaRegistrada || s.docKind === 'compra_directa' || s.docKind === 'servicio_directo' || s.docKind === 'manual') return 'manual';
-    if (empresaFicha) return 'buzon';
+    if (empresaFicha) return buzonActivo !== false ? 'buzon' : 'manual';
     if (s.docKind === 'oc' || s.docId) return 'oc';
     return 'oc';
   });
 
-  // Empresas ajenas a Golden Touch solo reciben por Buzón Móvil (ajenas al flujo de compras)
+  // Empresas ajenas al flujo principal usan Buzón Móvil solo si está activado en Parámetros;
+  // si el buzón se desactiva en Parámetros, la opción «buzon» se cierra automáticamente.
   useEffect(() => {
-    if (empresaFicha && modoOrigen === 'oc') {
+    if (!buzonHabilitado && modoOrigen === 'buzon') {
+      setModoOrigen(empresaFicha ? 'manual' : 'oc');
+      setBuzonSeleccionadaId('');
+      return;
+    }
+    if (empresaFicha && buzonHabilitado && modoOrigen === 'oc') {
       setModoOrigen('buzon');
     }
-  }, [empresaFicha, modoOrigen]);
+  }, [empresaFicha, buzonHabilitado, modoOrigen]);
   const [fallbackCola, setFallbackCola] = useState<ItemColaPorHacer[]>([]);
   const [fallbackDirectos, setFallbackDirectos] = useState<Map<string, DatosDirectoExtra>>(new Map());
   const [origenSeleccionadoId, setOrigenSeleccionadoId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
   const [buzonSeleccionadaId, setBuzonSeleccionadaId] = useState<string>(s.buzonId ?? '');
+  const [confirmoFueraSistema, setConfirmoFueraSistema] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1326,7 +1337,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     if (avisoRegla) return avisoRegla;
     if (ilegibles.length) return `No se entiende: ${ilegibles.join(', ')}. Escribe 1.234,56 o 1234,56.`;
     if (moneda !== 'Bs' && !(tasa > 0)) return 'Indica la tasa para llevar los montos a bolívares.';
-    if (sinDocumento && !nota.trim()) return 'Sin documento del sistema: indica en la nota de la factura de dónde viene.';
+    const errorOrigen = validarOrigenFactura({
+      direccion,
+      tieneDocumentoPrevio: Boolean(documento || s.docId || s.facturaYaRegistrada),
+      modoOrigen,
+      tieneOrigenSeleccionado: Boolean(origenSeleccionado),
+      tieneBuzonSeleccionado: Boolean(buzonSeleccionadaId),
+      confirmoFueraSistema,
+      nota,
+      buzonActivo: buzonHabilitado,
+    });
+    if (errorOrigen) return errorOrigen;
     if (!lineas.length) return 'Agrega al menos una línea de impuesto.';
     // Exigencia obligatoria: Sin archivo físico de factura (PDF o imagen) no hay retención
     const tieneSoporte = Boolean(soporteActivo || s.adjuntoId);
@@ -1710,7 +1731,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             </span>
           </div>
           <span style={{ fontSize: '.75rem', color: 'var(--primary)', background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.25)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-            📱 Recepción vía Buzón Móvil (ajeno al flujo de compras)
+            {buzonHabilitado ? '📱 Recepción vía Buzón Móvil (ajeno al flujo de compras)' : '🏢 Empresa externa (Buzón Móvil desactivado)'}
           </span>
         </div>
       ) : (
@@ -1732,7 +1753,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <span>Empresa agente de retención: <strong>{config.razonSocial || EMPRESA_NOMBRE}</strong> <code style={{ fontSize: '.78rem', padding: '1px 5px' }}>{config.rif || EMPRESA_RIF}</code></span>
           </div>
           <span style={{ fontSize: '.75rem', color: 'var(--text-muted)' }}>
-            🛒 Ciclo Compras / OCs + 📱 Buzón Móvil
+            {buzonHabilitado ? '🛒 Ciclo Compras / OCs + 📱 Buzón Móvil' : '🛒 Ciclo Compras / OCs'}
           </span>
         </div>
       )}
@@ -1770,24 +1791,26 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 <button
                   type="button"
                   className={`btn btn-sm ${modoOrigen === 'oc' ? 'btn-primary' : 'btn-ghost'}`}
-                  onClick={() => { marcarSucio(); setModoOrigen('oc'); }}
+                  onClick={() => { marcarSucio(); setModoOrigen('oc'); setConfirmoFueraSistema(false); }}
                 >
                   📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
-              <button
-                type="button"
-                className={`btn btn-sm ${modoOrigen === 'buzon' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => { marcarSucio(); setModoOrigen('buzon'); }}
-              >
-                📱 Buzón Móvil {buzonPendientes.length > 0 && `(${buzonPendientes.length})`}
-              </button>
+              {buzonHabilitado && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${modoOrigen === 'buzon' ? 'btn-primary' : 'btn-ghost'}`}
+                  onClick={() => { marcarSucio(); setModoOrigen('buzon'); setConfirmoFueraSistema(false); }}
+                >
+                  📱 Buzón Móvil {buzonPendientes.length > 0 && `(${buzonPendientes.length})`}
+                </button>
+              )}
               <button
                 type="button"
                 className={`btn btn-sm ${modoOrigen === 'manual' ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrigenSeleccionadoId(''); setBuzonSeleccionadaId(''); }}
+                onClick={() => { marcarSucio(); setModoOrigen('manual'); setOrigenSeleccionadoId(''); setBuzonSeleccionadaId(''); setConfirmoFueraSistema(false); }}
               >
-                🏷️ Compra / Servicio sin doc. (Manual)
+                🏷️ Fuera del sistema (sin OC/OS)
               </button>
             </div>
           </div>
@@ -1838,14 +1861,22 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </small>
                 </div>
               ) : (
-                <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-                  💡 Incluye Órdenes de Compra, Compras directas y Servicios directos con factura pendiente (sincronizado con «Por hacer»).
-                </small>
+                <div style={{
+                  marginTop: '.4rem',
+                  padding: '.4rem .65rem',
+                  borderRadius: '6px',
+                  background: 'rgba(245, 158, 11, 0.08)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                }}>
+                  <small style={{ color: 'var(--warning, #f59e0b)', fontWeight: 600, display: 'block', fontSize: '.78rem' }}>
+                    ⚠ Obligatorio enlazar: busca y selecciona la OC, Compra o Servicio de la lista para que quede conciliada automáticamente. Si realmente no proviene de ninguna orden del sistema, selecciona arriba «Fuera del sistema (sin OC/OS)».
+                  </small>
+                </div>
               )}
             </div>
           )}
 
-          {modoOrigen === 'buzon' && (
+          {modoOrigen === 'buzon' && buzonHabilitado && (
             <div style={{ marginTop: '.35rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.25rem' }}>
                 <label style={{ fontSize: '.82rem', fontWeight: 600, margin: 0 }}>
@@ -1889,18 +1920,81 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </small>
                 </div>
               ) : (
-                <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-                  💡 Escribe el número de la factura o el nombre del proveedor para encontrar rápidamente las facturas enviadas desde la app móvil.
-                </small>
+                <div style={{
+                  marginTop: '.4rem',
+                  padding: '.4rem .65rem',
+                  borderRadius: '6px',
+                  background: 'rgba(245, 158, 11, 0.08)',
+                  border: '1px solid rgba(245, 158, 11, 0.35)',
+                }}>
+                  <small style={{ color: 'var(--warning, #f59e0b)', fontWeight: 600, display: 'block', fontSize: '.78rem' }}>
+                    ⚠ Obligatorio enlazar: selecciona la factura enviada desde el Buzón Móvil para marcarla como retenida.
+                  </small>
+                </div>
               )}
             </div>
           )}
 
-          {modoOrigen === 'manual' && (
-            <small className="hint muted" style={{ display: 'block', marginTop: '.25rem' }}>
-              Gasto directo o compra sin orden previa en el sistema. Quedará en el libro registrada como «Fuera del sistema».
-            </small>
-          )}
+          {modoOrigen === 'manual' && (() => {
+            const rifNorm = rif.trim().toUpperCase();
+            const nroNorm = facturaNro.trim().toLowerCase();
+            const pendientesOcProv = (!empresaFicha && (proveedorId || nroNorm))
+              ? comprasYServicios.filter((c) => (
+                (proveedorId && c.proveedorId === proveedorId)
+                || (rifNorm && (c.proveedorRif ?? '').trim().toUpperCase() === rifNorm)
+                || (nroNorm && (c.codigo.toLowerCase().includes(nroNorm) || (c.archivoNombre ?? '').toLowerCase().includes(nroNorm)))
+              ))
+              : [];
+            const pendientesBuzonProv = (buzonHabilitado && (rifNorm || nroNorm))
+              ? buzonPendientes.filter((b) => (
+                (rifNorm && (b.proveedorRif ?? '').trim().toUpperCase() === rifNorm)
+                || (nroNorm && (b.facturaNumero ?? '').trim().toLowerCase().includes(nroNorm))
+              ))
+              : [];
+            return (
+              <div style={{
+                marginTop: '.4rem',
+                padding: '.55rem .7rem',
+                borderRadius: '8px',
+                background: 'rgba(245, 158, 11, 0.08)',
+                border: '1px solid rgba(245, 158, 11, 0.35)',
+                display: 'grid',
+                gap: '.45rem',
+              }}>
+                <small style={{ color: 'var(--text-normal)', fontSize: '.8rem' }}>
+                  <strong>Modo «Fuera del sistema»:</strong> Úsalo únicamente para gastos o compras sin Orden de Compra ni Orden de Servicio{buzonHabilitado ? ' ni Buzón Móvil' : ''}. Si pertenece a una orden y no se enlaza, aparecerá sin retener en conciliación.
+                </small>
+                {(pendientesOcProv.length > 0 || pendientesBuzonProv.length > 0) && (
+                  <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'center', padding: '.4rem .55rem', borderRadius: 6, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
+                    <small style={{ color: 'var(--danger, #ef4444)', fontWeight: 600, fontSize: '.78rem' }}>
+                      ⚠ Este proveedor/factura tiene registros pendientes por enlazar ({pendientesOcProv.length} en Compras/OC{buzonHabilitado ? ` · ${pendientesBuzonProv.length} en Buzón` : ''}):
+                    </small>
+                    {pendientesOcProv.length > 0 && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => { marcarSucio(); setModoOrigen('oc'); setConfirmoFueraSistema(false); }}>
+                        🔗 Ir a Compras, Servicios y OC
+                      </button>
+                    )}
+                    {pendientesBuzonProv.length > 0 && (
+                      <button type="button" className="btn btn-sm btn-primary" onClick={() => { marcarSucio(); setModoOrigen('buzon'); setConfirmoFueraSistema(false); }}>
+                        📱 Ir a Buzón Móvil
+                      </button>
+                    )}
+                  </div>
+                )}
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '.5rem', cursor: 'pointer', fontSize: '.8rem', fontWeight: 600, margin: 0 }}>
+                  <input
+                    type="checkbox"
+                    checked={confirmoFueraSistema}
+                    onChange={(e) => { marcarSucio(); setConfirmoFueraSistema(e.target.checked); }}
+                    style={{ marginTop: '.15rem' }}
+                  />
+                  <span>
+                    Confirmo que esta factura NO corresponde a ninguna Orden de Compra{buzonHabilitado ? ', Orden de Servicio ni al Buzón Móvil' : ' ni Orden de Servicio'} (además detalla el origen en la «Nota de la factura» abajo).
+                  </span>
+                </label>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -2319,14 +2413,19 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           </label>
         </div>
         <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: '.6rem' }}>
-          <div className="form-row" style={{ flex: '1 1 135px' }}>
+          <div className="form-row" style={{ flex: '1 1 160px' }}>
             <label style={{ whiteSpace: 'nowrap' }}>Tipo de documento</label>
-            <select className="select" value={tipoDocumento} disabled={!!documento}
-              onChange={(e) => { marcarSucio(); setTipoDocumento(e.target.value as TipoDocumento); }}>
-              <option value="factura">Factura</option>
-              <option value="nota_credito">Nota de crédito</option>
-              <option value="nota_debito">Nota de débito</option>
-            </select>
+            <SearchSelect
+              value={tipoDocumento}
+              disabled={!!documento}
+              onChange={(v) => { marcarSucio(); setTipoDocumento(v as TipoDocumento); }}
+              options={[
+                { value: 'factura', label: 'Factura', keywords: ['factura', 'fc'] },
+                { value: 'nota_credito', label: 'Nota de crédito', keywords: ['nota', 'credito', 'nc'] },
+                { value: 'nota_debito', label: 'Nota de débito', keywords: ['nota', 'debito', 'nd'] },
+              ]}
+              placeholder="Buscar tipo de documento…"
+            />
           </div>
           <div className="form-row" style={{ flex: '1 1 135px' }}>
             <label style={{ whiteSpace: 'nowrap' }}>{tipoDocumento === 'factura' ? 'N° de factura' : tipoDocumento === 'nota_credito' ? 'N° Nota de crédito' : 'N° Nota de débito'}</label>
@@ -2524,17 +2623,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                               onChange={(e) => actualizarRenglon(r.id, { precioUnitario: Math.max(0, parseFloat(e.target.value) || 0) })}
                             />
                           </td>
-                          <td style={{ padding: '4px' }}>
-                            <select
-                              className="select"
-                              style={{ fontSize: '.78rem', padding: '3px 5px' }}
-                              value={r.alicuota}
-                              onChange={(e) => actualizarRenglon(r.id, { alicuota: Number(e.target.value) as 16 | 8 | 0 })}
-                            >
-                              <option value={16}>16% (General)</option>
-                              <option value={8}>8% (Reducido)</option>
-                              <option value={0}>Exento (0% - No genera IVA)</option>
-                            </select>
+                          <td style={{ padding: '4px', minWidth: 165 }}>
+                            <SearchSelect
+                              value={String(r.alicuota)}
+                              onChange={(v) => actualizarRenglon(r.id, { alicuota: Number(v) as 16 | 8 | 0 })}
+                              options={[
+                                { value: '16', label: '16% (General)', keywords: ['16', 'general', 'iva'] },
+                                { value: '8', label: '8% (Reducido)', keywords: ['8', 'reducido', 'iva'] },
+                                { value: '0', label: 'Exento (0% - No genera IVA)', keywords: ['0', 'exento'] },
+                              ]}
+                              placeholder="Alícuota…"
+                            />
                           </td>
                           <td style={{ textAlign: 'right', fontWeight: 600, fontFamily: 'monospace', padding: '4px', fontSize: '.82rem' }}>
                             {money(tot, moneda)}
@@ -3094,13 +3193,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
               </div>
 
               <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'flex-start' }}>
-                <div className="form-row" style={{ margin: 0, flex: '0 1 130px' }}>
+                <div className="form-row" style={{ margin: 0, flex: '0 1 155px' }}>
                   <label>Impuesto</label>
-                  <select
-                    className="select"
+                  <SearchSelect
                     value={l.tipo}
-                    onChange={(e) => {
-                      const nuevoTipo = e.target.value as TipoImpuesto;
+                    onChange={(v) => {
+                      const nuevoTipo = v as TipoImpuesto;
                       if (lineas.some((otra) => otra.id !== l.id && otra.tipo === nuevoTipo)) {
                         toast(`Esta factura ya tiene una retención de ${labelImpuesto(nuevoTipo)}. Una factura admite una sola retención por impuesto.`, 'warning');
                         return;
@@ -3115,36 +3213,53 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       const conceptoAjustado = sugerirConceptoParaLinea(conceptos, nuevoTipo, sujetoVal);
                       setLinea(l.id, { tipo: nuevoTipo, baseStr: baseAjustada, conceptoId: conceptoAjustado });
                     }}
-                  >
-                    {tiposDeLinea(impuestosActivos, fichasImpuesto, direccion, l.tipo).map((t) => {
+                    options={tiposDeLinea(impuestosActivos, fichasImpuesto, direccion, l.tipo).map((t) => {
                       const ocupadoPorOtra = lineas.some((otra) => otra.id !== l.id && otra.tipo === t.key);
-                      return (
-                        <option key={t.key} value={t.key} disabled={ocupadoPorOtra}>
-                          {t.corto}{ocupadoPorOtra ? ' (ya agregado)' : ''}
-                        </option>
-                      );
+                      return {
+                        value: t.key,
+                        label: ocupadoPorOtra ? `${t.corto} (ya agregado)` : t.corto,
+                        hint: t.label,
+                        keywords: [t.key, t.corto, t.label],
+                      };
                     })}
-                  </select>
+                    placeholder="Impuesto…"
+                  />
                 </div>
                 {l.tipo === 'islr' && (
-                  <div className="form-row" style={{ margin: 0, flex: '1 1 180px' }}>
+                  <div className="form-row" style={{ margin: 0, flex: '1 1 210px' }}>
                     <label>Sujeto pasivo</label>
-                    <select className="select" value={l.sujeto} onChange={(e) => {
-                      const nuevoSujeto = e.target.value as SujetoRetenido;
-                      const cSugerido = sugerirConceptoParaLinea(conceptos, l.tipo, nuevoSujeto);
-                      setLinea(l.id, { sujeto: nuevoSujeto, conceptoId: cSugerido || l.conceptoId });
-                    }}>
-                      {SUJETOS.filter((x) => x.key !== 'todos').map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
-                    </select>
+                    <SearchSelect
+                      value={l.sujeto}
+                      onChange={(v) => {
+                        const nuevoSujeto = v as SujetoRetenido;
+                        const cSugerido = sugerirConceptoParaLinea(conceptos, l.tipo, nuevoSujeto);
+                        setLinea(l.id, { sujeto: nuevoSujeto, conceptoId: cSugerido || l.conceptoId });
+                      }}
+                      options={SUJETOS.filter((x) => x.key !== 'todos').map((x) => ({
+                        value: x.key,
+                        label: x.label,
+                        keywords: [x.key, x.label],
+                      }))}
+                      placeholder="Buscar sujeto pasivo…"
+                    />
                   </div>
                 )}
                 {l.tipo !== 'iva' && l.tipo !== 'igtf' && (
-                  <div className="form-row" style={{ margin: 0, flex: '2 1 200px' }}>
+                  <div className="form-row" style={{ margin: 0, flex: '2 1 260px' }}>
                     <label>{l.tipo === 'municipal' ? 'Actividad económica (ordenanza)' : 'Concepto de retención'}</label>
-                    <select className="select" value={l.conceptoId} onChange={(e) => setLinea(l.id, { conceptoId: e.target.value })}>
-                      <option value="">— Seleccionar {l.tipo === 'municipal' ? 'actividad' : 'concepto'} —</option>
-                      {conceptosDeLinea(l).map((c) => <option key={c.id} value={c.id}>{c.codigo ? `${c.codigo} · ` : ''}{c.nombre} — {c.porcentaje}%</option>)}
-                    </select>
+                    <SearchSelect
+                      value={l.conceptoId}
+                      onChange={(v) => setLinea(l.id, { conceptoId: v })}
+                      options={conceptosDeLinea(l).map((c) => ({
+                        value: c.id,
+                        label: `${c.codigo ? `${c.codigo} · ` : ''}${c.nombre} — ${c.porcentaje}%`,
+                        hint: `${c.porcentaje}%`,
+                        keywords: [c.codigo ?? '', c.nombre, `${c.porcentaje}%`, String(c.porcentaje)],
+                      }))}
+                      pageSize={40}
+                      placeholder={l.tipo === 'municipal' ? 'Buscar actividad económica por código, rubro o %…' : 'Buscar concepto de retención por código, nombre o %…'}
+                      emptyText={l.tipo === 'municipal' ? 'Sin actividades económicas coincidentes' : 'Sin conceptos coincidentes'}
+                    />
                     {l.tipo === 'municipal' && direccion === 'practicada' && (() => {
                       const sel = conceptos.find((c) => c.id === l.conceptoId);
                       const sinMatch = proveedorId && !conceptoIdParaActividadProveedor(conceptos, 'municipal', actividadesProveedor);
