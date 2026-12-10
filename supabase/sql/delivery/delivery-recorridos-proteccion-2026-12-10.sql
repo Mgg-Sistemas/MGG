@@ -199,7 +199,6 @@ revoke all on function public.delivery_cambiar_vehiculo(uuid,uuid) from public, 
 grant execute on function public.delivery_cambiar_vehiculo(uuid,uuid) to authenticated;
 
 notify pgrst, 'reload schema';
-commit;
 
 -- Verificación de instalación (solo lectura).
 select 'delivery-recorridos-proteccion-2026-12-10 v1.0' as version,
@@ -207,3 +206,4 @@ select 'delivery-recorridos-proteccion-2026-12-10 v1.0' as version,
   to_regprocedure('public.delivery_liberar_admin(uuid,text)') is not null as liberacion_por_rol,
   exists(select 1 from pg_trigger where tgname = 'delivery_proteger_evidencia' and not tgisinternal) as protege_evidencias,
   exists(select 1 from pg_trigger where tgname = 'delivery_proteger_modalidad' and not tgisinternal) as protege_modalidad;
+commit;
