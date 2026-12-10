@@ -1,7 +1,8 @@
 -- MGG · Delivery · CONSULTA PREVIA, sin modificaciones
 -- Versión: 1.1 · salida única para copiar desde el editor de Supabase
 -- Creado: 2026-12-10 (America/Caracas)
--- Aplicado (migración asociada): PENDIENTE. Ejecutar esta consulta no la aplica.
+-- Aplicado (migración asociada): 2026-12-10, confirmado por el responsable.
+-- Ejecutar esta consulta no aplica cambios.
 -- Ejecutar antes de delivery-recorridos-proteccion-2026-12-10.sql.
 -- Compartir el resultado completo para revisar compatibilidad y automatizaciones.
 begin read only;
@@ -55,7 +56,7 @@ with requeridas(tabla,columna) as (values
   from pg_trigger where not tgisinternal and tgrelid in (to_regclass('public.delivery_pedidos'),to_regclass('public.ordenes'))
 )
 select jsonb_build_object(
-  'version','1.1','creado','2026-12-10','aplicado','PENDIENTE',
+  'version','1.1','creado','2026-12-10','aplicado','2026-12-10 (confirmado por el responsable)',
   'compatible',(select bool_and(compatible) from columnas) and (select bool_and(compatible) from funciones)
     and (select bool_and(compatible) from roles) and (select formatos_a_revisar=0 from conteos),
   'columnas',(select jsonb_agg(to_jsonb(c) order by tabla,columna) from columnas c),

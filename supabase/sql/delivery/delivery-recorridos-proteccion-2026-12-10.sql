@@ -1,7 +1,9 @@
 -- MGG · Delivery · recorridos y protección de evidencias
 -- Versión: 1.1
 -- Creado: 2026-12-10 (America/Caracas)
--- Aplicado: PENDIENTE. Actualizar solo tras confirmación del responsable.
+-- Aplicado: 2026-12-10 (America/Caracas), confirmado por el responsable.
+-- Verificación recibida: toma_multiple, liberacion_por_rol, protege_evidencias,
+-- protege_modalidad y cancelacion_atomica = true.
 -- Consulta previa: delivery-recorridos-proteccion-2026-12-10-consulta.sql
 -- Ejecutar el archivo COMPLETO, después de revisar la consulta previa.
 -- Si una sentencia falla, la transacción completa se revierte. No continuar
