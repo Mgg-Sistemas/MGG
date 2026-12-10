@@ -15,6 +15,7 @@ import {
   type CategoriaJornada,
   type DatosJornadaMaquinaria,
 } from './reporteDiarioMaquinaria';
+import { descargarReporteDiarioMaquinariaPdf } from './reporteDiarioMaquinariaPdf';
 
 export function ReporteDiaMaquinariaAcceso() {
   const [abierto, setAbierto] = useState(false);
@@ -33,6 +34,8 @@ export function ReporteDiarioMaquinariaModal({ onClose }: { onClose: () => void 
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
   const [equipoId, setEquipoId] = useState('');
+  const [usuarioFiltro, setUsuarioFiltro] = useState('');
+  const [descargandoPdf, setDescargandoPdf] = useState(false);
   const [categorias, setCategorias] = useState<Set<CategoriaJornada>>(
     () => new Set(Object.keys(CATEGORIAS_JORNADA) as CategoriaJornada[]),
   );
@@ -72,6 +75,7 @@ export function ReporteDiarioMaquinariaModal({ onClose }: { onClose: () => void 
       'maquinaria_lecturas',
       'maquinaria_lavados',
       'maquinaria_documentos',
+      'maquinaria_bitacora_historica',
     ],
     () => {
       void cargar();
@@ -79,8 +83,8 @@ export function ReporteDiarioMaquinariaModal({ onClose }: { onClose: () => void 
   );
 
   const resultado = useMemo(
-    () => (datos ? armarReporteDiarioMaquinaria(datos, fecha, equipoId, categorias, quien) : null),
-    [datos, fecha, equipoId, categorias, quien],
+    () => (datos ? armarReporteDiarioMaquinaria(datos, fecha, equipoId, categorias, quien, usuarioFiltro) : null),
+    [datos, fecha, equipoId, categorias, quien, usuarioFiltro],
   );
 
   const controles = (
@@ -107,6 +111,15 @@ export function ReporteDiarioMaquinariaModal({ onClose }: { onClose: () => void 
                 {e.equipo}
                 {e.placa ? ` · ${e.placa}` : ''}
               </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Usuario
+          <select className="select" value={usuarioFiltro} onChange={(e) => setUsuarioFiltro(e.target.value)}>
+            <option value="">Todos los usuarios</option>
+            {(resultado?.usuariosDisponibles ?? []).map((u) => (
+              <option key={u} value={u}>{u}</option>
             ))}
           </select>
         </label>
@@ -153,13 +166,42 @@ export function ReporteDiarioMaquinariaModal({ onClose }: { onClose: () => void 
     );
   }
 
+  async function handleDescargarPdf() {
+    if (!datos || !resultado) return;
+    setDescargandoPdf(true);
+    try {
+      const equipoNombre = equipoId ? datos.equipos.find((e) => e.id === equipoId)?.equipo : '';
+      await descargarReporteDiarioMaquinariaPdf({
+        fecha,
+        equipoNombre,
+        usuarioFiltro,
+        porUsuario: resultado.porUsuario,
+        actividades: resultado.actividades,
+        equipos: datos.equipos,
+        resolverActor: quien,
+      });
+    } finally {
+      setDescargandoPdf(false);
+    }
+  }
+
   return (
     <WhatsappReporteEjecutivoModal
       titulo="Control de Maquinaria y Vehículos · Reporte del día"
-      subtitulo="Actividad registrada en la fecha seleccionada. Revisa y comparte el reporte por WhatsApp."
+      subtitulo="Actividad registrada por usuario en la fecha seleccionada. Descarga en PDF o comparte por WhatsApp."
       texto={resultado?.texto || ''}
       cargando={cargando || !resultado}
       controles={controles}
+      accionHeader={
+        <button
+          type="button"
+          className="btn btn-sm btn-primary"
+          disabled={cargando || !resultado || descargandoPdf}
+          onClick={() => void handleDescargarPdf()}
+        >
+          {descargandoPdf ? 'Generando PDF…' : '📄 Descargar PDF'}
+        </button>
+      }
       onClose={onClose}
     />
   );

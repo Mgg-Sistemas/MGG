@@ -46,7 +46,7 @@ describe('lectura completa de la jornada de Maquinaria', () => {
     });
     expect(() => rangoJornadaMaquinaria('2026-02-31')).toThrow();
     await cargarJornadaMaquinaria('2026-12-04');
-    expect(mock.llamadas.filter((l) => l.metodo === 'gte')).toHaveLength(9);
+    expect(mock.llamadas.filter((l) => l.metodo === 'gte')).toHaveLength(11);
     expect(mock.llamadas.filter((l) => l.metodo === 'lt').every((l) => l.args[1] === '2026-12-05T04:00:00.000Z')).toBe(true);
     expect(mock.llamadas.some((l) => l.tabla === 'maquinaria_lecturas_unificadas')).toBe(false);
   });
