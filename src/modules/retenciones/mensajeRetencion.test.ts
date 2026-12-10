@@ -51,7 +51,23 @@ describe('mensajeRetencion', () => {
     });
     const txt = mensajeRetencion(d);
     expect(txt).toContain('ISLR: Bs 162,44');
+    expect(txt).toContain('⚖️ *Liquidación:* Espera reintegro del proveedor (pago 100%)');
     expect(txt).toContain('🔄 *Monto a reintegrar:* Bs 162,44');
+  });
+
+  it('cuando se marca deducción al pagar no muestra monto a reintegrar aunque tesorería aparezca pagada', () => {
+    const lineas = [linea({ tipo: 'iva', montoRetenido: 120, montoBs: 120 })];
+    const d = datosMensajeDeRetenciones(lineas, {
+      empresaAgente: 'Mineral Group Guayana',
+      pagada: true,
+      montoPagado: 1040,
+      monedaPago: 'Bs',
+      esperaReintegro: false,
+      montoAReintegrar: null,
+    });
+    const txt = mensajeRetencion(d);
+    expect(txt).toContain('⚖️ *Liquidación:* Deducción al pagar (pago neto)');
+    expect(txt).not.toContain('Monto a reintegrar');
   });
 
   it('en dólares sin Bs usa la moneda de la línea', () => {

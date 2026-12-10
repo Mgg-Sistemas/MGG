@@ -54,7 +54,7 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
   const [tam, setTam] = useState(25);
   const [abierto, setAbierto] = useState<FilaPerfil | null>(null);
   const [vistaActividades, setVistaActividades] = useState(false);
-  const [tabActividades, setTabActividades] = useState<'ordenanza' | 'todas' | 'ciiu'>('ordenanza');
+  const [tabActividades, setTabActividades] = useState<'ordenanza' | 'ciiu'>('ordenanza');
 
   const cargar = useCallback(async () => {
     try { setFilas(await listPerfiles()); setError(null); } catch (e) { setError(mensaje(e, 'No se pudieron leer los perfiles.')); }
@@ -81,9 +81,8 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
           <strong style={{ fontSize: '.94rem' }}>📊 Actividades económicas y porcentajes (%)</strong>
           <div role="tablist" style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', marginLeft: 'auto' }}>
             {([
-              ['ordenanza', 'Ordenanza ISAE (%)'],
-              ['todas', 'Todas las clasificaciones'],
-              ['ciiu', 'Catálogo CIIU'],
+              ['ordenanza', 'Ordenanza ISAE (% y mínimo)'],
+              ['ciiu', 'Catálogo CIIU (SENIAT · sin %)'],
             ] as const).map(([k, lbl]) => (
               <button
                 key={k}
@@ -100,13 +99,10 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
         </div>
         <p className="muted" style={{ fontSize: '.82rem', marginTop: 0 }}>
           {tabActividades === 'ordenanza'
-            ? 'Añade códigos de actividad económica de la ordenanza municipal y configura su alícuota (%) vigente sin necesidad de abrir la ficha de un proveedor.'
-            : tabActividades === 'todas'
-              ? 'Gestiona todas las clasificaciones y sus alícuotas o valores vigentes (ISAE e ISLR).'
-              : 'Añade, modifica o deshabilita códigos en el catálogo general CIIU / actividades económicas.'}
+            ? 'Clasificador municipal ISAE (Gaceta Municipal): define códigos de actividad económica, Sector/Ramo, alícuota (%) y mínimo tributable (MMV). Es la tabla que calcula el % municipal en las retenciones.'
+            : 'Catálogo general CIIU (SENIAT · referencia de registro en el RIF del proveedor, sin porcentaje de retención). Añade, modifica o deshabilita códigos generales.'}
         </p>
         {tabActividades === 'ordenanza' && <ParametrosClasificaciones puedeEditar={puedeEditar} impuestoClave="MUNICIPAL" />}
-        {tabActividades === 'todas' && <ParametrosClasificaciones puedeEditar={puedeEditar} />}
         {tabActividades === 'ciiu' && <CatalogoCiiuPanel puedeEditar={puedeEditar} />}
       </div>
     );

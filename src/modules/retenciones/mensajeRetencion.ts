@@ -90,11 +90,19 @@ export function mensajeRetencion(d: DatosMensajeRetencion): string {
 
   lineas.push(`💵 *Tesorería:* ${textoPago({ pagada: !!d.pagada, montoPagado: d.montoPagado, monedaPago: d.monedaPago })}`);
 
-  const tieneReintegro = Boolean(
-    d.montoAReintegrar != null
-      ? d.montoAReintegrar > 0
-      : (d.esperaReintegro || d.pagada)
-  );
+  if (d.esperaReintegro === true) {
+    lineas.push('⚖️ *Liquidación:* Espera reintegro del proveedor (pago 100%)');
+  } else if (d.esperaReintegro === false) {
+    lineas.push('⚖️ *Liquidación:* Deducción al pagar (pago neto)');
+  }
+
+  const tieneReintegro = d.esperaReintegro === false
+    ? false
+    : Boolean(
+      d.montoAReintegrar != null
+        ? d.montoAReintegrar > 0
+        : (d.esperaReintegro || d.pagada)
+    );
 
   if (tieneReintegro) {
     const totalBsRet = d.aplicadas.reduce((s, a) => s + (a.montoBs ?? 0), 0);

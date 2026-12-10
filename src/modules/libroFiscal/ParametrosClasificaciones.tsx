@@ -6,11 +6,17 @@
    clasificador de una alcaldía pegando una tabla con vista previa.
    Con `impuestoClave`, solo las de ese impuesto (dentro de su ficha).
    ============================================================ */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
+import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { norm } from '@/shared/lib/texto';
+import {
+  RAMOS_ORDENANZA,
+  filasExcelAClasificador,
+  sectorYRamoOrdenanza,
+} from './clasificadorSectorRamo';
 import {
   SUJETOS_GT, cargarClasificador, corregirValorCodigo, crearClasificacion, crearCodigo, editarCodigo,
   faltaEnClasificacion, faltaEnCodigoNuevo, faltaEnValorCodigo, leerTablaPegada, listClasificaciones, listCodigos, nuevoValorCodigo,
@@ -39,6 +45,7 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
   const [entes, setEntes] = useState<Ente[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
+  const [ramoFiltro, setRamoFiltro] = useState('');
   const [verInactivos, setVerInactivos] = useState(false);
   const [modal, setModal] = useState<{ tipo: 'valores' | 'codigo' | 'carga' | 'clasificacion'; codigo?: CodigoClasificacion } | null>(null);
 
@@ -68,10 +75,17 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
   useRealtime(['retencion_clasificacion_codigos', 'retencion_clasificacion_valores'], () => { void cargarCodigos(); });
 
   const sel = clasificaciones?.find((k) => k.id === selId) ?? null;
+  const esMunicipal = sel?.impuestoClave === 'MUNICIPAL';
   const filtrados = useMemo(() => {
     const t = norm(q.trim());
-    return (codigos ?? []).filter((c) => (verInactivos || c.activo) && (!t || norm(`${c.codigo} ${c.descripcion}`).includes(t)));
-  }, [codigos, q, verInactivos]);
+    return (codigos ?? []).filter((c) => {
+      if (!verInactivos && !c.activo) return false;
+      const sr = esMunicipal ? sectorYRamoOrdenanza(c.codigo) : null;
+      if (esMunicipal && ramoFiltro && sr?.clave !== ramoFiltro) return false;
+      if (!t) return true;
+      return norm(`${c.codigo} ${c.descripcion} ${sr?.sector ?? ''} ${sr?.ramo ?? ''}`).includes(t);
+    });
+  }, [codigos, q, verInactivos, esMunicipal, ramoFiltro]);
   const abierto = modal?.codigo ? codigos?.find((c) => c.id === modal.codigo?.id) ?? modal.codigo : undefined;
 
   async function alternar(c: CodigoClasificacion) {
@@ -100,21 +114,50 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
             <span className="muted" style={{ fontSize: '.8rem' }}>
               {sel.impuestoClave ? labelClave(sel.impuestoClave) : ''}{sel.enteId ? ` · ${entes.find((e) => e.id === sel.enteId)?.nombre ?? 'ente'}` : ''}{sel.fuente ? ` · ${sel.fuente}` : ''}
             </span>
+            {esMunicipal && (
+              <div style={{ minWidth: 230, flex: '1 1 240px' }}>
+                <SearchSelect
+                  options={[
+                    { value: '', label: 'Todos los sectores y ramos' },
+                    ...RAMOS_ORDENANZA.map((r) => ({
+                      value: r.clave,
+                      label: `${r.clave} · ${r.ramo}`,
+                      sublabel: `Sector ${r.sector}`,
+                    })),
+                  ]}
+                  value={ramoFiltro}
+                  onChange={setRamoFiltro}
+                  placeholder="Filtrar por Sector / Ramo…"
+                />
+              </div>
+            )}
             <input className="input" style={{ maxWidth: 260, marginLeft: 'auto' }} placeholder="Buscar código o descripción" aria-label="Buscar código" value={q} onChange={(e) => setQ(e.target.value)} />
             <label style={{ display: 'inline-flex', gap: '.3rem', fontSize: '.8rem' }}><input type="checkbox" checked={verInactivos} onChange={(e) => setVerInactivos(e.target.checked)} /> Ver inactivos</label>
             {puedeEditar && <button type="button" className="btn btn-sm" onClick={() => setModal({ tipo: 'codigo' })}>Nuevo código</button>}
-            {puedeEditar && <button type="button" className="btn btn-sm" onClick={() => setModal({ tipo: 'carga' })}>Cargar tabla pegada</button>}
+            {puedeEditar && <button type="button" className="btn btn-sm" onClick={() => setModal({ tipo: 'carga' })}>📊 Importar Excel</button>}
           </div>
           {!codigos && <p className="muted">Leyendo los códigos…</p>}
-          {codigos && filtrados.length === 0 && <p className="muted">{codigos.length ? 'Ningún código coincide.' : 'Sin códigos: agrégalos o pega la tabla del clasificador.'}</p>}
+          {codigos && filtrados.length === 0 && <p className="muted">{codigos.length ? 'Ningún código coincide.' : 'Sin códigos: agrégalos o importa el clasificador en Excel.'}</p>}
           {filtrados.length > 0 && (
             <div style={{ overflowX: 'auto' }}>
               <table className="table" style={{ fontSize: '.8rem', width: '100%' }}>
-                <thead><tr><th>Código</th><th>Descripción</th><th>Valores de hoy</th><th aria-label="Acciones" /></tr></thead>
+                <thead><tr><th>Código</th>{esMunicipal && <th>Sector / Ramo</th>}<th>Descripción</th><th>Valores de hoy</th><th aria-label="Acciones" /></tr></thead>
                 <tbody>
-                  {filtrados.map((c) => (
+                  {filtrados.map((c) => {
+                    const sr = esMunicipal ? sectorYRamoOrdenanza(c.codigo) : null;
+                    return (
                     <tr key={c.id} style={c.activo ? undefined : { opacity: 0.55 }}>
                       <td className="mono">{c.codigo}</td>
+                      {esMunicipal && (
+                        <td style={{ fontSize: '.76rem' }}>
+                          {sr ? (
+                            <>
+                              <div>{sr.ramo}</div>
+                              <span className="muted" style={{ fontSize: '.7rem' }}>Sector {sr.sector}</span>
+                            </>
+                          ) : <span className="muted">—</span>}
+                        </td>
+                      )}
                       <td>{c.descripcion}{!c.activo && <span className="muted"> · inactivo</span>}</td>
                       <td style={{ fontSize: '.76rem' }}>
                         {SUJETOS_GT.map((s) => {
@@ -128,7 +171,8 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
                         {puedeEditar && <button type="button" className="btn btn-sm btn-ghost" onClick={() => void alternar(c)}>{c.activo ? 'Desactivar' : 'Activar'}</button>}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -316,19 +360,61 @@ function CodigoModal({ clasificacion, onClose, onHecho }: { clasificacion: Clasi
 
 function CargaModal({ clasificacion, codigos, onClose, onHecho }: { clasificacion: Clasificacion; codigos: CodigoClasificacion[]; onClose: () => void; onHecho: () => void }) {
   const [crudo, setCrudo] = useState('');
+  const [archivoNombre, setArchivoNombre] = useState<string | null>(null);
+  const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [desde, setDesde] = useState(hoyIso());
-  const [unidad, setUnidad] = useState<UnidadMinimo>('UT');
+  const [unidad, setUnidad] = useState<UnidadMinimo>(clasificacion.impuestoClave === 'MUNICIPAL' ? 'MMV' : 'UT');
   const [fuente, setFuente] = useState(clasificacion.fuente ?? '');
   const [motivo, setMotivo] = useState('');
   const [cargando, setCargando] = useState(false);
   const lectura = useMemo(() => leerTablaPegada(crudo), [crudo]);
   const plan = useMemo(() => planCarga(codigos, lectura.filas, desde), [codigos, lectura, desde]);
   const hayAlgo = plan.nuevos.length + plan.cambian.length > 0;
-  /** Por qué «Cargar» está apagado (se dice debajo). */
-  const falta = !crudo.trim() ? 'Pega la tabla del clasificador.'
-    : !hayAlgo ? 'No hay códigos nuevos ni cambios que cargar.'
+  /** Por qué «Importar» está apagado (se dice debajo). */
+  const falta = !crudo.trim() ? 'Selecciona un archivo Excel (.xlsx / .csv) con las actividades del clasificador.'
+    : !hayAlgo ? 'No hay códigos nuevos ni cambios que importar.'
       : !desde ? 'Indica desde qué fecha valen las alícuotas.'
         : !motivo.trim() ? 'Indica el motivo de la carga: queda en el historial.' : null;
+
+  async function descargarPlantilla() {
+    try {
+      const xlsx = await import('xlsx-js-style');
+      const ws = xlsx.utils.aoa_to_sheet([
+        ['Código', 'Descripción', 'Alícuota (%)', 'Mínimo'],
+        ['2.1.01', 'Industria de la carne', 1.0, 12],
+        ['3.2.09.01', 'Detal de materiales y productos para la construcción, metálicos, no metálicos y otros', 2.0, 12],
+      ]);
+      ws['!cols'] = [{ wch: 14 }, { wch: 68 }, { wch: 14 }, { wch: 12 }];
+      const wb = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(wb, ws, 'Clasificador');
+      xlsx.writeFile(wb, 'plantilla-clasificador-isae.xlsx');
+    } catch (e) {
+      toast(mensaje(e, 'No se pudo generar la plantilla Excel.'), 'error');
+    }
+  }
+
+  async function leerArchivoExcel(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorArchivo(null);
+    try {
+      const xlsx = await import('xlsx-js-style');
+      const buf = await file.arrayBuffer();
+      const wb = xlsx.read(buf, { type: 'array' });
+      const hojaNombre = wb.SheetNames[0];
+      if (!hojaNombre) throw new Error('El archivo no contiene hojas.');
+      const matriz = xlsx.utils.sheet_to_json<unknown[]>(wb.Sheets[hojaNombre], { header: 1, defval: '' });
+      const texto = filasExcelAClasificador(matriz);
+      if (!texto.trim()) throw new Error('La primera hoja no tiene filas con código y descripción.');
+      setCrudo(texto);
+      setArchivoNombre(file.name);
+    } catch (err) {
+      setArchivoNombre(null);
+      setErrorArchivo(mensaje(err, 'No se pudo leer el archivo Excel o CSV.'));
+    }
+  }
 
   async function cargar() {
     if (falta) { toast(falta, 'error'); return; }
@@ -336,22 +422,55 @@ function CargaModal({ clasificacion, codigos, onClose, onHecho }: { clasificacio
     try {
       const r = await cargarClasificador(clasificacion.id, plan, { desde, motivo, minimoUnidad: unidad, fuente });
       const resumen = `${r.creados} código(s) nuevo(s), ${r.actualizados} descripción(es) y ${r.valores} valor(es).`;
-      if (r.fallas.length) toast(`Cargado en parte: ${resumen} Fallaron ${r.fallas.length}: ${r.fallas.slice(0, 3).join(' · ')}`, 'error');
-      else toast(`Cargado: ${resumen}`, 'success');
+      if (r.fallas.length) toast(`Importado en parte: ${resumen} Fallaron ${r.fallas.length}: ${r.fallas.slice(0, 3).join(' · ')}`, 'error');
+      else toast(`Clasificador importado: ${resumen}`, 'success');
       onHecho();
-    } catch (e) { toast(mensaje(e, 'No se pudo cargar.'), 'error'); setCargando(false); }
+    } catch (e) { toast(mensaje(e, 'No se pudo importar el clasificador.'), 'error'); setCargando(false); }
   }
 
   return (
-    <Modal title={`Cargar tabla · ${clasificacion.nombre}`} size="xl" onClose={() => !cargando && onClose()}
+    <Modal title={`📊 Importar clasificador · ${clasificacion.nombre}`} size="xl" onClose={() => !cargando && onClose()}
       footer={(
         <>
           <button type="button" className="btn btn-ghost" onClick={onClose} disabled={cargando}>Cancelar</button>
-          <button type="button" className="btn btn-primary" onClick={() => void cargar()} disabled={!!falta || cargando}>{cargando ? 'Cargando…' : 'Cargar'}</button>
+          <button type="button" className="btn btn-primary" onClick={() => void cargar()} disabled={!!falta || cargando}>{cargando ? 'Importando…' : 'Importar clasificador'}</button>
         </>
       )}>
-      <p className="muted" style={{ fontSize: '.82rem', marginTop: 0 }}>Pega la tabla (desde Excel o el PDF de la ordenanza): código, descripción, alícuota (%) y mínimo, una fila por línea, separadas por tabulador o «;». La alícuota y el mínimo valen para todos los sujetos desde la fecha.</p>
-      <textarea className="input mono" rows={8} value={crudo} onChange={(e) => setCrudo(e.target.value)} placeholder={'Código\tDescripción\tAlícuota\tMínimo\n1.01\tActividad de ejemplo\t2,5\t10'} style={{ width: '100%' }} />
+      <p className="muted" style={{ fontSize: '.82rem', marginTop: 0 }}>
+        Importa un archivo Excel (<code>.xlsx</code>, <code>.xls</code>) o <code>.csv</code> con las columnas <strong>Código</strong>, <strong>Descripción</strong>, <strong>Alícuota (%)</strong> y <strong>Mínimo</strong>. La alícuota y el mínimo valen para todos los sujetos desde la fecha indicada.
+      </p>
+      <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.6rem' }}>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".xlsx,.xls,.csv"
+          onChange={(ev) => void leerArchivoExcel(ev)}
+          style={{ display: 'none' }}
+        />
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => fileRef.current?.click()} disabled={cargando}>
+          📂 Seleccionar archivo Excel (.xlsx / .csv)
+        </button>
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => void descargarPlantilla()} disabled={cargando}>
+          ⬇ Descargar plantilla Excel
+        </button>
+        {archivoNombre && (
+          <span className="pill" style={{ fontSize: '.76rem' }}>
+            📄 {archivoNombre}
+          </span>
+        )}
+      </div>
+      {errorArchivo && <p style={{ color: 'var(--danger)', fontSize: '.8rem', margin: '0 0 .5rem' }}>{errorArchivo}</p>}
+      <details style={{ marginBottom: '.55rem' }}>
+        <summary className="muted" style={{ cursor: 'pointer', fontSize: '.78rem' }}>O pegar filas manualmente (opcional)</summary>
+        <textarea
+          className="input mono"
+          rows={5}
+          value={crudo}
+          onChange={(e) => { setCrudo(e.target.value); setArchivoNombre(null); }}
+          placeholder={'Código\tDescripción\tAlícuota\tMínimo\n3.2.09.01\tDetal de materiales de construcción\t2\t12'}
+          style={{ width: '100%', marginTop: '.35rem' }}
+        />
+      </details>
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', marginTop: '.4rem' }}>
         <div className="form-row" style={{ flex: '0 1 160px' }}><label>Vale desde</label><input className="input" type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></div>
         <div className="form-row" style={{ flex: '0 1 120px' }}>
@@ -360,7 +479,7 @@ function CargaModal({ clasificacion, codigos, onClose, onHecho }: { clasificacio
         </div>
         <div className="form-row" style={{ flex: '2 1 220px' }}><label>Fuente</label><input className="input" value={fuente} onChange={(e) => setFuente(e.target.value)} placeholder="Ordenanza y gaceta" /></div>
       </div>
-      <div className="form-row"><label>Motivo</label><input className="input" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: clasificador revisado por el contador" /></div>
+      <div className="form-row"><label>Motivo</label><input className="input" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej.: actualización de clasificador Gaceta Municipal" /></div>
       {falta && <small className="hint" style={{ color: crudo.trim() ? 'var(--warning)' : undefined }}>{falta}</small>}
 
       {crudo.trim() && (
