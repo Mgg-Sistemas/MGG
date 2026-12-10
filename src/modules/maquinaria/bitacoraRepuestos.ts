@@ -246,3 +246,63 @@ export function adjuntarManoObraATexto(
   const bloque = `${MARCA_MANO_OBRA_OBS}${JSON.stringify(payload)}]`;
   return textoLimpio ? `${textoLimpio}\n${bloque}` : bloque;
 }
+
+const MARCA_DOCS_HIST = '[[DOCS_HIST:';
+
+export type TipoDocumentoHistorico = 'factura' | 'comprobante' | 'solicitud' | 'otro';
+
+export interface DocumentoHistorico {
+  tipo: TipoDocumentoHistorico;
+  bucket: string;
+  path: string;
+  nombre: string;
+}
+
+/** Extrae documentos adjuntos adicionales (`[[DOCS_HIST:...]]`) del texto de notas. */
+export function extraerDocumentosDeTexto(
+  texto: string | null | undefined,
+): { textoLimpio: string | null; documentos: DocumentoHistorico[] } {
+  let txt = String(texto ?? '').trim() || null;
+  const documentos: DocumentoHistorico[] = [];
+  if (txt) {
+    while (txt) {
+      const idx = txt.indexOf(MARCA_DOCS_HIST);
+      if (idx < 0) break;
+      const fin = txt.indexOf(']]', idx + MARCA_DOCS_HIST.length);
+      if (fin < 0) break;
+      const jsonStr = txt.slice(idx + MARCA_DOCS_HIST.length, fin);
+      try {
+        const parsed = JSON.parse(jsonStr) as Array<Partial<DocumentoHistorico>>;
+        if (Array.isArray(parsed)) {
+          for (const d of parsed) {
+            const p = String(d?.path ?? '').trim();
+            if (!p || documentos.some((x) => x.path === p)) continue;
+            const tipoRaw = String(d?.tipo ?? 'factura').trim();
+            const tipo: TipoDocumentoHistorico =
+              tipoRaw === 'comprobante' || tipoRaw === 'solicitud' || tipoRaw === 'otro' ? tipoRaw : 'factura';
+            documentos.push({
+              tipo,
+              bucket: String(d?.bucket ?? '').trim() || 'maquinaria-bitacora-facturas',
+              path: p,
+              nombre: String(d?.nombre ?? '').trim() || p.split('/').pop() || 'Documento',
+            });
+          }
+        }
+      } catch { /* ignorar marcador malformado */ }
+      txt = (txt.slice(0, idx) + txt.slice(fin + 2)).trim() || null;
+    }
+  }
+  return { textoLimpio: txt, documentos };
+}
+
+/** Adjunta documentos adicionales al texto de notas de forma reversible e idempotente. */
+export function adjuntarDocumentosATexto(
+  texto: string | null | undefined,
+  documentos: DocumentoHistorico[] | null | undefined,
+): string | null {
+  const { textoLimpio } = extraerDocumentosDeTexto(texto);
+  const limpios = (documentos ?? []).filter((d) => String(d?.path ?? '').trim().length > 0);
+  if (!limpios.length) return textoLimpio;
+  const bloque = `${MARCA_DOCS_HIST}${JSON.stringify(limpios)}]]`;
+  return textoLimpio ? `${textoLimpio}\n${bloque}` : bloque;
+}
