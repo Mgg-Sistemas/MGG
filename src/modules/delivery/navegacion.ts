@@ -1,11 +1,12 @@
 import { distanciaMetros } from './deliveryMovil';
 import type { PasoNavegacion, PuntoMapa } from './deliveryRutas';
-export type ComandoNavegacion = 'ubicame' | 'recalcula' | 'repite';
+export type ComandoNavegacion = 'ubicame' | 'recalcula' | 'repite' | 'maps';
 export function interpretarComando(texto: string): ComandoNavegacion | null {
   const t = texto.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[.,!?¿¡]/g, '').trim().replace(/\s+/g, ' ');
   if (['ubicame', 'ubicarme', 'ubica mi posicion', 'ubica mi ubicacion'].includes(t)) return 'ubicame';
   if (['recalcula', 'recalcular', 'recalcula ruta', 'recalcula la ruta', 'recalcular ruta'].includes(t)) return 'recalcula';
   if (['repite', 'repite indicacion', 'repite la indicacion', 'repite instruccion', 'repite la instruccion'].includes(t)) return 'repite';
+  if (['maps', 'google maps', 'abre maps', 'abrir maps', 'abre google maps'].includes(t)) return 'maps';
   return null;
 }
 /** Confirma que se pasó el punto y se avanzó por la salida, no solo que se acercó al giro. */

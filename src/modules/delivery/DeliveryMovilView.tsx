@@ -402,9 +402,10 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const handleNavegar = () => {
     if (siguiente?.punto) {
       const url = urlNavegacionDestino(siguiente.punto, yo);
-      if (url) window.open(url, '_blank', 'noopener,noreferrer');
+      // La orden de voz no tiene gesto de clic: evita el bloqueo de ventanas emergentes.
+      if (url) window.location.assign(url);
     } else if (enCurso) {
-      toast('Calculando destino en el mapa de la app.', 'info');
+      toast('Falta la ubicación de la próxima parada para abrir Google Maps.', 'warning');
       setRutaClave(claveDelivery(enCurso));
     }
   };

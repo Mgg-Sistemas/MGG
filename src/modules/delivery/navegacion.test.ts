@@ -10,6 +10,9 @@ describe('Comandos de navegación',()=>{
     expect(interpretarComando('Actualiza')).toBeNull();
     expect(interpretarComando('No me ubiques')).toBeNull();
     expect(interpretarComando('Recalcular')).toBe('recalcula');
+    expect(interpretarComando('Maps')).toBe('maps');
+    expect(interpretarComando('Abre Google Maps')).toBe('maps');
+    expect(interpretarComando('No abras Maps')).toBeNull();
     expect(interpretarComando('Recalcula')).toBe('recalcula');
     expect(interpretarComando('Repite la instrucción.')).toBe('repite');
     expect(interpretarComando('No recalcula')).toBeNull();

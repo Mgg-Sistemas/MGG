@@ -101,6 +101,7 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
   }, []);
 
   async function ejecutar(comando: ComandoNavegacion) {
+    if (comando === 'maps') { onAbrirGoogleMaps(); return; }
     if (comando === 'repite') { hablar(instruccionRef.current); setEstado('Repitiendo indicación'); return; }
     if (ocupado.current || trabajando) { setEstado('Hay una actualización en curso…'); return; }
     ocupado.current = true; setTrabajando(true); setEstado('Solicitando ubicación GPS nueva…');
@@ -159,14 +160,14 @@ export function ModoConduccion({ pedido, yo, provs, losPinos, onRuta, onSalir, o
           onKeyDown={e => { if (!e.repeat && (e.key === ' ' || e.key === 'Enter')) iniciarPulsacion(); }}
           onKeyUp={terminarPulsacion} onBlur={terminarPulsacion} onContextMenu={e => e.preventDefault()}
           onClick={() => { terminarPulsacion(); if (pulsacionLarga.current) { pulsacionLarga.current = false; return; } comandos.alternar(); }}>🎙 {comandos.activo ? (comandos.escuchando ? 'Escuchando' : 'Micrófono en pausa') : 'Activar comandos'}</button>
-        <div className="dlv-drive-command-buttons"><button type="button" className="dlv-drive-btn" disabled={trabajando} onClick={() => void ejecutar('ubicame')}>Ubícame</button><button type="button" className="dlv-drive-btn" disabled={trabajando} onClick={() => void ejecutar('recalcula')}>Recalcula</button><button type="button" className="dlv-drive-btn" onClick={() => void ejecutar('repite')}>Repite</button><button type="button" className="dlv-drive-btn" onClick={onAbrirGoogleMaps}>Maps ↗</button></div>
-        <small>{comandos.error || (!comandos.disponible ? 'Voz no disponible. Usa los botones.' : comandos.activo ? 'Di “Ubícame”, “Recalcula” o “Repite”.' : '')}</small>
+        <div className="dlv-drive-command-buttons"><button type="button" className="dlv-drive-btn" title="Ubícame · requiere ubicación" disabled={trabajando} onClick={() => void ejecutar('ubicame')}>Ubícame <span aria-hidden="true">📍</span></button><button type="button" className="dlv-drive-btn" title="Recalcula · requiere ubicación y conexión" disabled={trabajando} onClick={() => void ejecutar('recalcula')}>Recalcula <span aria-hidden="true">📍🌐</span></button><button type="button" className="dlv-drive-btn" title="Repite la indicación en voz alta" onClick={() => void ejecutar('repite')}>Repite <span aria-hidden="true">🔊</span></button><button type="button" className="dlv-drive-btn" title="Abre Google Maps · requiere conexión" onClick={() => void ejecutar('maps')}>Maps <span aria-hidden="true">↗🌐</span></button></div>
+        <small>{comandos.error || (!comandos.disponible ? 'Voz no disponible. Usa los botones.' : '')}</small>
         <details className="dlv-drive-ayuda"><summary>ⓘ Comandos</summary><dl>
-          <div><dt>Ubícame</dt><dd>Actualiza el GPS y centra el mapa en ti.</dd></div>
-          <div><dt>Recalcula</dt><dd>Busca una ruta nueva desde tu posición hasta la siguiente parada.</dd></div>
-          <div><dt>Repite</dt><dd>Vuelve a decir la indicación actual.</dd></div>
-          <div><dt>Maps ↗</dt><dd>Abre la navegación en Google Maps.</dd></div>
-        </dl><small>Micrófono: toca para activar/desactivar, o mantén pulsado para activar. La voz puede procesarse en línea y requiere permiso. Ubícame requiere ubicación; Recalcula también necesita conexión.</small></details>
+          <div><dt>Ubícame 📍</dt><dd>GPS y centrarte.</dd></div>
+          <div><dt>Recalcula 🌐</dt><dd>Nueva ruta a la próxima parada.</dd></div>
+          <div><dt>Repite 🔊</dt><dd>Escuchar indicación.</dd></div>
+          <div><dt>Maps ↗</dt><dd>Abrir Google Maps.</dd></div>
+        </dl><small>🎙 Toca: encender/apagar · mantén: encender.<br />📍 Ubicación · 🌐 Conexión · 🔊 Audio.<span title="El micrófono requiere permiso y la voz puede procesarse en línea" aria-label="El micrófono requiere permiso y la voz puede procesarse en línea"> 🎙🌐</span></small></details>
       </div>
     </div>
   </>;
