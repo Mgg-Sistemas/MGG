@@ -1,5 +1,5 @@
 -- MGG · Delivery · recorridos y protección de evidencias
--- Versión: 1.0
+-- Versión: 1.1
 -- Creado: 2026-12-10 (America/Caracas)
 -- Aplicado: PENDIENTE. Actualizar solo tras confirmación del responsable.
 -- Consulta previa: delivery-recorridos-proteccion-2026-12-10-consulta.sql
@@ -115,15 +115,22 @@ begin
     if d.evidencia_registrada_en is not null or d.estado = 'entregado' then
       raise exception 'No se puede cambiar el transporte: el pedido tiene evidencias registradas.' using errcode = '23514';
     end if;
-    update public.delivery_pedidos set estado = 'cancelado', cancelado_en = now(), updated_at = now(),
-      motivo_cancel = 'Cambio de modalidad de entrega',
-      historial = historial || jsonb_build_array(jsonb_build_object('at',now(),'evento','cancelado','actor',auth.uid(),
-        'motivo','Cambio de modalidad de entrega')) where id = d.id;
+    -- El historial de Delivery también actualiza la orden. Cancelar DESPUÉS
+    -- de guardar la modalidad evita modificar la misma fila desde su BEFORE.
+    if tg_when = 'AFTER' then
+      update public.delivery_pedidos set estado = 'cancelado', cancelado_en = now(), updated_at = now(),
+        motivo_cancel = 'Cambio de modalidad de entrega',
+        historial = historial || jsonb_build_array(jsonb_build_object('at',now(),'evento','cancelado','actor',auth.uid(),
+          'motivo','Cambio de modalidad de entrega')) where id = d.id;
+    end if;
   end loop;
   return new;
 end $$;
 drop trigger if exists delivery_proteger_modalidad on public.ordenes;
 create trigger delivery_proteger_modalidad before update of entrega_modalidad on public.ordenes
+for each row execute function public.delivery_proteger_modalidad();
+drop trigger if exists delivery_cancelar_por_modalidad on public.ordenes;
+create trigger delivery_cancelar_por_modalidad after update of entrega_modalidad on public.ordenes
 for each row execute function public.delivery_proteger_modalidad();
 
 -- Una sola transacción: si una orden ya no está disponible no se toma ninguna.
@@ -201,9 +208,10 @@ grant execute on function public.delivery_cambiar_vehiculo(uuid,uuid) to authent
 notify pgrst, 'reload schema';
 
 -- Verificación de instalación (solo lectura).
-select 'delivery-recorridos-proteccion-2026-12-10 v1.0' as version,
+select 'delivery-recorridos-proteccion-2026-12-10 v1.1' as version,
   to_regprocedure('public.delivery_tomar_recorrido(jsonb)') is not null as toma_multiple,
   to_regprocedure('public.delivery_liberar_admin(uuid,text)') is not null as liberacion_por_rol,
   exists(select 1 from pg_trigger where tgname = 'delivery_proteger_evidencia' and not tgisinternal) as protege_evidencias,
-  exists(select 1 from pg_trigger where tgname = 'delivery_proteger_modalidad' and not tgisinternal) as protege_modalidad;
+  exists(select 1 from pg_trigger where tgname = 'delivery_proteger_modalidad' and not tgisinternal) as protege_modalidad,
+  exists(select 1 from pg_trigger where tgname = 'delivery_cancelar_por_modalidad' and not tgisinternal) as cancelacion_atomica;
 commit;
