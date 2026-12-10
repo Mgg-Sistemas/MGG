@@ -3,6 +3,8 @@
 .dlv-atencion p { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-atencion small { display: block; color: #d3bd95; }
 .dlv-atencion button { min-height: 40px; margin: .4rem .3rem 0 0; }
+.dlv-mapa-shell { position: relative; }
+.dlv-mapa-shell > .dlv-atenciones { position: absolute; z-index: 600; bottom: 40px; left: 20px; width: min(320px, calc(100% - 40px)); max-height: 160px; margin: 0; box-shadow: 0 4px 16px #0005; }
 .dlv-atencion-rapida { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .dlv-atencion-rapida .input { flex: 1 1 200px; width: auto; }
 .dlv-atencion-rapida .select { width: auto; }
