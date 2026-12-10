@@ -275,7 +275,7 @@ export function MapaMotorizado({
     if (!g) return;
     g.clearLayers();
     for (const a of atenciones) L.marker([a.punto.lat, a.punto.lng], {
-      icon: chipDestino('⚠ ATENCIÓN', '#92400e', '#fbbf24'), zIndexOffset: 2200,
+      icon: chipDestino('<span class="dlv-atencion-pulso">⚠ ATENCIÓN</span>', '#92400e', '#fbbf24'), zIndexOffset: 2200,
     }).bindPopup(`<div style="color:#1f2937"><b>⚠ ${escaparHtml(a.autor)}</b><p>${escaparHtml(a.nota)}</p></div>`).addTo(g);
   }, [atenciones]);
   useEffect(() => {

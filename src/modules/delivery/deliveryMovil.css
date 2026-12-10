@@ -1116,6 +1116,14 @@
 }
 
 .dlv-oferta-ruta { padding: .6rem; margin-bottom: .7rem; border-radius: 10px; background: #102b38; color: #7dd3fc; font-size: .78rem; }
+.dlv-chat-oferta { min-height: 48px; align-self: flex-start; padding: .6rem .9rem; margin-bottom: 20px; border: 1px solid #28516a; border-radius: 12px; background: #102332; color: #7dd3fc; font: inherit; font-size: .85rem; font-weight: 700; }
+.dlv-trip-card .dlv-btn-tomar-viaje { margin-top: 20px; }
+@media (min-width: 900px) {
+  .dlv-app-viewport.solo-mapa .dlv-map-stage { left: 12px; }
+  .dlv-app-viewport.solo-mapa .dlv-bottom-sheet.snap-peek { width: min(340px, calc(100vw - 48px)); left: 24px !important; bottom: 24px; height: auto; }
+  .dlv-app-viewport.solo-mapa .dlv-nav-hud-top,
+  .dlv-app-viewport.solo-mapa .dlv-conductor-atenciones { left: 24px; }
+}
 @media (min-width: 900px) {
   .dlv-app-viewport.conduciendo .dlv-map-stage { left: 12px; }
   .dlv-app-viewport.conduciendo .dlv-drive-top { left: 24px; }

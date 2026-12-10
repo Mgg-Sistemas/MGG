@@ -3,3 +3,11 @@
 .dlv-atencion p { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .dlv-atencion small { display: block; color: #d3bd95; }
 .dlv-atencion button { min-height: 40px; margin: .4rem .3rem 0 0; }
+.dlv-atencion-rapida { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.dlv-atencion-rapida .input { flex: 1 1 200px; width: auto; }
+.dlv-atencion-rapida .select { width: auto; }
+.dlv-atencion-rapida small { flex-basis: 100%; }
+.dlv-proveedores-sin-gps { display: block; padding: .3rem .6rem; color: var(--text-muted); }
+.dlv-atencion-pulso { display: inline-block; animation: dlv-aviso-pulso .7s ease-out 3; }
+@keyframes dlv-aviso-pulso { 50% { transform: scale(1.25); filter: brightness(1.5); } }
+@media (prefers-reduced-motion: reduce) { .dlv-atencion-pulso { animation: none; } }

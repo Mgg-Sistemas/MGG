@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import 'leaflet/dist/leaflet.css';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
-import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
+import { ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import {
   ALMACEN_RETIRO, PUERTO_ORDAZ, esRetiroAlmacen, esRetornoPendiente, fechaHoraVE, montoTxt, ocDe,
@@ -35,6 +35,7 @@ import {
 
 import { useAtencionesDelivery, crearAtencion } from './atenciones.repository';
 import { AtencionesDelivery } from './AtencionesDelivery';
+import { DURACIONES_ATENCION } from './atenciones';
 const ZOOM_INICIAL = 13;
 
 /** Pin ergonómico de controlador: badge compacto con código M-01 e ícono, sin textos largos que se solapen */
@@ -131,10 +132,10 @@ export function DeliveryMapa({
   const [ahora, setAhora] = useState(() => Date.now());
   const [modoPinos, setModoPinos] = useState(false);
   const [modoAtencion, setModoAtencion] = useState(false);
-  const [nuevaAtencion, setNuevaAtencion] = useState<{ punto: PuntoMapa; pedido: PedidoDelivery } | null>(null);
   const [notaAtencion, setNotaAtencion] = useState('');
-  const [vigenciaAtencion, setVigenciaAtencion] = useState(60);
-  const [guardandoAtencion, setGuardandoAtencion] = useState(false);
+  const [vigenciaAtencion, setVigenciaAtencion] = useState(15);
+  const [enviandoAtenciones, setEnviandoAtenciones] = useState(0);
+  const [proveedoresVisibles, setProveedoresVisibles] = useState(true);
   const avisos = useAtencionesDelivery(pedidos.filter(p => ['por_tomar', 'aceptado', 'en_ruta'].includes(p.estado)).map(p => p.orden_id));
   const [pinosPendiente, setPinosPendiente] = useState<PuntoMapa | null>(null);
   const [seleccionado, setSeleccionado] = useState<string | null>(repartidorEnfocar ?? null);
@@ -178,10 +179,10 @@ export function DeliveryMapa({
   // Clic en el mapa para marcar Los Pinos
   const alClic = useRef<((p: PuntoMapa) => void) | null>(null);
   useEffect(() => {
-    alClic.current = modoAtencion && pedidoEnfocar
-      ? (punto) => { setNotaAtencion(''); setNuevaAtencion({ punto, pedido: pedidoEnfocar }); }
+    alClic.current = modoAtencion && pedidoEnfocar && enCurso(pedidoEnfocar) && puedeMarcar
+      ? (punto) => { void guardarAtencion(pedidoEnfocar, punto); }
       : modoPinos ? (p) => setPinosPendiente(p) : null;
-  }, [modoPinos, modoAtencion, pedidoEnfocar]);
+  }, [modoPinos, modoAtencion, pedidoEnfocar, puedeMarcar, notaAtencion, vigenciaAtencion]);
 
   // Creación del mapa Leaflet
   useEffect(() => {
@@ -221,6 +222,7 @@ export function DeliveryMapa({
       'Puntos de interés': capaLugares.current,
       Rutas: capaRutas.current,
     }, { position: 'topright' }).addTo(m);
+    m.on('layeradd layerremove', () => { if (capaProveedores.current) setProveedoresVisibles(m.hasLayer(capaProveedores.current)); });
     const resize = new ResizeObserver(() => m.invalidateSize());
     resize.observe(contenedor.current);
     m.on('click', (e: L.LeafletMouseEvent) => alClic.current?.({ lat: e.latlng.lat, lng: e.latlng.lng }));
@@ -246,6 +248,7 @@ export function DeliveryMapa({
   useEffect(() => {
     const el = contenedor.current;
     if (el) el.style.cursor = modoPinos || modoAtencion ? 'crosshair' : '';
+    if (modoAtencion) mapa.current?.doubleClickZoom.disable(); else mapa.current?.doubleClickZoom.enable();
   }, [modoPinos, modoAtencion, pedidoEnfocar]);
 
   // Diferenciadores estables y persistentes para cada repartidor, enriquecidos con el vehículo actual si lleva pedido.
@@ -481,19 +484,17 @@ export function DeliveryMapa({
     if (!g) return;
     g.clearLayers();
     for (const a of avisos.atenciones) L.marker([a.punto.lat, a.punto.lng], {
-      icon: chipLugar('⚠ ATENCIÓN', '#b45309'), zIndexOffset: 2200,
+      icon: chipLugar('<span class="dlv-atencion-pulso">⚠ ATENCIÓN</span>', '#b45309'), zIndexOffset: 2200, interactive: !modoAtencion,
     }).bindPopup(`<div style="color:#1f2937"><b>⚠ ${escaparHtml(a.autor)}</b><p>${escaparHtml(a.nota)}</p><small>Hasta ${escaparHtml(fechaHoraVE(a.vence))}</small></div>`).addTo(g);
-  }, [avisos.atenciones]);
+  }, [avisos.atenciones, modoAtencion]);
 
-  async function guardarAtencion() {
-    if (!nuevaAtencion || guardandoAtencion) return;
-    setGuardandoAtencion(true);
+  async function guardarAtencion(pedido: PedidoDelivery, punto: PuntoMapa) {
+    setEnviandoAtenciones(v => v + 1);
     try {
-      await crearAtencion(nuevaAtencion.pedido.orden_id, nuevaAtencion.punto, notaAtencion, vigenciaAtencion);
-      setNuevaAtencion(null); setModoAtencion(false); void avisos.recargar();
-      toast('Indicación compartida en el mapa y en el chat del pedido.', 'success');
+      await crearAtencion(pedido.orden_id, punto, notaAtencion, vigenciaAtencion);
+      void avisos.recargar();
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo guardar la indicación.', 'error'); }
-    finally { setGuardandoAtencion(false); }
+    finally { setEnviandoAtenciones(v => v - 1); }
   }
   async function guardarPinos() {
     if (!pinosPendiente) return;
@@ -549,12 +550,15 @@ export function DeliveryMapa({
         </div>
         <div className="dlv-mapa-tools">
           {puedeMarcar && <button type="button" className={`dlv-map-tool-btn ${modoAtencion ? 'activo' : ''}`}
-            disabled={!pedidoEnfocar || !['por_tomar', 'aceptado', 'en_ruta'].includes(pedidoEnfocar.estado)}
-            title="Selecciona un pedido y marca una indicación temporal en el mapa"
+            disabled={!pedidoEnfocar || !enCurso(pedidoEnfocar)}
+            title="Selecciona un pedido tomado para avisar a su conductor"
             onClick={() => { setModoAtencion(v => !v); setModoPinos(false); }}>
-            {modoAtencion ? '✕ Cancelar atención' : '⚠ Indicar atención'}
+            {modoAtencion ? '✓ Terminar de marcar' : '⚠ Indicar atención'}
           </button>}
-          <Link to="/app/proveedores" className="dlv-map-tool-btn" title="Ubicar proveedores en el mapa">📍 Proveedores{sinUbicacion > 0 ? ` (${sinUbicacion})` : ''}</Link>
+          <button type="button" className={`dlv-map-tool-btn ${proveedoresVisibles ? 'activo' : ''}`} aria-pressed={proveedoresVisibles}
+            title={proveedoresVisibles ? 'Ocultar proveedores en este mapa' : 'Mostrar proveedores en este mapa'}
+            onClick={() => { const m = mapa.current, g = capaProveedores.current; if (m && g) { if (m.hasLayer(g)) m.removeLayer(g); else m.addLayer(g); } }}>📍 Proveedores ({gruposProv.length})</button>
+          {pedidoEnfocar?.proveedor_id && <Link to={`/app/proveedores?detalle=${encodeURIComponent(pedidoEnfocar.proveedor_id)}`} className="dlv-map-tool-btn" title={`Abrir la ficha de ${pedidoEnfocar.proveedor_nombre || 'este proveedor'} en Proveedores`}>↗ Ficha del proveedor</Link>}
           {puedeMarcar && (
             <button type="button" className={`dlv-map-tool-btn ${modoPinos ? 'activo' : ''}`} onClick={() => { setModoPinos((v) => !v); setModoAtencion(false); setPinosPendiente(null); }}>
               {modoPinos ? '✕ Cancelar' : losPinos ? '📍 Los Pinos' : '⚠ Marcar Los Pinos'}
@@ -570,7 +574,15 @@ export function DeliveryMapa({
         </div>
       </div>
 
-      {modoAtencion && <div className="aviso info">Toca el mapa para indicar un punto de Atención para {pedidoEnfocar ? ocDe(pedidoEnfocar) : 'el pedido seleccionado'}.</div>}
+      {modoAtencion && <div className="aviso info dlv-atencion-rapida">
+        <strong>Toca para avisar · {pedidoEnfocar ? ocDe(pedidoEnfocar) : 'selecciona un pedido tomado'}</strong>
+        <input aria-label="Descripción opcional de Atención" className="input" maxLength={300} value={notaAtencion} onChange={e => setNotaAtencion(e.target.value)} placeholder="Descripción opcional" />
+        <select aria-label="Duración de Atención" className="select" value={vigenciaAtencion} onChange={e => setVigenciaAtencion(Number(e.target.value))}>
+          {DURACIONES_ATENCION.map(d => <option key={d.segundos} value={d.segundos}>{d.texto}</option>)}
+        </select>
+        <small role="status">{enviandoAtenciones ? `Enviando ${enviandoAtenciones}…` : 'Cada toque crea un aviso. Puedes seguir marcando.'}</small>
+      </div>}
+      {sinUbicacion > 0 && <small className="dlv-proveedores-sin-gps">{sinUbicacion} proveedor(es) sin ubicación GPS.</small>}
       {avisos.error && <div className="aviso warning" role="alert">{avisos.error}<button className="btn btn-ghost btn-sm" onClick={() => void avisos.recargar()}>Reintentar</button></div>}
       <AtencionesDelivery atenciones={avisos.atenciones.filter(a => a.ordenId === pedidoEnfocar?.orden_id)} analista={puedeMarcar}
         onCambio={() => void avisos.recargar()} onEnfocar={a => { if (mapa.current && capaAtenciones.current) mapa.current.addLayer(capaAtenciones.current); mapa.current?.setView([a.punto.lat, a.punto.lng], 17); }} />
@@ -741,16 +753,6 @@ export function DeliveryMapa({
         <span>┄ Ruta óptima</span>
       </div>
 
-      {nuevaAtencion && <Modal title={`⚠ Atención · ${ocDe(nuevaAtencion.pedido)}`} compact onClose={() => { if (!guardandoAtencion) setNuevaAtencion(null); }}>
-        <form onSubmit={e => { e.preventDefault(); void guardarAtencion(); }} style={{ display: 'grid', gap: 12 }}>
-          <p>La indicación se comparte con el conductor y queda en el chat. No modifica la ruta.</p>
-          <label>Indicación<textarea className="input" required maxLength={300} rows={3} value={notaAtencion} onChange={e => setNotaAtencion(e.target.value)} placeholder="Ej.: entrada por la puerta lateral; acceso principal cerrado." /></label>
-          <label>Vigencia<select className="select" value={vigenciaAtencion} onChange={e => setVigenciaAtencion(Number(e.target.value))}>
-            <option value={15}>15 minutos</option><option value={60}>1 hora</option><option value={240}>4 horas</option><option value={1440}>1 día</option>
-          </select></label>
-          <button type="submit" className="btn btn-primary" disabled={guardandoAtencion || !notaAtencion.trim()}>{guardandoAtencion ? 'Compartiendo…' : 'Compartir indicación'}</button>
-        </form>
-      </Modal>}
       {pinosPendiente && (
         <ConfirmDialog
           title={losPinos ? `Mover ${ALMACEN_RETIRO}` : `Marcar ${ALMACEN_RETIRO}`}

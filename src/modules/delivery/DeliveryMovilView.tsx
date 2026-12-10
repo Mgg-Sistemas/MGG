@@ -10,7 +10,7 @@ import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { CANALES_DELIVERY, type CanalDelivery } from './delivery';
 import { toast } from '@/shared/ui/Toast';
-import { Modal } from '@/shared/ui/Modal';
+import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { Quien } from '@/shared/ui/Quien';
 import { playNotificationSound } from '@/shared/lib/sound';
@@ -216,6 +216,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   };
   const [comprobanteDe, setComprobanteDe] = useState<PedidoDelivery | null>(null);
   const [chatDe, setChatDe] = useState<PedidoDelivery | null>(null);
+  const [confirmarToma, setConfirmarToma] = useState<PedidoDelivery | null>(null);
+  const tomandoRef = useRef(false);
   const [cambiarVehiculoDe, setCambiarVehiculoDe] = useState<PedidoDelivery | null>(null);
   const [incidenciaDe, setIncidenciaDe] = useState<PedidoDelivery | null>(null);
   const [kmDe, setKmDe] = useState<PedidoDelivery | null>(null);
@@ -354,6 +356,8 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
   // Acciones operativas
   async function tomar(p: PedidoDelivery) {
+    if (tomandoRef.current) return;
+    tomandoRef.current = true;
     setOcupado(claveDelivery(p));
     try {
       await tomarPedido(p.orden_id, p.origen ?? 'compra');
@@ -364,6 +368,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
       toast(errMsg(e, 'No se pudo aceptar el pedido'), 'error');
       void reload();
     } finally {
+      tomandoRef.current = false;
       setOcupado(null);
     }
   }
@@ -406,7 +411,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const pedidoAccion = accion ? feed.find((f) => claveDelivery(f.p) === accion.clave)?.p ?? null : null;
 
   return (
-    <div className={`dlv-app-viewport ${modoConduccion && enCurso ? 'conduciendo' : ''}`}>
+    <div className={`dlv-app-viewport ${snap === 'peek' ? 'solo-mapa' : ''} ${modoConduccion && enCurso ? 'conduciendo' : ''}`}>
       {/* ── CAPA 0: ESCENARIO DEL MAPA NOCTURNO A SANGRE TOTAL ── */}
       <div className="dlv-map-stage">
         <MapaMotorizado
@@ -501,7 +506,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
         />
       )}
 
-      {(avisos.atenciones.length > 0 || avisos.error) && <details className="dlv-conductor-atenciones">
+      {(avisos.atenciones.length > 0 || avisos.error) && <details key={avisos.atenciones.map(a => a.id).join(',')} open className="dlv-conductor-atenciones">
         <summary>⚠ {avisos.atenciones.length} indicación(es) del analista</summary>
         {avisos.error && <p role="alert">{avisos.error}<button className="btn btn-ghost btn-sm" onClick={() => void avisos.recargar()}>Reintentar</button></p>}
         <AtencionesDelivery atenciones={avisos.atenciones} email={canWrite ? user?.email : undefined}
@@ -536,7 +541,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                   <span>📦 {cuenta.por_tomar} pedido(s) disponible(s)</span>
                 )}
               </div>
-              <span className="dlv-sheet-peek-hint">▲ Desliza para abrir</span>
+              <span className="dlv-sheet-peek-hint">▲ Ver pedidos</span>
             </div>
           )}
         </div>
@@ -970,6 +975,19 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                             </div>
                           )}
 
+                          <button
+                            type="button"
+                            className="dlv-chat-oferta"
+                            onClick={(e) => { e.stopPropagation(); setChatDe(p); }}
+                          >
+                            💬 Chat con Compras
+                            {(noLeidosChat.get(p.orden_id) ?? 0) > 0 && (
+                              <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, padding: '0 7px', fontWeight: 700, fontSize: '.72rem' }}>
+                                {noLeidosChat.get(p.orden_id)}
+                              </span>
+                            )}
+                          </button>
+
                           <div className="dlv-route-timeline">
                             <div className="dlv-route-point">
                               <span className="dlv-route-dot origen">●</span>
@@ -984,19 +1002,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                             </div>
                           </div>
 
-                          <button
-                            type="button"
-                            className="dlv-btn-subtle"
-                            style={{ alignSelf: 'flex-start', color: '#38bdf8' }}
-                            onClick={(e) => { e.stopPropagation(); setChatDe(p); }}
-                          >
-                            💬 Chat con Compras
-                            {(noLeidosChat.get(p.orden_id) ?? 0) > 0 && (
-                              <span style={{ marginLeft: 6, background: '#ef4444', color: '#fff', borderRadius: 10, padding: '0 7px', fontWeight: 700, fontSize: '.72rem' }}>
-                                {noLeidosChat.get(p.orden_id)}
-                              </span>
-                            )}
-                          </button>
+
 
                           {canWrite && (
                             <button
@@ -1009,13 +1015,13 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                                   toast('Tienes un pedido activo. Finaliza o desasigna tu carrera actual antes de tomar otro.', 'warning');
                                   return;
                                 }
-                                void tomar(p);
+                                setConfirmarToma(p);
                               }}
                             >
                               <span>
                                 {enCurso && enCurso.pedido_id !== p.pedido_id
                                   ? '⚠️ Carrera activa en curso'
-                                  : '✓ Aceptar Pedido y En Camino'}
+                                  : 'Aceptar pedido…'}
                               </span>
                             </button>
                           )}
@@ -1167,6 +1173,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
 
       {comprobanteDe && <ComprobantePago p={comprobanteDe} onClose={() => setComprobanteDe(null)} />}
       {chatDe && <ChatDeliveryModal pedido={chatDe} onClose={() => setChatDe(null)} />}
+      {confirmarToma && <ConfirmDialog title="Aceptar pedido" confirmText="Confirmar y ponerme en camino"
+        message={<><strong>{ocDe(confirmarToma)}</strong><p>Recoger en {esRetiroAlmacen(confirmarToma) ? ALMACEN_RETIRO : confirmarToma.proveedor_nombre || 'Proveedor'}.</p><p>Este pedido quedará a tu cargo.</p></>}
+        onCancel={() => setConfirmarToma(null)} onConfirm={() => { const p = confirmarToma; setConfirmarToma(null); void tomar(p); }} />}
       {cambiarVehiculoDe && (
         <CambiarVehiculoModal
           pedido={cambiarVehiculoDe}

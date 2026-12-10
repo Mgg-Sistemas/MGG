@@ -15,13 +15,22 @@ async function evento(ordenId: string, nombre: string, mensaje: string, meta: Re
   if (error) throw new Error(`No se guardó la indicación: ${error.message}`);
 }
 
-export async function crearAtencion(ordenId: string, punto: PuntoMapa, nota: string, minutos: number) {
+function validarContenido(nota: string, segundos: number) {
   const texto = nota.trim();
-  if (!ordenId || !puntoValido(punto.lat, punto.lng) || !texto || texto.length > 300
-    || ![15, 60, 240, 1440].includes(minutos)) throw new Error('Indica un punto, una nota de hasta 300 caracteres y una duración válida.');
-  const vence = new Date(Date.now() + minutos * 60_000).toISOString();
-  await evento(ordenId, 'delivery_atencion', `⚠ Atención en el mapa: ${texto}\nPunto: ${punto.lat.toFixed(6)}, ${punto.lng.toFixed(6)} · Vigencia: ${minutos} min.`,
+  if (texto.length > 300 || !Number.isInteger(segundos) || segundos < 5 || segundos > 86400) throw new Error('Usa una descripción de hasta 300 caracteres y una duración entre 5 segundos y 1 día.');
+  return { texto, vence: new Date(Date.now() + segundos * 1000).toISOString() };
+}
+export async function crearAtencion(ordenId: string, punto: PuntoMapa, nota = '', segundos = 15) {
+  const { texto, vence } = validarContenido(nota, segundos);
+  if (!ordenId || !puntoValido(punto.lat, punto.lng)) throw new Error('Indica un punto válido.');
+  await evento(ordenId, 'delivery_atencion', `⚠ Atención en el mapa${texto ? `: ${texto}` : ''}\nPunto: ${punto.lat.toFixed(6)}, ${punto.lng.toFixed(6)} · Vigencia: ${segundos < 60 ? `${segundos} s` : `${segundos / 60} min`}.`,
     { version: 1, lat: punto.lat, lng: punto.lng, nota: texto, vence });
+}
+
+export async function editarAtencion(a: AtencionDelivery, nota: string, segundos: number) {
+  const { texto, vence } = validarContenido(nota, segundos);
+  await evento(a.ordenId, 'delivery_atencion_editada', `⚠ Atención actualizada${texto ? `: ${texto}` : ''}`,
+    { version: 1, atencion_id: a.id, nota: texto, vence });
 }
 
 export async function responderAtencion(a: AtencionDelivery, accion: 'vista' | 'retirada') {
@@ -41,7 +50,6 @@ export function useAtencionesDelivery(ordenIds: string[]) {
     if (!clave) { setMensajes([]); setError(null); return; }
     const { data, error: e } = await supabase.from('orden_mensajes').select('*')
       .in('orden_id', clave.split(',')).in('evento', ATENCION_EVENTOS)
-      .gte('created_at', new Date(Date.now() - 25 * 3600_000).toISOString())
       .order('created_at', { ascending: true });
     if (n !== solicitud.current) return;
     if (e) { setError('No se pudieron actualizar las indicaciones del mapa.'); return; }
@@ -50,11 +58,16 @@ export function useAtencionesDelivery(ordenIds: string[]) {
   useEffect(() => { setMensajes([]); void recargar(); return () => { solicitud.current++; }; }, [recargar]);
   useRealtime(['orden_mensajes'], () => { void recargar(); });
   useEffect(() => {
-    const tick = setInterval(() => setAhora(Date.now()), 15_000);
     const volver = () => { if (document.visibilityState === 'visible') void recargar(); };
     document.addEventListener('visibilitychange', volver);
-    return () => { clearInterval(tick); document.removeEventListener('visibilitychange', volver); };
+    return () => { document.removeEventListener('visibilitychange', volver); };
   }, [recargar]);
   const atenciones = useMemo(() => atencionesVigentes(mensajes, ahora).filter(a => clave.split(',').includes(a.ordenId)), [mensajes, ahora, clave]);
+  useEffect(() => {
+    if (!atenciones.length) return;
+    const vence = Math.min(...atenciones.map(a => Date.parse(a.vence)));
+    const tick = setTimeout(() => setAhora(Date.now()), Math.max(0, vence - Date.now()) + 10);
+    return () => clearTimeout(tick);
+  }, [atenciones]);
   return { atenciones, error, recargar };
 }

@@ -11,6 +11,8 @@ import { ARCHIVADOS_CONOCIDOS, esUsuarioActivoParaMencion } from './chatMencione
 import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
 import { supabase } from '@/shared/lib/supabase';
 import type { Orden, Usuario } from '@/shared/lib/types';
+import { cargarParticipantesCompras, cargarReferenciasDelivery } from '@/modules/delivery/chatDeliveryScope.repository';
+import { usePermissions } from '@/modules/auth/PermissionsContext';
 
 export interface MiembroEquipo {
   nombre: string;
@@ -290,6 +292,7 @@ export function ejecutarBorradoToken(
 }
 
 export interface ReferenciaSugerida {
+  textoInsercion?: string;
   codigo: string;
   label?: string;
   sublabel?: string;
@@ -564,13 +567,33 @@ export function ChatOrden({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
 
+  // Detección automática del módulo de contexto si no se pasa explícito
+  const ctxModulo: ContextoChatModulo = useMemo(() => {
+    if (contextoModulo) return contextoModulo;
+    if (typeof window !== 'undefined') {
+      if (window.location.hash.includes('tesoreria')) return 'tesoreria';
+      if (window.location.hash.includes('administracion')) return 'administracion';
+      if (window.location.hash.includes('delivery') || window.location.hash.includes('carga-pesada')) return 'delivery';
+    }
+    return 'compras';
+  }, [contextoModulo]);
+
+  const { can, isAdmin } = usePermissions();
+  const puedeEscribirDelivery = ctxModulo !== 'delivery' || isAdmin || can('delivery', 'escritura') || can('carga_pesada', 'escritura');
+  const [refsDelivery, setRefsDelivery] = useState<ReferenciaSugerida[]>([]);
+  const [scopeListo, setScopeListo] = useState(false);
+  const [errorScope, setErrorScope] = useState('');
+  const [revisionScope, setRevisionScope] = useState(0);
+  useRealtime(['roles_permisos', 'usuarios', 'custom_roles', 'ordenes'], () => {
+    if (ctxModulo === 'delivery') { setScopeListo(false); setRevisionScope(v => v + 1); }
+  }, { enabled: ctxModulo === 'delivery' });
   // Catálogo de órdenes cargadas para sugerencias si no se pasaron en props
   const [ordenesCatalogo, setOrdenesCatalogo] = useState<
     Array<{ id: string; codigo: string; oc_codigo?: string | null; op_padre_id?: string | null; tipo?: string | null; motivo?: string | null }>
   >([]);
 
   useEffect(() => {
-    if (todasLasOrdenes && todasLasOrdenes.length > 0) return;
+    if (ctxModulo === 'delivery' || (todasLasOrdenes && todasLasOrdenes.length > 0)) return;
     let cancel = false;
     async function cargarOrdenes() {
       try {
@@ -588,22 +611,11 @@ export function ChatOrden({
     }
     void cargarOrdenes();
     return () => { cancel = true; };
-  }, [todasLasOrdenes]);
+  }, [todasLasOrdenes, ctxModulo]);
 
   const ordenesDisponibles = useMemo(() => {
     return (todasLasOrdenes && todasLasOrdenes.length > 0) ? todasLasOrdenes : ordenesCatalogo;
   }, [todasLasOrdenes, ordenesCatalogo]);
-
-  // Detección automática del módulo de contexto si no se pasa explícito
-  const ctxModulo: ContextoChatModulo = useMemo(() => {
-    if (contextoModulo) return contextoModulo;
-    if (typeof window !== 'undefined') {
-      if (window.location.hash.includes('tesoreria')) return 'tesoreria';
-      if (window.location.hash.includes('administracion')) return 'administracion';
-      if (window.location.hash.includes('delivery') || window.location.hash.includes('carga-pesada')) return 'delivery';
-    }
-    return 'compras';
-  }, [contextoModulo]);
 
   // Autocomplete de menciones (@) y referencias (#)
   const [miembros, setMiembros] = useState<MiembroEquipo[]>([]);
@@ -616,6 +628,18 @@ export function ChatOrden({
   useEffect(() => {
     let cancel = false;
     async function cargarMiembros() {
+      if (ctxModulo === 'delivery') {
+        setScopeListo(false); setErrorScope(''); setMiembros([]); setRefsDelivery([]);
+        try {
+          const [personas, refs] = await Promise.all([cargarParticipantesCompras(ordenId), cargarReferenciasDelivery(ordenId)]);
+          if (!cancel) {
+            setMiembros(personas.map(({ usuario: u }) => ({ email: u.email, nombre: `${u.nombre} ${u.apellido || ''}`.trim().toUpperCase(), departamento: u.departamento || 'Compras' })));
+            setRefsDelivery(refs); setScopeListo(personas.length > 0);
+            if (!personas.length) setErrorScope('No hay participantes habilitados de Compras para mostrar.');
+          }
+        } catch { if (!cancel) setErrorScope('No se pudieron verificar los participantes y referencias de esta orden.'); }
+        return;
+      }
       const mapa = new Map<string, { nombre: string; depto: string }>();
 
       try {
@@ -667,7 +691,7 @@ export function ChatOrden({
     }
     void cargarMiembros();
     return () => { cancel = true; };
-  }, []);
+  }, [ctxModulo, ordenId, revisionScope]);
 
   const marcar = useCallback(() => {
     if (user?.id) void marcarLeido(ordenId, user.id).catch(() => { /* best-effort */ });
@@ -798,6 +822,7 @@ export function ChatOrden({
   // Sugerencias de referencias (#) inteligentes (Madre, Hija, Par, Catálogo y Prefijos)
   const referenciasFiltradas = useMemo(() => {
     if (menuTipo !== 'referencia') return [];
+    if (ctxModulo === 'delivery') return refsDelivery.filter(r => [r.codigo, r.label, r.sublabel].some(v => v?.toLowerCase().includes(menuQuery.toLowerCase()))).slice(0, 12);
     return construirReferenciasOrden({
       ordenActual,
       ordenLabel,
@@ -806,7 +831,7 @@ export function ChatOrden({
       contextoModulo: ctxModulo,
       query: menuQuery,
     });
-  }, [menuTipo, ordenActual, ordenLabel, ordenesDisponibles, referenciasSugeridas, ctxModulo, menuQuery]);
+  }, [menuTipo, ordenActual, ordenLabel, ordenesDisponibles, referenciasSugeridas, ctxModulo, menuQuery, refsDelivery]);
 
   const insertarSugerencia = (valor: string, esMencion: boolean) => {
     const ta = textareaRef.current;
@@ -926,11 +951,11 @@ export function ChatOrden({
 
   async function enviar() {
     const t = texto.trim();
-    if (!t || !user?.email) return;
+    if (!t || !user?.email || !puedeEscribirDelivery || (ctxModulo === 'delivery' && !scopeListo)) return;
     setEnviando(true);
     try {
       const link = ctxModulo === 'delivery' ? '#/app/delivery' : '#/app/pedidos';
-      await enviarMensaje({ ordenId, ordenLabel, mensaje: t, autorEmail: user.email, autorNombre: autorNombre ?? null, link });
+      await enviarMensaje({ ordenId, ordenLabel, mensaje: t, autorEmail: user.email, autorNombre: autorNombre ?? null, link, contextoModulo: ctxModulo === 'delivery' ? 'delivery' : undefined });
       setTexto('');
       setMenuTipo(null);
       await cargar();
@@ -977,7 +1002,7 @@ export function ChatOrden({
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
         const elegido = miembrosPlana[menuIndex];
-        if (elegido) insertarSugerencia(elegido.nombre, true);
+        if (elegido) insertarSugerencia(ctxModulo === 'delivery' ? elegido.email : elegido.nombre, true);
         return;
       }
       if (e.key === 'Escape') {
@@ -1001,7 +1026,7 @@ export function ChatOrden({
       if (e.key === 'Enter' || e.key === 'Tab') {
         e.preventDefault();
         const elegido = referenciasFiltradas[menuIndex];
-        if (elegido) insertarSugerencia(elegido.codigo, false);
+        if (elegido) insertarSugerencia(elegido.textoInsercion || elegido.codigo, false);
         return;
       }
       if (e.key === 'Escape') {
@@ -1208,6 +1233,10 @@ export function ChatOrden({
         <div ref={finRef} />
       </div>
 
+      {ctxModulo === 'delivery' && <div style={{ padding: '.45rem .8rem', fontSize: '.75rem' }} role="status">
+        {!puedeEscribirDelivery ? 'Solo lectura: no tienes permiso para enviar desde Delivery.' : errorScope || (!scopeListo ? 'Verificando participantes de Compras…' : 'Destinatarios: Compras · referencias de esta orden')}
+        {errorScope && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRevisionScope(v => v + 1)}>Reintentar</button>}
+      </div>}
       {/* Compositor de mensaje unificado */}
       <div className="orden-chat-compositor"
         style={{
@@ -1260,7 +1289,7 @@ export function ChatOrden({
                   alignItems: 'center',
                 }}
               >
-                <span>Mencionar a (prioridad {ctxModulo}):</span>
+                <span>{ctxModulo === 'delivery' ? 'Mencionar a Compras:' : 'Mencionar a (prioridad ' + ctxModulo + '):'}</span>
                 <span style={{ fontSize: '.64rem', color: 'var(--primary, #ff8a00)' }}>Solo activos</span>
               </div>
 
@@ -1289,7 +1318,7 @@ export function ChatOrden({
                     return (
                       <div
                         key={m.email}
-                        onClick={() => insertarSugerencia(m.nombre, true)}
+                        onClick={() => insertarSugerencia(ctxModulo === 'delivery' ? m.email : m.nombre, true)}
                         onMouseEnter={() => itemIdx !== -1 && setMenuIndex(itemIdx)}
                         style={{
                           display: 'flex',
@@ -1361,9 +1390,9 @@ export function ChatOrden({
                   alignItems: 'center',
                 }}
               >
-                <span>Referenciar operación (#):</span>
+                <span>{ctxModulo === 'delivery' ? 'Referencias de esta orden (#):' : 'Referenciar operación (#):'}</span>
                 <span style={{ fontSize: '.64rem', color: 'var(--info, #4aa8ff)' }}>
-                  {menuQuery ? 'Búsqueda por número / motivo' : 'Comandos rápidos'}
+                  {ctxModulo === 'delivery' ? 'Orden · ítems · proveedor · ubicación' : menuQuery ? 'Búsqueda por número / motivo' : 'Comandos rápidos'}
                 </span>
               </div>
               {referenciasFiltradas.map((r, idx) => {
@@ -1376,7 +1405,7 @@ export function ChatOrden({
                 return (
                   <div
                     key={r.codigo}
-                    onClick={() => insertarSugerencia(r.codigo, false)}
+                    onClick={() => insertarSugerencia(r.textoInsercion || r.codigo, false)}
                     onMouseEnter={() => setMenuIndex(idx)}
                     style={{
                       display: 'flex',
@@ -1563,7 +1592,7 @@ export function ChatOrden({
                 maxHeight: '120px',
                 boxSizing: 'border-box',
               }}
-              placeholder="Escribe un mensaje… (@ para mencionar, # para comandos OC-, SP- o buscar orden)"
+              placeholder={ctxModulo === 'delivery' ? 'Escribe a Compras… (@ participantes, # esta orden, ítems, proveedor o ubicación)' : 'Escribe un mensaje… (@ para mencionar, # para comandos OC-, SP- o buscar orden)'}
               value={texto}
               onChange={handleTextoChange}
               onKeyDown={handleKeyDown}
@@ -1701,7 +1730,7 @@ export function ChatOrden({
               </button>
               <button
                 type="button"
-                title="Referenciar orden (#madre, #hija, #sp, #oc, #cs, #ss, #gf)"
+                title={ctxModulo === 'delivery' ? 'Referenciar esta orden, sus ítems, proveedor o ubicación' : 'Referenciar orden (#madre, #hija, #sp, #oc, #cs, #ss, #gf)'}
                 onClick={dispararReferencia}
                 style={{
                   ...actionBtnStyle,
@@ -1738,7 +1767,7 @@ export function ChatOrden({
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => void enviar()}
-              disabled={enviando || !texto.trim()}
+              disabled={enviando || !texto.trim() || !puedeEscribirDelivery || (ctxModulo === 'delivery' && !scopeListo)}
               style={{
                 height: '28px',
                 padding: '0 0.8rem',

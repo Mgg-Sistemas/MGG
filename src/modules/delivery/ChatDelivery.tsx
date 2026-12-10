@@ -14,6 +14,7 @@ import { noLeidosPorOrden } from '@/modules/pedidos/ordenChat.repository';
 import { useSession } from '@/modules/auth/authStore';
 import { type PedidoDelivery } from './delivery';
 import { etiquetaChatPedido } from './chatDelivery.utils';
+import './chatDelivery.css';
 
 /**
  * Mensajes sin leer por orden de los pedidos visibles, actualizados en vivo.
@@ -54,7 +55,7 @@ export { totalNoLeidos } from './chatDelivery.utils';
 export function ChatDeliveryModal({ pedido, onClose }: { pedido: PedidoDelivery; onClose: () => void }) {
   const etiqueta = etiquetaChatPedido(pedido);
   return (
-    <Modal title={`💬 Chat · ${etiqueta}`} size="lg" minimizable={false} onClose={onClose}>
+    <Modal title={`💬 Compras · ${etiqueta}`} className="dlv-chat-modal" minimizable={false} onClose={onClose}>
       <ChatOrden
         ordenId={pedido.orden_id}
         ordenLabel={etiqueta}

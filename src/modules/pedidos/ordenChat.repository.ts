@@ -10,6 +10,8 @@ import { push as pushNotificacion } from '@/modules/notificaciones/notif.reposit
 import { extraerMenciones, resolverDestinatariosMenciones, notificarMenciones } from './chatMenciones';
 import { listUsuarios } from '@/modules/usuarios/usuarios.repository';
 import type { Usuario } from '@/shared/lib/types';
+import { cargarParticipantesCompras, cargarReferenciasDelivery, verificarEmisorDelivery } from '@/modules/delivery/chatDeliveryScope.repository';
+import { validarTextoDelivery } from '@/modules/delivery/chatDeliveryScope';
 
 export interface MensajeOrden {
   id: string;
@@ -65,6 +67,7 @@ export async function listMensajes(ordenId: string): Promise<MensajeOrden[]> {
 export async function enviarMensaje(input: {
   ordenId: string;
   ordenLabel?: string;
+  contextoModulo?: 'delivery';
   mensaje: string;
   autorEmail?: string | null;
   autorNombre?: string | null;
@@ -73,7 +76,15 @@ export async function enviarMensaje(input: {
 }): Promise<MensajeOrden> {
   const texto = input.mensaje.trim();
   if (!texto) throw new Error('Escribe un mensaje.');
-  const autorEmail = input.autorEmail || 'sistema';
+  let autorEmail = input.autorEmail || 'sistema';
+  // Este alcance se aplica exclusivamente a los envíos desde Delivery.
+  const scope = input.contextoModulo === 'delivery';
+  const [participantes, refs] = scope ? await Promise.all([cargarParticipantesCompras(input.ordenId), cargarReferenciasDelivery(input.ordenId)]) : [[], []];
+  const mencionados = scope ? validarTextoDelivery(texto, participantes, refs) : [];
+  if (scope) {
+    if (!participantes.length) throw new Error('No hay participantes de Compras verificables. Reintenta cuando se puedan cargar sus permisos.');
+    autorEmail = await verificarEmisorDelivery();
+  }
   const ordenLabel = input.ordenLabel || 'Orden';
   const link = input.link || '#/app/pedidos';
   let resData: MensajeOrden | null = null;
@@ -122,6 +133,19 @@ export async function enviarMensaje(input: {
     throw error;
   }
 
+  if (scope) {
+    // Nunca se emite destino «all» ni se usa el resolvedor abierto de otros módulos.
+    const destinos = mencionados.length ? mencionados : participantes;
+    await Promise.all(destinos.filter(p => p.usuario.email.toLowerCase() !== autorEmail.toLowerCase()).map(async p => {
+      try {
+        await pushNotificacion({ destino: p.usuario.email, kind: 'info',
+          title: `${mencionados.length ? '🔔 Te mencionaron' : '💬 Mensaje'} en ${ordenLabel}`,
+          message: `${input.autorNombre || autorEmail}: ${texto.slice(0, 90)}`, link: p.link,
+          dedup_key: `chat-delivery:${resData.id}:${p.usuario.email.toLowerCase()}` });
+      } catch { /* el mensaje ya está guardado; no repetir la escritura por un fallo de push */ }
+    }));
+    return resData;
+  }
   // Nudge general: una notificación no leída por orden (dedup) para que la otra parte la vea.
   try {
     await pushNotificacion({
@@ -257,6 +281,7 @@ export async function enviarMensajeOc(input: {
   autorEmail?: string | null;
   autorNombre?: string | null;
   ordenLabel?: string;
+  contextoModulo?: 'delivery';
   link?: string | null;
 }): Promise<MensajeOrden> {
   return enviarMensaje({
