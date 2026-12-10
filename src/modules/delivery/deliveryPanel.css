@@ -742,3 +742,8 @@ a.dlv-map-tool-btn:hover {
 .dlv-tab-empty { padding: 2rem; display: flex; flex-direction: column; gap: .6rem; align-items: flex-start; }
 .dlv-tab-empty strong { color: var(--text); font-size: 1rem; }
 .dlv-tab-empty p { margin: 0; color: var(--text-muted); max-width: 70ch; }
+/* El hilo ocupa la columna completa; solo los mensajes desplazan. */
+.dlv-chat-panel-body { display: flex; flex-direction: column; }
+.dlv-chat-panel-body > .orden-chat { flex: 1; min-height: 0; }
+@media (min-width: 1280px) { .dlv-chat-panel-body .orden-chat-mensajes { flex: 1; min-height: 130px !important; max-height: none !important; } }
+.dlv-chat-panel-body .orden-chat-compositor { flex-shrink: 0; }

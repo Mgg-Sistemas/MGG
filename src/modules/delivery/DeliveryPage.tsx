@@ -496,8 +496,8 @@ function TableroTab({
                       <strong style={{ fontSize: '.86rem', fontFamily: 'var(--font-mono)' }}>{retiro ? p.codigo : ocDe(p)}</strong>
                       {p.urgente && <span className="badge danger">URGENTE</span>}
                       {slaMin != null && (
-                        <span className={`dlv-sla ${slaTono}`} title={p.estado === 'por_tomar' ? 'Tiempo en espera desde pago o revisión' : 'Tiempo individual desde que se tomó el pedido'}>
-                          ⏱ {slaMin}m
+                        <span className={`dlv-sla ${slaTono}`} title={(p.estado === 'por_tomar' ? 'Tiempo en espera desde pago o revisión' : 'Tiempo individual desde que se tomó el pedido') + ' · ' + slaMin + ' min. Mes de duración = 30 días.'}>
+                          ⏱ {duracionTxt(slaMin)}
                         </span>
                       )}
                       <span className={`dlv-pill est-${p.estado}`} style={{ marginLeft: 'auto' }}>

@@ -73,14 +73,18 @@ export function mensajeDelPedido(p: PedidoDelivery): { titulo: string; texto: st
   }
 }
 
-/** Duración legible: «45 min», «1 h 05 min», «—». */
+/** Duración transcurrida con dos unidades; un mes de duración equivale a 30 días. */
 export function duracionTxt(min: number | null | undefined): string {
-  if (min == null || !Number.isFinite(min)) return '—';
-  if (min < 60) return `${min} min`;
-  const h = Math.floor(min / 60);
-  return `${h} h ${String(min % 60).padStart(2, '0')} min`;
+  if (min == null || !Number.isFinite(min) || min < 0) return '—';
+  const minutos = Math.floor(min);
+  if (minutos < 60) return `${minutos} min`;
+  if (minutos < 1440) return `${Math.floor(minutos / 60)} h ${String(minutos % 60).padStart(2, '0')} min`;
+  const dias = Math.floor(minutos / 1440);
+  const dia = (n: number) => `${n} ${n === 1 ? 'día' : 'días'}`;
+  if (dias < 30) return `${dia(dias)} ${Math.floor((minutos % 1440) / 60)} h`;
+  const meses = Math.floor(dias / 30);
+  return `${meses} ${meses === 1 ? 'mes' : 'meses'} ${dia(dias % 30)}`;
 }
-
 /* ───────────── Mapa ───────────── */
 
 /** ¿La última ubicación es tan vieja que el motorizado está «sin señal reciente»? */

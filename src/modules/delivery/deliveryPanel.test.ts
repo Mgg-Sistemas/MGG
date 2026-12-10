@@ -63,6 +63,13 @@ describe('Tablero', () => {
     expect(duracionTxt(null)).toBe('—');
     expect(duracionTxt(45)).toBe('45 min');
     expect(duracionTxt(65)).toBe('1 h 05 min');
+    expect(duracionTxt(1378)).toBe('22 h 58 min');
+    expect(duracionTxt(1440)).toBe('1 día 0 h');
+    expect(duracionTxt(2 * 1440 + 185)).toBe('2 días 3 h');
+    expect(duracionTxt(30 * 1440)).toBe('1 mes 0 días');
+    expect(duracionTxt(35 * 1440)).toBe('1 mes 5 días');
+    expect(duracionTxt(61 * 1440)).toBe('2 meses 1 día');
+    expect(duracionTxt(-1)).toBe('—');
   });
 });
 

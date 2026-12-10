@@ -1049,6 +1049,7 @@ export function ChatOrden({
 
   return (
     <div
+      className="orden-chat"
       style={{
         background: 'var(--surface, #23272e)',
         border: '1px solid var(--border, #333944)',
@@ -1115,7 +1116,7 @@ export function ChatOrden({
       </div>
 
       {/* Lista de mensajes */}
-      <div
+      <div className="orden-chat-mensajes"
         style={{
           minHeight: msgs.length ? 150 : 130,
           maxHeight: 250,
@@ -1208,7 +1209,7 @@ export function ChatOrden({
       </div>
 
       {/* Compositor de mensaje unificado */}
-      <div
+      <div className="orden-chat-compositor"
         style={{
           padding: '0.6rem 0.85rem',
           background: 'var(--bg-1, #20242a)',
