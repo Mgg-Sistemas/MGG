@@ -41,12 +41,15 @@ import {
   type ChipDelivery, type EnvioGps,
 } from './deliveryMovil';
 import {
-  LUGAR_LOS_PINOS, RECALCULAR_RUTA_M, calcularMejorRuta, claveRuta, distanciaTxt, duracionTxt, ordenarDisponibles, paradasRuta,
+  LUGAR_LOS_PINOS, RECALCULAR_RUTA_M, calcularMejorRuta, claveRuta, distanciaTxt, tiempoRutaTxt as duracionTxt, ordenarDisponibles, paradasRuta,
   puntoLugar, puntoRecogida, siguienteParada, urlNavegacionDestino, type PuntoMapa, type RutaCalculada,
 } from './deliveryRutas';
 import { MapaMotorizado, type DestinoMapa } from './MapaMotorizado';
 import { ModoConduccion } from './ModoConduccion';
 import { usePosicionGps, type PosicionGps } from './usePosicionGps';
+import { useAtencionesDelivery } from './atenciones.repository';
+import type { AtencionDelivery } from './atenciones';
+import { AtencionesDelivery } from './AtencionesDelivery';
 import './deliveryMovil.css';
 
 const nombreAlmacenVisible = (a: string | null | undefined) => (a ?? '').trim() || '—';
@@ -244,6 +247,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [modalGpsInfo, setModalGpsInfo] = useState(false);
   const [ocupado, setOcupado] = useState<string | null>(null);
 
+  const avisos = useAtencionesDelivery(feed.filter(f => !f.disponible && f.p.es_mio && ['aceptado', 'en_ruta'].includes(f.p.estado)).map(f => f.p.orden_id));
+  const [atencionEnfocar, setAtencionEnfocar] = useState<AtencionDelivery | null>(null);
+
   // Ruta seleccionada en el mapa
   const [rutaClave, setRutaClave] = useState<string | null>(null);
   const claveRutaActiva = rutaClave ?? (enCurso ? claveDelivery(enCurso) : null);
@@ -400,12 +406,15 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const pedidoAccion = accion ? feed.find((f) => claveDelivery(f.p) === accion.clave)?.p ?? null : null;
 
   return (
-    <div className="dlv-app-viewport">
+    <div className={`dlv-app-viewport ${modoConduccion && enCurso ? 'conduciendo' : ''}`}>
       {/* ── CAPA 0: ESCENARIO DEL MAPA NOCTURNO A SANGRE TOTAL ── */}
       <div className="dlv-map-stage">
         <MapaMotorizado
           yo={yo}
+          atenciones={avisos.atenciones}
+          atencionEnfocar={atencionEnfocar}
           destinos={destinosMapa}
+          lugares={lugares}
           losPinos={losPinos}
           ruta={modoConduccion && enCurso && rutaConduccion && rutaMapa ? { ...rutaMapa, ruta: rutaConduccion } : rutaMapa}
           iconoVehiculo={enCurso?.vehiculo_icono || cfgCanal.icono}
@@ -487,14 +496,23 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
           losPinos={losPinos}
           onRuta={setRutaConduccion}
           onSalir={() => { setModoConduccion(false); setRutaConduccion(null); }}
+          onActualizarGps={gps.actualizar}
           onAbrirGoogleMaps={handleNavegar}
         />
       )}
 
+      {(avisos.atenciones.length > 0 || avisos.error) && <details className="dlv-conductor-atenciones">
+        <summary>⚠ {avisos.atenciones.length} indicación(es) del analista</summary>
+        {avisos.error && <p role="alert">{avisos.error}<button className="btn btn-ghost btn-sm" onClick={() => void avisos.recargar()}>Reintentar</button></p>}
+        <AtencionesDelivery atenciones={avisos.atenciones} email={canWrite ? user?.email : undefined}
+          onCambio={() => void avisos.recargar()} onEnfocar={a => setAtencionEnfocar({ ...a })} />
+      </details>}
       {/* ── CAPA 2: HOJA INFERIOR DESLIZANTE CON GESTOS TÁCTILES Y SNAP POINTS ── */}
       <div className={`dlv-bottom-sheet snap-${snap}`} style={modoConduccion && enCurso ? { display: 'none' } : undefined}>
         <div
           className="dlv-sheet-handle-wrap"
+          role="button" tabIndex={0} aria-label="Expandir o reducir panel de pedidos"
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSnap(); } }}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
           onClick={toggleSnap}
@@ -652,10 +670,10 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       }}>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div style={{ fontSize: '.74rem', fontWeight: 800, color: 'var(--primary-2)' }}>
-                            ✨ Mejor ruta sugerida
+                            {rutaVigente.fuente === 'osrm' ? '🧭 Ruta más rápida disponible' : '⚠ Línea aproximada · sin ruta vial'}
                             {rutaVigente.alternativasEvaluadas ? ` (${rutaVigente.alternativasEvaluadas} opciones)` : ''}
                           </div>
-                          <div style={{ fontSize: '.76rem', color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          <div style={{ fontSize: '.76rem', color: 'var(--text)', whiteSpace: 'normal' }}>
                             {distanciaTxt(rutaVigente.metros)} {duracionTxt(rutaVigente.segundos)}
                             {rutaVigente.resumenVia ? ` · Vía ${rutaVigente.resumenVia}` : ''}
                           </div>
@@ -671,6 +689,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       </div>
                     )}
 
+                    {rutaVigente?.segundos != null && <details style={{ fontSize: '.8rem', padding: '.4rem .7rem' }}><summary>ⓘ Tiempo estimado</summary><p>*Con tráfico: escenario orientativo de 50 % más de tiempo, no congestión medida. No es el tiempo transcurrido del pedido.</p></details>}
                     {/* Trazado y paradas de la carrera */}
                     <div className="dlv-trip-card" style={{ cursor: 'default' }}>
                       <div className="dlv-trip-header">
@@ -904,6 +923,12 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                           className={`dlv-trip-card ${sel ? 'sel' : ''}`}
                           onClick={() => { setRutaClave(k); }}
                         >
+                          {sel && <div className="dlv-oferta-ruta" role="status">
+                            {rutaVigente ? (rutaVigente.fuente === 'osrm'
+                              ? `🧭 ${distanciaTxt(rutaVigente.metros)} · ${duracionTxt(rutaVigente.segundos)} · ruta más rápida disponible`
+                              : '⚠ Sin ruta vial disponible · distancia aproximada')
+                              : paradas.length >= 2 ? 'Calculando ruta…' : 'Faltan coordenadas para calcular la ruta.'}
+                          </div>}
                           <div className="dlv-trip-header">
                             <span className="dlv-trip-codigo">{retiro ? p.codigo : ocDe(p)}</span>
                             {p.tipo_requerido_nombre && (

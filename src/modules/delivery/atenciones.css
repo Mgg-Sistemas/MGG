@@ -1,0 +1,5 @@
+.dlv-atenciones { display: grid; gap: .5rem; max-height: 180px; overflow-y: auto; margin: .4rem 0; }
+.dlv-atencion { border: 1px solid #b7791f; border-left: 4px solid #f59e0b; border-radius: 10px; padding: .65rem; background: #241e13; color: #fff3d6; font-size: .8rem; }
+.dlv-atencion p { margin: .3rem 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dlv-atencion small { display: block; color: #d3bd95; }
+.dlv-atencion button { min-height: 40px; margin: .4rem .3rem 0 0; }

@@ -105,6 +105,8 @@ export function paradasRuta(
   const out: ParadaRuta[] = [];
   if (yo) out.push({ tipo: 'yo', nombre: 'Tú', punto: yo });
   const recogida = yaRecogido(p) ? null : puntoRecogida(p, provs, losPinos);
+  // No enviar al almacén saltándose una recogida pendiente sin coordenadas.
+  if (!yaRecogido(p) && !recogida) return out;
   if (recogida) {
     out.push({ tipo: 'recogida', nombre: esRetiroAlmacen(p) ? ALMACEN_RETIRO : (p.proveedor_nombre?.trim() || 'Proveedor'), punto: recogida });
   }
@@ -230,6 +232,7 @@ export interface PasoNavegacion {
   punto: PuntoMapa;
   tipo: string;
   giro?: string;
+  salida?: PuntoMapa;
 }
 
 export interface RutaCalculada {
@@ -286,6 +289,7 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
           distance?: number;
           duration?: number;
           name?: string;
+          geometry?: { coordinates?: unknown };
           maneuver?: { type?: string; modifier?: string; location?: unknown };
         }>;
       }>;
@@ -330,6 +334,9 @@ export function parsearOsrm(json: unknown): RutaCalculada | null {
           punto: pt,
           tipo,
           giro,
+          salida: Array.isArray(st.geometry?.coordinates) ? st.geometry.coordinates
+            .map((c: unknown) => Array.isArray(c) ? puntoValido(c[1], c[0]) : null)
+            .find((p: PuntoMapa | null) => p && distanciaMetros(pt, p) >= 25) ?? undefined : undefined,
         });
       }
     }
@@ -377,15 +384,16 @@ export function calcularRuta(
   fetcher: typeof fetch = fetch,
   conPasos = false,
   conAlternativas = false,
+  forzar = false,
 ): Promise<RutaCalculada> {
   if (puntos.length < 2) return Promise.resolve(rutaRecta(puntos));
   const k = `${claveRuta(puntos)}${conPasos ? ':steps' : ''}${conAlternativas ? ':alt' : ''}`;
   const hit = cache.get(k);
-  if (hit) return Promise.resolve(hit);
+  if (hit && !forzar) return Promise.resolve(hit);
   const url = urlOsrm(puntos, OSRM_BASE, conPasos, conAlternativas);
   const tarea = cola.then(async (): Promise<RutaCalculada> => {
     const otra = cache.get(k);
-    if (otra) return otra;
+    if (otra && !forzar) return otra;
     const espera = OSRM_MIN_MS - (Date.now() - ultimaOsrm);
     if (espera > 0) await new Promise((r) => setTimeout(r, espera));
     ultimaOsrm = Date.now();
@@ -409,8 +417,8 @@ export function calcularRuta(
 }
 
 /** Calcula la mejor ruta origen → destino evaluando alternativas e incluyendo pasos giro a giro. */
-export function calcularMejorRuta(puntos: PuntoMapa[], fetcher: typeof fetch = fetch): Promise<RutaCalculada> {
-  return calcularRuta(puntos, fetcher, true, true);
+export function calcularMejorRuta(puntos: PuntoMapa[], fetcher: typeof fetch = fetch, forzar = false): Promise<RutaCalculada> {
+  return calcularRuta(puntos, fetcher, true, true, forzar);
 }
 
 /** Moverse más que esto vuelve a pedir la ruta (para no consultar OSRM a cada paso). */
@@ -419,16 +427,24 @@ export const RECALCULAR_RUTA_M = 400;
 /** Umbral para detectar desvío de la ruta trazada en modo conducción. */
 export const DESVIO_RUTA_M = 65;
 
-/** True si la posición actual está más lejos que `umbralM` de todos los puntos de la ruta. */
+/** True si la posición actual está más lejos que `umbralM` de todos los segmentos de la ruta. */
 export function desviadoDeRuta(yo: PuntoMapa | null, linea: Array<[number, number]>, umbralM = DESVIO_RUTA_M): boolean {
   if (!yo || linea.length < 2) return false;
-  let min = Infinity;
-  for (const [lat, lng] of linea) {
-    const d = distanciaMetros(yo, { lat, lng });
-    if (d < min) min = d;
-    if (min <= umbralM) return false;
+  // Distancia a cada segmento, no solo a los vértices: una avenida recta
+  // puede tener kilómetros entre puntos sin que el conductor se haya desviado.
+  const escalaY = 111_320;
+  const escalaX = escalaY * Math.cos(yo.lat * Math.PI / 180);
+  for (let i = 1; i < linea.length; i++) {
+    const ax = (linea[i - 1][1] - yo.lng) * escalaX;
+    const ay = (linea[i - 1][0] - yo.lat) * escalaY;
+    const bx = (linea[i][1] - yo.lng) * escalaX;
+    const by = (linea[i][0] - yo.lat) * escalaY;
+    const dx = bx - ax, dy = by - ay;
+    const largo2 = dx * dx + dy * dy;
+    const t = largo2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / largo2)) : 0;
+    if (Math.hypot(ax + t * dx, ay + t * dy) <= umbralM) return false;
   }
-  return min > umbralM;
+  return true;
 }
 
 /** Determina el paso giro a giro actual según la ubicación del conductor. */
@@ -464,4 +480,10 @@ export function pasoActivo(
     metrosHastaManiobra: Math.round(distanciaMetros(yo, actual.punto)),
     indice: idx,
   };
+}
+
+/** Tiempo vial, separado de los cronómetros operativos del pedido. */
+export function tiempoRutaTxt(segundos: number | null | undefined): string {
+  const tiempo = duracionTxt(segundos);
+  return tiempo ? 'Sin tráfico: ' + tiempo + ' · Con tráfico: ' + duracionTxt((segundos as number) * 1.5) + '*' : '';
 }

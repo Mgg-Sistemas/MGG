@@ -8,7 +8,7 @@
    POS_METROS o pasaron POS_MS. Sin permiso / sin GPS: `error` explica qué
    hacer y todo lo demás sigue funcionando.
    ============================================================ */
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { distanciaMetros, errorUbicacion } from './deliveryMovil';
 
 export interface PosicionGps {
@@ -24,7 +24,7 @@ export interface PosicionGps {
 const POS_METROS = 10;
 const POS_MS = 15_000;
 
-export function usePosicionGps(activo = true): { pos: PosicionGps | null; error: string | null } {
+export function usePosicionGps(activo = true): { pos: PosicionGps | null; error: string | null; actualizar: () => Promise<PosicionGps> } {
   const [pos, setPos] = useState<PosicionGps | null>(null);
   const [error, setError] = useState<string | null>(null);
   const ultima = useRef<PosicionGps | null>(null);
@@ -53,5 +53,14 @@ export function usePosicionGps(activo = true): { pos: PosicionGps | null; error:
     return () => navigator.geolocation.clearWatch(id);
   }, [activo]);
 
-  return { pos, error };
+  const actualizar = useCallback(() => new Promise<PosicionGps>((resolve, reject) => {
+    if (!activo || !navigator.geolocation) { reject(new Error('GPS no disponible.')); return; }
+    navigator.geolocation.getCurrentPosition(g => {
+      const nueva: PosicionGps = { lat: g.coords.latitude, lng: g.coords.longitude, precision: g.coords.accuracy,
+        velocidad: g.coords.speed, rumbo: g.coords.heading, t: Date.now() };
+      ultima.current = nueva; setPos(nueva); setError(null); resolve(nueva);
+    }, e => { const mensaje = errorUbicacion(e.code); setError(mensaje); reject(new Error(mensaje)); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 });
+  }), [activo]);
+  return { pos, error, actualizar };
 }

@@ -114,6 +114,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const [hasta, setHasta] = useState(hoy);
   const [historial, setHistorial] = useState<FilaHistorialDelivery[]>([]);
   const [cargandoHist, setCargandoHist] = useState(false);
+  const [errorHist, setErrorHist] = useState<string | null>(null);
   const [proveedores, setProveedores] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
@@ -140,10 +141,11 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const recargarHistorial = useCallback(async () => {
     if (!desde || !hasta || desde > hasta) return;
     setCargandoHist(true);
+    setErrorHist(null);
     try {
       setHistorial(filasConNombres(await listHistorialDelivery(desde, hasta, canal), proveedores));
     } catch (e) {
-      toast(msgError(e, 'No se pudo leer el histórico.'), 'error');
+      setErrorHist(msgError(e, 'No se pudo leer el histórico.'));
     } finally { setCargandoHist(false); }
   }, [desde, hasta, proveedores, canal]);
   useEffect(() => { if (enHistorico) void recargarHistorial(); }, [enHistorico, recargarHistorial]);
@@ -253,9 +255,11 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
       {enHistorico && (
         <BarraRango hoy={hoy} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} cargando={cargandoHist} />
       )}
-      {vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
-      {vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
-      {vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
+      {enHistorico && cargandoHist && <p role="status">Cargando registros del período…</p>}
+      {enHistorico && errorHist && <div className="aviso warning" role="alert">{errorHist}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void recargarHistorial()}>Reintentar</button></div>}
+      {!cargandoHist && !errorHist && vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
+      {!cargandoHist && !errorHist && vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
+      {!cargandoHist && !errorHist && vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
 
       {vehiculosPanel && <VehiculosDrawer canal={canal} canWrite={canWrite} onClose={() => setVehiculosPanel(false)} />}
     </div>
@@ -402,7 +406,7 @@ function TableroTab({
     if (p.estado !== 'por_tomar' && p.estado !== 'aceptado' && p.estado !== 'en_ruta') return false;
     const ref = p.estado === 'por_tomar' ? (p.pagada_en ?? p.revisada_en) : p.aceptado_en;
     const mins = minutosEntre(ref, ahoraIso);
-    return mins != null && mins >= 15;
+    return !!p.urgente && mins != null && mins >= 15;
   }), [pedidos, ahoraIso]);
 
   const sinVehiculoActivos = useMemo(
@@ -477,7 +481,7 @@ function TableroTab({
                 const slaMin = (p.estado === 'por_tomar' || p.estado === 'aceptado' || p.estado === 'en_ruta')
                   ? minutosEntre(refTiempo, ahoraIso)
                   : null;
-                const slaTono = slaMin != null && slaMin >= 30 ? 'danger' : slaMin != null && slaMin >= 15 ? 'warning' : '';
+                const slaTono = !p.urgente || slaMin == null ? '' : slaMin >= 30 ? 'danger' : slaMin >= 15 ? 'warning' : '';
 
                 return (
                   <div
@@ -492,7 +496,7 @@ function TableroTab({
                       <strong style={{ fontSize: '.86rem', fontFamily: 'var(--font-mono)' }}>{retiro ? p.codigo : ocDe(p)}</strong>
                       {p.urgente && <span className="badge danger">URGENTE</span>}
                       {slaMin != null && (
-                        <span className={`dlv-sla ${slaTono}`} title="Tiempo transcurrido">
+                        <span className={`dlv-sla ${slaTono}`} title={p.estado === 'por_tomar' ? 'Tiempo en espera desde pago o revisión' : 'Tiempo individual desde que se tomó el pedido'}>
                           ⏱ {slaMin}m
                         </span>
                       )}
@@ -597,6 +601,7 @@ function TableroTab({
           <section className="dlv-mapa-col" aria-label="Mapa en vivo">
             {kpisStrip}
             <DeliveryMapa
+              pedidoEnfocar={pedidoSel}
               pedidos={pedidos}
               canal={canal}
               repartidorEnfocar={repartidorEnfocar}
@@ -642,8 +647,8 @@ function TableroTab({
                 </div>
                 <div className="dlv-radar-body">
                   <div className={`dlv-radar-item ${atrasados.length ? 'danger' : 'ok'}`}>
-                    <strong>{atrasados.length ? `⚠ ${atrasados.length} pedido(s) con ≥ 15 min` : '✅ Sin retrasos críticos'}</strong>
-                    <span>{atrasados.length ? 'Revisa la cola o reasigna unidad.' : 'Todos los tiempos dentro de meta.'}</span>
+                    <strong>{atrasados.length ? `⚠ ${atrasados.length} pedido(s) urgente(s) con ≥ 15 min` : '✅ Sin alertas de tiempo en urgentes'}</strong>
+                    <span>{atrasados.length ? 'Revisa la cola o reasigna unidad.' : 'Las órdenes no urgentes conservan su tiempo informativo.'}</span>
                   </div>
                   <div className={`dlv-radar-item ${rechazos.length ? 'warn' : 'ok'}`}>
                     <strong>{rechazos.length ? `✕ ${rechazos.length} reporte(s) "No disponible"` : '👍 Sin rechazos recientes'}</strong>
@@ -1261,9 +1266,10 @@ function RepartidoresTab({
   const [editandoAlias, setEditandoAlias] = useState<{ id: string; nombre: string; aliasActual: string } | null>(null);
   const [nuevoAlias, setNuevoAlias] = useState('');
   const [recargaLocal, setRecargaLocal] = useState(0);
+  const [errorUbic, setErrorUbic] = useState<string | null>(null);
 
   const cargar = useCallback(async () => {
-    try { setUbic(await listUbicaciones(canal)); } catch { /* sin ubicaciones: solo pedidos */ } finally { setCargando(false); }
+    try { setUbic(await listUbicaciones(canal)); setErrorUbic(null); } catch (e) { setErrorUbic(msgError(e, 'No se pudieron leer las ubicaciones.')); } finally { setCargando(false); }
   }, [canal]);
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime(['delivery_ubicaciones'], () => { void cargar(); });
@@ -1298,7 +1304,12 @@ function RepartidoresTab({
   }, [ubic, pedidos, deHoy, quien, recargaLocal]);
 
   if (cargando && !filas.length) return <p className="muted">Cargando…</p>;
-  if (!filas.length) return <div className="card"><p className="muted" style={{ margin: 0 }}>Todavía no hay repartidores con ubicación ni pedidos hoy.</p></div>;
+  if (errorUbic && !filas.length) return <div className="aviso warning" role="alert">{errorUbic}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void cargar()}>Reintentar</button></div>;
+  if (!filas.length) return <div className="card dlv-tab-empty">
+    <strong>Sin actividad de repartidores para mostrar</strong>
+    <p>Aquí aparecen conductores con ubicación registrada, pedidos en curso o entregas de hoy. Las órdenes por tomar siguen en el Centro de control hasta que un conductor las acepte.</p>
+    <span className="badge">{pedidos.filter(p => p.estado === 'por_tomar').length} pedidos por tomar</span>
+  </div>;
 
   return (
     <>

@@ -89,7 +89,7 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
     <div className="dlv-veh-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <aside className="dlv-veh-drawer" role="dialog" aria-modal="true" aria-label="Administración de vehículos">
         <div className="dlv-veh-head">
-          <span className="dlv-veh-head-ico">⚙️</span>
+          <span className="dlv-veh-head-ico" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h11v11H3zM14 10h4l3 4v3h-7M3 17H2V9"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="18" r="2"/></svg></span>
           <div style={{ flex: 1 }}>
             <strong>Administración de vehículos</strong>
             <span>Segundo plano · se abre desde ⚙ en la pantalla, sin salir del despacho</span>

@@ -1068,3 +1068,79 @@
   color: var(--danger);
   background: color-mix(in srgb, var(--danger) 14%, var(--surface-2));
 }
+
+/* Conductor adaptable: panel operativo lateral y mapa libre en tablet/PC. */
+.dlv-sheet-body { min-height: 0; overscroll-behavior: contain; }
+.dlv-app-viewport button:focus-visible { outline: 3px solid #38bdf8; outline-offset: 3px; }
+@media (min-width: 900px) {
+  .dlv-app-viewport { --dlv-panel: clamp(330px, 30vw, 430px); }
+  .dlv-app-viewport .dlv-topbar-glass {
+    left: 12px !important; right: 12px; max-width: none; transform: none;
+  }
+  .dlv-app-viewport .dlv-map-stage {
+    inset: 76px 12px 12px calc(var(--dlv-panel) + 24px);
+    width: auto; height: auto; border-radius: 18px; overflow: hidden;
+  }
+  .dlv-app-viewport .dlv-bottom-sheet {
+    top: 76px; bottom: 12px; left: 12px !important; right: auto !important;
+    width: var(--dlv-panel); max-width: none; max-height: none;
+    transform: none; border: 1px solid #263648; border-radius: 18px;
+  }
+  .dlv-app-viewport .dlv-bottom-sheet.snap-peek { top: auto; height: 82px; }
+  .dlv-app-viewport .dlv-mapa-flotantes { right: 12px !important; top: 72px; }
+  .dlv-app-viewport .leaflet-top.leaflet-right { top: 12px !important; }
+  .dlv-app-viewport .dlv-nav-hud-top,
+  .dlv-app-viewport .dlv-drive-top {
+    left: calc(var(--dlv-panel) + 36px); right: 76px; top: 88px;
+    max-width: 650px;
+  }
+  .dlv-app-viewport .dlv-drive-bottom {
+    left: calc(var(--dlv-panel) + 36px); right: 24px; bottom: 24px;
+  }
+}
+@media (max-width: 899px) {
+  .dlv-app-viewport .dlv-topbar-glass,
+  .dlv-app-viewport .dlv-bottom-sheet {
+    left: 0 !important; right: 0 !important; max-width: none; transform: none;
+  }
+  .dlv-app-viewport .dlv-topbar-glass { margin: 0 8px; }
+  .dlv-app-viewport .dlv-mapa-flotantes { right: 12px !important; top: 190px; }
+  .dlv-app-viewport .dlv-nav-hud-top { right: 68px; }
+  .dlv-bottom-sheet.snap-full { max-height: calc(100dvh - 76px - env(safe-area-inset-top, 0px)); }
+  .dlv-tab-btn { min-height: 44px; }
+}
+@media (max-width: 400px) {
+  .dlv-sheet-body { padding-inline: 10px; }
+  .dlv-sheet-subbar { flex-wrap: wrap; }
+  .dlv-conductor-flota { font-size: .62rem; }
+}
+
+.dlv-oferta-ruta { padding: .6rem; margin-bottom: .7rem; border-radius: 10px; background: #102b38; color: #7dd3fc; font-size: .78rem; }
+@media (min-width: 900px) {
+  .dlv-app-viewport.conduciendo .dlv-map-stage { left: 12px; }
+  .dlv-app-viewport.conduciendo .dlv-drive-top { left: 24px; }
+  .dlv-app-viewport.conduciendo .dlv-drive-bottom { left: 24px; }
+}
+
+.dlv-conductor-atenciones { position: fixed; top: 174px; left: 10px; right: 68px; z-index: 980; border: 1px solid #b7791f; border-radius: 12px; background: #211a10; color: #ffe3a3; padding: .65rem; box-shadow: 0 4px 16px #0005; }
+.dlv-conductor-atenciones summary { cursor: pointer; font-size: .8rem; font-weight: 700; min-height: 28px; }
+@media (min-width: 900px) {
+  .dlv-conductor-atenciones { left: calc(var(--dlv-panel) + 36px); right: auto; width: 360px; top: 200px; }
+  .conduciendo .dlv-conductor-atenciones { left: 24px; }
+}
+.dlv-drive-estado { margin-top: .5rem; color: #b6c3d4; font-size: .72rem; }
+.dlv-drive-comandos { width: 100%; display: grid; gap: .5rem; }
+.dlv-drive-comandos small { color: #aab8ca; font-size: .7rem; }
+.dlv-drive-command-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; }
+.dlv-drive-command-buttons button { padding: .6rem .25rem; min-height: 44px; }
+.dlv-drive-completada .dlv-drive-ico { color: #5ee6b2; border-color: #34d399; background: #064e3b; animation: dlv-check .5s ease-out; }
+@keyframes dlv-check { 0% { transform: scale(.65); opacity: .2; } 65% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dlv-drive-completada .dlv-drive-ico { animation: none; } }
+@media (min-width: 900px) { .dlv-drive-comandos { grid-template-columns: auto 1fr; align-items: center; } .dlv-drive-comandos small { grid-column: 1 / -1; } }
+
+.dlv-drive-tiempos { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; position: relative; }
+.dlv-drive-tiempos > small { grid-column: 1; color: var(--muted); font-size: .72rem; }
+.dlv-drive-tiempos > strong { grid-column: 1; font-size: 1.08rem; line-height: 1.3; color: var(--text); }
+.dlv-drive-tiempos details { grid-column: 2; grid-row: 1 / 4; align-self: center; }
+.dlv-drive-tiempos summary { cursor: pointer; min-width: 44px; min-height: 44px; display: grid; place-items: center; font-size: 1.25rem; }
+.dlv-drive-tiempos details p { position: absolute; bottom: 100%; left: 0; right: 0; margin: 0 0 8px; padding: 12px; background: #17212d; border: 1px solid #53677d; border-radius: 12px; font-size: .85rem; color: #fff; }

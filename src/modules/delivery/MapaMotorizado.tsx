@@ -10,7 +10,8 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { PUERTO_ORDAZ } from './delivery';
 import { escaparHtml } from './deliveryPanel';
-import { distanciaTxt, type ParadaRuta, type PuntoMapa, type RutaCalculada } from './deliveryRutas';
+import { distanciaTxt, puntoLugar, LUGAR_LOS_PINOS, type LugarDelivery, type ParadaRuta, type PuntoMapa, type RutaCalculada } from './deliveryRutas';
+import type { AtencionDelivery } from './atenciones';
 import type { PosicionGps } from './usePosicionGps';
 
 export interface DestinoMapa {
@@ -47,20 +48,29 @@ export function MapaMotorizado({
   yo,
   destinos,
   losPinos,
+  lugares = [],
   ruta,
   iconoVehiculo = '🛵',
+  atenciones = [],
+  atencionEnfocar,
   onElegir,
 }: {
   yo: PosicionGps | null;
   destinos: DestinoMapa[];
   losPinos: PuntoMapa | null;
+  lugares?: LugarDelivery[];
   ruta: { ruta: RutaCalculada | null; paradas: ParadaRuta[] } | null;
   iconoVehiculo?: string;
+  atenciones?: AtencionDelivery[];
+  atencionEnfocar?: AtencionDelivery | null;
   onElegir?: (clave: string) => void;
 }) {
   const contenedor = useRef<HTMLDivElement | null>(null);
   const mapa = useRef<L.Map | null>(null);
   const capaDestinos = useRef<L.LayerGroup | null>(null);
+  const capaLugares = useRef<L.LayerGroup | null>(null);
+  const capaYo = useRef<L.LayerGroup | null>(null);
+  const capaAtenciones = useRef<L.LayerGroup | null>(null);
   const capaRuta = useRef<L.LayerGroup | null>(null);
   const capaBaliza = useRef<L.LayerGroup | null>(null);
   const yoMarker = useRef<L.Marker | null>(null);
@@ -77,7 +87,7 @@ export function MapaMotorizado({
       center: PUERTO_ORDAZ,
       zoom: 13,
       zoomControl: false,
-      attributionControl: false,
+      attributionControl: true,
     });
 
     const calles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -89,11 +99,23 @@ export function MapaMotorizado({
       attribution: 'Imágenes &copy; Esri',
     });
     calles.addTo(m);
-    L.control.layers({ Calles: calles, Satelital: satelital }, undefined, { position: 'topright' }).addTo(m);
+
 
     capaRuta.current = L.layerGroup().addTo(m);
     capaBaliza.current = L.layerGroup().addTo(m);
     capaDestinos.current = L.layerGroup().addTo(m);
+    capaLugares.current = L.layerGroup().addTo(m);
+    capaYo.current = L.layerGroup().addTo(m);
+    capaAtenciones.current = L.layerGroup().addTo(m);
+    L.control.layers({ Calles: calles, Satelital: satelital }, {
+      Atención: capaAtenciones.current,
+      Proveedores: capaDestinos.current,
+      'Puntos de interés': capaLugares.current,
+      'Mi vehículo': capaYo.current,
+      Ruta: capaRuta.current,
+    }, { position: 'topright' }).addTo(m);
+    const resize = new ResizeObserver(() => m.invalidateSize());
+    resize.observe(contenedor.current);
     mapa.current = m;
 
     // Pausar auto-seguimiento si el conductor arrastra el mapa manualmente
@@ -101,6 +123,7 @@ export function MapaMotorizado({
 
     const t = setTimeout(() => m.invalidateSize(), 200);
     return () => {
+      resize.disconnect();
       clearTimeout(t);
       m.remove();
       mapa.current = null;
@@ -127,12 +150,12 @@ export function MapaMotorizado({
         fillColor: '#38bdf8',
         fillOpacity: 0.14,
         interactive: false,
-      }).addTo(m);
+      }).addTo(capaYo.current!);
 
       yoMarker.current = L.marker(ll, {
         icon: iconoConductor(iconoVehiculo, yo.rumbo),
         zIndexOffset: 1200,
-      }).addTo(m);
+      }).addTo(capaYo.current!);
     } else {
       yoMarker.current.setLatLng(ll);
       yoMarker.current.setIcon(iconoConductor(iconoVehiculo, yo.rumbo));
@@ -177,14 +200,22 @@ export function MapaMotorizado({
         .addTo(g);
     }
 
+    capaLugares.current?.clearLayers();
     if (losPinos) {
       const txtPinos = `<span class="dlv-chip-icon">🏬</span><strong>Almacén Los Pinos</strong>`;
       L.marker([losPinos.lat, losPinos.lng], {
         icon: chipDestino(txtPinos, 'rgba(109, 40, 217, 0.92)', '#8b5cf6'),
         zIndexOffset: 700,
-      }).addTo(g);
+      }).addTo(capaLugares.current!);
     }
-  }, [claveDestinos, losPinos]);
+    for (const lugar of lugares) {
+      if (lugar.clave === LUGAR_LOS_PINOS) continue;
+      const punto = puntoLugar(lugares, lugar.clave);
+      if (punto) L.marker([punto.lat, punto.lng], {
+        icon: chipDestino(`📍 ${escaparHtml(lugar.nombre)}`, '#334155', '#94a3b8'),
+      }).addTo(capaLugares.current!);
+    }
+  }, [claveDestinos, losPinos, lugares]);
 
   // Trazado de ruta óptima con animación de avance hacia el destino (Uber / Ridery)
   useEffect(() => {
@@ -238,6 +269,21 @@ export function MapaMotorizado({
       m.fitBounds(linea.getBounds(), { padding: [60, 60], maxZoom: 16 });
     }
   }, [ruta, autoSeguir]);
+
+  useEffect(() => {
+    const g = capaAtenciones.current;
+    if (!g) return;
+    g.clearLayers();
+    for (const a of atenciones) L.marker([a.punto.lat, a.punto.lng], {
+      icon: chipDestino('⚠ ATENCIÓN', '#92400e', '#fbbf24'), zIndexOffset: 2200,
+    }).bindPopup(`<div style="color:#1f2937"><b>⚠ ${escaparHtml(a.autor)}</b><p>${escaparHtml(a.nota)}</p></div>`).addTo(g);
+  }, [atenciones]);
+  useEffect(() => {
+    if (!atencionEnfocar || !mapa.current || !capaAtenciones.current) return;
+    setAutoSeguir(false);
+    capaAtenciones.current.addTo(mapa.current);
+    mapa.current.setView([atencionEnfocar.punto.lat, atencionEnfocar.punto.lng], 17);
+  }, [atencionEnfocar]);
 
   const centrarEnMi = () => {
     setAutoSeguir(true);
