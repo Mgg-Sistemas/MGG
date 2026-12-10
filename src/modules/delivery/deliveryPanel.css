@@ -748,11 +748,11 @@ a.dlv-map-tool-btn:hover {
 @media (min-width: 1280px) { .dlv-chat-panel-body .orden-chat-mensajes { flex: 1; min-height: 130px !important; max-height: none !important; } }
 .dlv-chat-panel-body .orden-chat-compositor { flex-shrink: 0; }
 /* Controles del analista: prioridad visual y áreas cómodas de interacción. */
-.dlv-mapa-tools { align-items: flex-end; gap: .7rem; }
+.dlv-mapa-tools { align-items: center; gap: .35rem; }
 .dlv-control-grupo { display: grid; gap: .3rem; }
 .dlv-control-grupo > small { color: var(--text-muted); font-size: .7rem; font-weight: 700; }
 .dlv-control-grupo > div { display: flex; flex-wrap: wrap; gap: .35rem; }
-.dlv-control-grupo .dlv-map-tool-btn, .dlv-control-opciones > summary { min-height: 40px; padding: .5rem .75rem; font-size: .8rem; }
+.dlv-control-grupo .dlv-map-tool-btn, .dlv-control-popover > summary, .dlv-ruta-selector { min-height: 32px; padding: .3rem .5rem; font-size: .73rem; }
 .dlv-map-tool-btn.dlv-atencion-accion { color: #201300; background: #ffba26; border: 2px solid #ffc84a; font-weight: 800; box-shadow: 0 2px 8px #f59e0b26; }
 .dlv-map-tool-btn.dlv-atencion-accion:hover:not(:disabled) { background: #ffd166; color: #201300; }
 .dlv-map-tool-btn.dlv-atencion-accion.activo { color: #ffe4a3; background: #633b0b; border-color: #ffbf47; }
@@ -765,3 +765,22 @@ a.dlv-map-tool-btn:hover {
 .dlv-recorrido-paradas { flex-basis: 100%; }
 .dlv-recorrido-paradas li { padding: .3rem; }
 .dlv-recorrido-paradas small { display: block; }
+/* El mapa es el centro: opciones secundarias superpuestas, sin restarle altura. */
+.dlv-mapa-shell { position: relative; }
+.dlv-mapa-bar { flex-shrink: 0; }
+.dlv-control-popover { position: relative; }
+.dlv-control-popover > summary { list-style: none; }
+.dlv-control-popover > summary::-webkit-details-marker { display:none; }
+.dlv-control-popover[open] { z-index: 1101; }
+.dlv-control-popover .dlv-popover-contenido { position: absolute; top: 100%; right: 0; display: flex; flex-direction: column; align-items: stretch; gap: 7px; padding: 12px; margin-top: 6px; width: 230px; max-width: calc(100vw - 40px); border: 1px solid var(--border-strong); border-radius: 12px; background: var(--surface-1,#161e29); box-shadow: 0 12px 30px #0007; }
+.dlv-control-popover .dlv-popover-contenido .dlv-map-tool-btn { min-height:36px; }
+.dlv-ruta-plegable { position: relative; margin-bottom: 8px; flex-shrink: 0; }
+.dlv-ruta-plegable > summary { display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-width: 0; cursor: pointer; border: 1px solid var(--border); border-left: 3px solid var(--primary); border-radius: 8px; font-size: .74rem; background: var(--surface-2); list-style: none; }
+.dlv-ruta-plegable > summary::-webkit-details-marker { display:none; }
+.dlv-ruta-plegable > summary > strong { flex-shrink: 0; }
+.dlv-ruta-plegable > summary > span:not(.dlv-ruta-ver) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text-muted); }
+.dlv-ruta-ver { margin-left:auto; flex-shrink:0; color:var(--info); }
+.dlv-ruta-plegable[open] { z-index:1100; }
+.dlv-ruta-plegable > .dlv-ruta-resumen { position:absolute; top:100%; left:0; right:0; margin-top:5px; max-height: min(380px,55vh); overflow:auto; background:var(--surface-1,#161e29); box-shadow:0 12px 30px #0007; }
+.dlv-ruta-plegable summary:focus-visible { outline:2px solid #38bdf8; outline-offset:2px; }
+@media(max-width:600px){.dlv-mapa-tools{gap:5px}.dlv-mapa-tools .dlv-map-tool-btn{min-height:40px}.dlv-ruta-plegable > summary{flex-wrap:wrap}.dlv-ruta-plegable > summary>span:not(.dlv-ruta-ver){white-space:normal}.dlv-control-popover .dlv-popover-contenido{right:auto;left:0}}

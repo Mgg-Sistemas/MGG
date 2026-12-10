@@ -103,6 +103,8 @@ export function escaparHtml(s: string | null | undefined): string {
 type FilaCruda = FilaHistorialCruda;
 
 export interface FilaHistorialDelivery {
+  repartidor_id?: string | null;
+  evidencias?: { recibo: import('./delivery').FotoDelivery[]; factura: import('./delivery').FotoDelivery[]; entrega: import('./delivery').FotoDelivery[] };
   id: string;
   orden_id: string;
   /** 02/11/2026: la OC (compra) o el retiro en Almacén Los Pinos. */
@@ -149,6 +151,8 @@ export function armarFilasHistorial(rows: FilaCruda[], proveedores: Map<string, 
       oc: o ? (retiro ? o.codigo : (o.oc_codigo || o.codigo)) : '—',
       proveedor: retiro ? ALMACEN_RETIRO : ((o?.proveedor_id && proveedores.get(o.proveedor_id)) || '—'),
       repartidor: r.repartidor_nombre || r.repartidor_email || '—',
+      repartidor_id: r.repartidor_id ?? null,
+      evidencias: { recibo: r.fotos_recibo ?? [], factura: r.fotos_factura ?? [], entrega: r.fotos_entrega ?? [] },
       estado,
       en_ruta_en: r.en_ruta_en,
       entregado_en: r.entregado_en,
@@ -156,7 +160,7 @@ export function armarFilasHistorial(rows: FilaCruda[], proveedores: Map<string, 
       motivo_cancel: recibidaPorAlmacen ? MOTIVO_RECIBIDA_ALMACEN : r.motivo_cancel,
       almacen_entrega: r.almacen_entrega,
       nota_entrega: r.nota_entrega ?? null,
-      fotos: (Array.isArray(r.fotos_recibo) ? r.fotos_recibo.length : 0) + (Array.isArray(r.fotos_entrega) ? r.fotos_entrega.length : 0),
+      fotos: (Array.isArray(r.fotos_recibo) ? r.fotos_recibo.length : 0) + (Array.isArray(r.fotos_entrega) ? r.fotos_entrega.length : 0) + (Array.isArray(r.fotos_factura) ? r.fotos_factura.length : 0),
       // Un retiro de Almacén no tiene monto (no se paga nada).
       total: retiro ? 0 : (Number(o?.total) || 0),
       moneda: o?.moneda || 'USD',

@@ -43,15 +43,15 @@ import {
 } from './delivery.repository';
 import {
   RANGOS_DELIVERY, armarFilasHistorial, conteoPorEstado, duracionTxt, mensajeDelPedido, rangoDelivery,
-  rangoDeliveryActivo, repartidoresDe, resumenHistorial, sePuedeCancelar, totalesResumen, minutosPromedio, minutosTxt, type FilaHistorialDelivery,
+  rangoDeliveryActivo, sePuedeCancelar, minutosPromedio, minutosTxt, type FilaHistorialDelivery,
 } from './deliveryPanel';
 import {
-  ESTADOS_FILTRO, ORIGENES_FILTRO, filtrarHistorial, textoReporteGeneral, textoReportePedido,
-  type FiltroEstadoDelivery, type FiltroOrigenDelivery,
+  textoReportePedido,
+
 } from './deliveryReporte';
 import { DeliveryMapa } from './DeliveryMapa';
 import { previewGaleria, type PreviewImagenItem } from '@/shared/lib/reportePreview';
-import { pdfFotosDelivery, pdfHistorialDelivery, pdfPedidoDelivery, pdfPorDelivery } from './deliveryPdf';
+import { pdfFotosDelivery, pdfPedidoDelivery } from './deliveryPdf';
 import { WhatsappDeliveryModal } from './WhatsappDeliveryModal';
 import { ComprobantePagoCuerpo } from './ComprobantePagoDelivery';
 import { EditarFotosDeliveryModal, puedeEditarFotosDelivery } from './EditarFotosDelivery';
@@ -63,6 +63,8 @@ import { CambiarVehiculoModal, VehiculosDrawer } from './VehiculosPanel';
 import { listTiposVehiculo, setTipoVehiculoPedido } from './vehiculos.repository';
 import type { TipoVehiculo } from './vehiculos';
 import './deliveryPanel.css';
+import { HistoricoTab, PorDeliveryTab, TrazabilidadTab, CabeceraAnalista, IndicadoresAnalista } from './DeliveryAnalystTabs';
+import { normalizarBusquedaDelivery } from './deliveryAnalista';
 
 // 10/11/2026 (como MGG, maqueta de Delivery): «Centro de control» con el mapa en vivo adentro y dos
 // pestañas nuevas: repartidores conectados y trazabilidad con horarios. Sin avisos ni WhatsApp automáticos.
@@ -139,7 +141,11 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
 
   const enHistorico = vista === 'historico' || vista === 'por_delivery' || vista === 'trazabilidad';
   const recargarHistorial = useCallback(async () => {
-    if (!desde || !hasta || desde > hasta) return;
+    if (!desde || !hasta || desde > hasta) {
+      setHistorial([]);
+      setErrorHist('Selecciona un período válido: la fecha inicial debe ser anterior o igual a la final.');
+      return;
+    }
     setCargandoHist(true);
     setErrorHist(null);
     try {
@@ -1066,6 +1072,7 @@ function BarraRango({ hoy, desde, hasta, setDesde, setHasta, cargando }: {
   const activo = rangoDeliveryActivo(desde, hasta, hoy);
   return (
     <div className="card" style={{ marginBottom: '1rem', display: 'flex', alignItems: 'flex-end', gap: '.8rem', flexWrap: 'wrap' }}>
+      <div style={{flexBasis:'100%',fontSize:'.76rem',color:'var(--muted)'}}>Período de consulta · pedidos tomados entre estas fechas</div>
       <div className="form-row" style={{ margin: 0 }}>
         <label htmlFor="dlv-desde" style={{ fontSize: '.72rem' }}>Desde</label>
         <input id="dlv-desde" className="input" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} />
@@ -1083,155 +1090,6 @@ function BarraRango({ hoy, desde, hasta, setDesde, setHasta, cargando }: {
         ))}
       </div>
       {cargando && <span className="muted" style={{ fontSize: '.85rem' }}>Cargando…</span>}
-    </div>
-  );
-}
-
-/* ───────────── Histórico ───────────── */
-
-function HistoricoTab({ filas, desde, hasta }: { filas: FilaHistorialDelivery[]; desde: string; hasta: string }) {
-  const [repartidor, setRepartidor] = useState('');
-  const [estado, setEstado] = useState<FiltroEstadoDelivery>('');
-  const [origen, setOrigen] = useState<FiltroOrigenDelivery>('');
-  const repartidores = useMemo(() => repartidoresDe(filas), [filas]);
-  const visibles = useMemo(() => filtrarHistorial(filas, { estado, repartidor, origen }), [filas, estado, repartidor, origen]);
-  const [generando, setGenerando] = useState(false);
-  const [whatsapp, setWhatsapp] = useState<string | null>(null);
-
-  function pdf() {
-    setGenerando(true);
-    pdfHistorialDelivery({ desde, hasta, repartidor: repartidor || null, estado: estado || null, origen: origen || null, filas: visibles })
-      .catch((e) => toast(msgError(e, 'No se pudo generar el PDF.'), 'error'))
-      .finally(() => setGenerando(false));
-  }
-
-  return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>📜 Histórico ({visibles.length})</span>
-        <select className="select" style={{ width: 'auto', minWidth: 180 }} value={origen}
-          onChange={(e) => setOrigen(e.target.value as FiltroOrigenDelivery)} aria-label="Filtrar por origen">
-          {ORIGENES_FILTRO.map((x) => <option key={x.valor} value={x.valor}>{x.label}</option>)}
-        </select>
-        <select className="select" style={{ width: 'auto', minWidth: 180 }} value={estado}
-          onChange={(e) => setEstado(e.target.value as FiltroEstadoDelivery)} aria-label="Filtrar por estado">
-          {ESTADOS_FILTRO.map((x) => <option key={x.valor} value={x.valor}>{x.label}</option>)}
-        </select>
-        <select className="select" style={{ width: 'auto', minWidth: 200 }} value={repartidor} onChange={(e) => setRepartidor(e.target.value)} aria-label="Filtrar por delivery">
-          <option value="">Todos los delivery</option>
-          {repartidores.map((r) => <option key={r} value={r}>{r}</option>)}
-        </select>
-        <span style={{ marginLeft: 'auto', display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-          <button type="button" className="btn btn-ghost btn-sm" disabled={generando} onClick={pdf}>
-            {generando ? 'Generando…' : '📄 PDF (vista previa)'}
-          </button>
-          <button type="button" className="btn btn-ghost btn-sm"
-            onClick={() => setWhatsapp(textoReporteGeneral({ desde, hasta, estado: estado || null, repartidor: repartidor || null, origen: origen || null, filas: visibles }))}>
-            💬 WhatsApp
-          </button>
-        </span>
-      </div>
-      {!visibles.length ? <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos tomados con esos filtros.</p> : (
-        <div className="table-wrap">
-          <table className="table" style={{ fontSize: '.85rem' }}>
-            <thead>
-              <tr>
-                <th>Tomado</th><th>Origen</th><th>OC / SP</th><th>Proveedor</th><th>Delivery</th><th>Estado</th><th>En camino</th>
-                <th>Entregado / Cancelado</th><th style={{ textAlign: 'right' }}>Tiempo</th><th>Almacén / Entregado a / Motivo</th>
-                <th style={{ textAlign: 'right' }}>Fotos</th><th style={{ textAlign: 'right' }}>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibles.map((f) => {
-                const est = ESTADO_DELIVERY[f.estado];
-                return (
-                  <tr key={f.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.fecha)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{ORIGEN_DELIVERY[f.origen].emoji} {ORIGEN_DELIVERY[f.origen].corto}</td>
-                    <td><strong>{f.oc}</strong></td>
-                    <td>{f.proveedor}</td>
-                    <td>{f.repartidor}</td>
-                    <td><span className={`badge ${est?.badge ?? ''}`}>{cerradoPorRecepcion(f) ? '📥' : est?.emoji} {etiquetaEstado(f.estado, f.origen, f.motivo_cancel)}</span></td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.en_ruta_en) || '—'}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}>{fechaHoraVE(f.estado === 'cancelado' ? f.cancelado_en : f.entregado_en) || '—'}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{duracionTxt(f.minutos)}</td>
-                    <td>
-                      {(f.estado === 'cancelado' ? f.motivo_cancel : f.almacen_entrega) || '—'}
-                      {f.estado !== 'cancelado' && f.nota_entrega && <div className="muted" style={{ fontSize: '.75rem' }}>📝 {f.nota_entrega}</div>}
-                    </td>
-                    <td style={{ textAlign: 'right' }}>{f.fotos}</td>
-                    <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{f.origen === 'almacen' ? '—' : montoTxt(f.total, f.moneda)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {whatsapp && <WhatsappDeliveryModal titulo="Reporte de Delivery" texto={whatsapp} onClose={() => setWhatsapp(null)} />}
-    </div>
-  );
-}
-
-/* ───────────── Por delivery ───────────── */
-
-function PorDeliveryTab({ filas, desde, hasta }: { filas: FilaHistorialDelivery[]; desde: string; hasta: string }) {
-  const resumen = useMemo(() => resumenHistorial(filas), [filas]);
-  const t = totalesResumen(resumen);
-  const [generando, setGenerando] = useState(false);
-
-  function pdf() {
-    setGenerando(true);
-    pdfPorDelivery({ desde, hasta, resumen })
-      .catch((e) => toast(msgError(e, 'No se pudo generar el PDF.'), 'error'))
-      .finally(() => setGenerando(false));
-  }
-
-  return (
-    <div className="card">
-      <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
-        <span>🛵 Pedidos por delivery</span>
-        <button type="button" className="btn btn-ghost btn-sm" style={{ marginLeft: 'auto' }} disabled={generando || !resumen.length} onClick={pdf}>
-          📄 PDF (vista previa)
-        </button>
-      </div>
-      {!resumen.length ? <p className="muted" style={{ margin: '.4rem 0' }}>Ningún delivery tomó pedidos en ese rango.</p> : (
-        <div className="table-wrap">
-          <table className="table" style={{ fontSize: '.88rem' }}>
-            <thead>
-              <tr>
-                <th>Delivery</th><th style={{ textAlign: 'right' }}>Entregados</th><th style={{ textAlign: 'right' }}>Cancelados</th>
-                <th style={{ textAlign: 'right' }}>En curso</th><th style={{ textAlign: 'right' }}>Total</th><th style={{ textAlign: 'right' }}>Tiempo promedio</th>
-              </tr>
-            </thead>
-            <tbody>
-              {resumen.map((r) => (
-                <tr key={r.repartidor}>
-                  <td><strong>{r.repartidor}</strong></td>
-                  <td style={{ textAlign: 'right' }}>{r.entregados}</td>
-                  <td style={{ textAlign: 'right' }}>{r.cancelados}</td>
-                  <td style={{ textAlign: 'right' }}>{r.enCurso}</td>
-                  <td style={{ textAlign: 'right' }}>{r.entregados + r.cancelados + r.enCurso}</td>
-                  <td style={{ textAlign: 'right' }}>{duracionTxt(r.minutosPromedio)}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr style={{ fontWeight: 700 }}>
-                <td>Total</td>
-                <td style={{ textAlign: 'right' }}>{t.entregados}</td>
-                <td style={{ textAlign: 'right' }}>{t.cancelados}</td>
-                <td style={{ textAlign: 'right' }}>{t.enCurso}</td>
-                <td style={{ textAlign: 'right' }}>{t.entregados + t.cancelados + t.enCurso}</td>
-                <td style={{ textAlign: 'right' }}>{duracionTxt(t.minutosPromedio)}</td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      )}
-      <p className="hint muted" style={{ margin: '.5rem 0 0', fontSize: '.8rem' }}>
-        Tiempo promedio = desde que el delivery toma el pedido hasta que lo entrega en el almacén. Cada cancelación cuenta, aunque la orden la haya retomado otro.
-      </p>
     </div>
   );
 }
@@ -1261,6 +1119,8 @@ function RepartidoresTab({
   onVerEnMapa?: (repartidorId: string) => void;
 }) {
   const quien = useQuien();
+  const [busqueda, setBusqueda] = useState('');
+  const [filtro, setFiltro] = useState('todos');
   const [ubic, setUbic] = useState<UbicacionDelivery[]>([]);
   const [cargando, setCargando] = useState(true);
   const [editandoAlias, setEditandoAlias] = useState<{ id: string; nombre: string; aliasActual: string } | null>(null);
@@ -1281,7 +1141,7 @@ function RepartidoresTab({
     const norm = (x: string | null | undefined) => (x ?? '').trim().toUpperCase();
     const mapa = new Map<string, { id: string; nombre: string; u: UbicacionDelivery | null; enCurso: PedidoDelivery[]; entregados: number; minutos: number[] }>();
     const fila = (id: string, nombre: string) => {
-      const k = norm(nombre) || id || '—';
+      const k = id || norm(nombre) || '—';
       if (!mapa.has(k)) mapa.set(k, { id, nombre: nombre || '—', u: null, enCurso: [], entregados: 0, minutos: [] });
       return mapa.get(k)!;
     };
@@ -1290,38 +1150,39 @@ function RepartidoresTab({
       if (!f.u || f.u.actualizado_en < u.actualizado_en) f.u = u;
     }
     for (const p of pedidos) {
-      if ((p.estado === 'aceptado' || p.estado === 'en_ruta') && p.repartidor_nombre) {
-        fila(p.repartidor_id || p.repartidor_nombre, p.repartidor_nombre).enCurso.push(p);
+      if ((p.estado === 'aceptado' || p.estado === 'en_ruta') && p.repartidor_id) {
+        fila(p.repartidor_id || '', p.repartidor_nombre || 'Conductor').enCurso.push(p);
       }
     }
     for (const h of deHoy) {
       if (h.estado !== 'entregado' || !h.repartidor || h.repartidor === '—') continue;
-      const f = fila(h.repartidor, h.repartidor);
+      const f = fila(h.repartidor_id || h.repartidor, h.repartidor);
       f.entregados++;
       if (h.minutos != null) f.minutos.push(h.minutos);
     }
     return [...mapa.values()].sort((a, b) => b.enCurso.length - a.enCurso.length || String(b.u?.actualizado_en ?? '').localeCompare(String(a.u?.actualizado_en ?? '')));
   }, [ubic, pedidos, deHoy, quien, recargaLocal]);
 
-  if (cargando && !filas.length) return <p className="muted">Cargando…</p>;
-  if (errorUbic && !filas.length) return <div className="aviso warning" role="alert">{errorUbic}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void cargar()}>Reintentar</button></div>;
-  if (!filas.length) return <div className="card dlv-tab-empty">
-    <strong>Sin actividad de repartidores para mostrar</strong>
-    <p>Aquí aparecen conductores con ubicación registrada, pedidos en curso o entregas de hoy. Las órdenes por tomar siguen en el Centro de control hasta que un conductor las acepte.</p>
-    <span className="badge">{pedidos.filter(p => p.estado === 'por_tomar').length} pedidos por tomar</span>
-  </div>;
-
+  const gpsReciente = (r: typeof filas[number]) => !!r.u && Date.now() - Date.parse(r.u.actualizado_en) <= UBICACION_VIEJA_MS;
+  const visibles = filas.filter(r => (filtro === 'todos' || (filtro === 'gps' ? gpsReciente(r) : filtro === 'sin_gps' ? !gpsReciente(r) : r.enCurso.length > 0)) && normalizarBusquedaDelivery([r.nombre, obtenerDiferenciador(r.id,r.nombre,canal,0).nombreVisible, ...r.enCurso.map(ocDe)].join(' ')).includes(normalizarBusquedaDelivery(busqueda)));
   return (
-    <>
-      <div className="dlv-repartidores">
-        {filas.map((r, idx) => {
+    <section className="dlva-seccion">
+      <CabeceraAnalista titulo="Repartidores conectados" descripcion="Ubicación compartida y carga de trabajo actual. Un GPS sin señal reciente no significa que el conductor esté libre.">
+        <button className="btn btn-ghost" onClick={()=>void cargar()}>Actualizar ubicaciones</button>
+      </CabeceraAnalista>
+      <IndicadoresAnalista items={[{titulo:'Conductores registrados',valor:filas.length},{titulo:'GPS reciente',valor:filas.filter(gpsReciente).length,tono:'verde'},{titulo:'Con pedidos en curso',valor:filas.filter(r=>r.enCurso.length).length,tono:'azul'},{titulo:'Sin GPS reciente',valor:filas.filter(r=>!gpsReciente(r)).length,tono:'amber'}]}/>
+      <div className="dlva-panel dlva-filtros"><label className="dlva-busqueda">Buscar conductor o pedido<input className="input" placeholder="Nombre, unidad u orden…" value={busqueda} onChange={e=>setBusqueda(e.target.value)}/></label><label>Mostrar<select className="select" value={filtro} onChange={e=>setFiltro(e.target.value)}><option value="todos">Todos los conductores</option><option value="gps">GPS reciente</option><option value="sin_gps">Sin GPS reciente</option><option value="en_curso">Con pedidos en curso</option></select></label></div>
+      {errorUbic && <div className="aviso warning" role="alert">{errorUbic} Puedes reintentar con «Actualizar ubicaciones».</div>}
+      {cargando && <p className="muted">Cargando ubicaciones…</p>}
+      {!cargando && !visibles.length && <div className="dlva-vacio"><h3>{filas.length ? 'Sin coincidencias' : 'Sin actividad de conductores'}</h3><p>{filas.length ? 'Ajusta la búsqueda o el filtro.' : 'Aquí aparecerán los conductores con ubicación compartida, pedidos en curso o entregas de hoy.'}</p><span className="badge">{pedidos.filter(p=>p.estado==='por_tomar').length} pedidos por tomar</span></div>}
+      <div className="dlv-repartidores">        {visibles.map((r, idx) => {
           const dif = obtenerDiferenciador(r.id || r.u?.repartidor_id || r.nombre, r.nombre, canal, idx);
           const conSenal = !!r.u && Date.now() - new Date(r.u.actualizado_en).getTime() <= UBICACION_VIEJA_MS;
           const prom = r.minutos.length ? Math.round(r.minutos.reduce((a, b) => a + b, 0) / r.minutos.length) : null;
           const vel = r.u?.velocidad != null && r.u.velocidad > 0 ? Math.round(r.u.velocidad * 3.6) : null;
 
           return (
-            <div key={r.nombre} className="dlv-repartidor">
+            <div key={r.id} className="dlv-repartidor">
               <div className="fila">
                 <div
                   className={`dlv-avatar${conSenal ? '' : ' sin-senal'}`}
@@ -1361,34 +1222,23 @@ function RepartidoresTab({
                 {vel != null ? <> · <strong>{vel} km/h</strong></> : null}
               </div>
 
-              <div className="dato">
-                {r.enCurso.length ? (
-                  <>
-                    🚚 Lleva:{' '}
-                    {r.enCurso.map((p) => (
-                      <strong key={claveDelivery(p)} style={{ marginRight: '.35rem' }}>
-                        {esRetiroAlmacen(p) ? p.codigo : ocDe(p)} ({etiquetaEstado(p.estado, p.origen, p.motivo_cancel)})
-                      </strong>
-                    ))}
-                  </>
-                ) : (
-                  <>✅ Libre</>
-                )}
+              <div>
+                <div className="dlva-listado-title"><strong>{r.enCurso.length} pedidos en curso</strong></div>
+                {r.enCurso.length ? <ul className="dlva-pedidos-activos">{r.enCurso.map(p=><li key={claveDelivery(p)}><div><strong>{esRetiroAlmacen(p) ? p.codigo : ocDe(p)}</strong><small>{p.proveedor_nombre || 'Retiro en almacén'}</small><small>{p.fotos_recibo?.length ? 'Hacia la entrega' : 'Recogida pendiente'}</small></div><time title="Tiempo desde que tomó este pedido">{minutosTxt(p.aceptado_en ? minutosEntre(p.aceptado_en,new Date().toISOString()) : null)}</time></li>)}</ul> : <p className="muted">Sin pedidos activos registrados.</p>}
               </div>
-
               <div className="dato">
                 📦 Entregados hoy: <strong>{r.entregados}</strong>
                 {prom != null ? <> · ⏱ promedio <strong>{minutosTxt(prom)}</strong></> : null}
               </div>
 
-              {onVerEnMapa && r.u && (
+              {onVerEnMapa && (r.u || r.enCurso.length > 0) && (
                 <div style={{ marginTop: 'auto', paddingTop: 6, borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end' }}>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
-                    onClick={() => onVerEnMapa(r.u!.repartidor_id)}
+                    onClick={() => onVerEnMapa(r.id)}
                   >
-                    🎯 Ver en Centro de Control
+                    Ver ruta del conductor ↗
                   </button>
                 </div>
               )}
@@ -1448,41 +1298,6 @@ function RepartidoresTab({
           </div>
         </Modal>
       )}
-    </>
-  );
-}
-
-/* ───────────── Trazabilidad y horarios (10/11/2026 · como MGG) ───────────── */
-
-/** Cada pedido del rango con sus horas: tomado → en ruta → entregado (o cancelado) y cuánto tardó. */
-function TrazabilidadTab({ filas, cargando }: { filas: FilaHistorialDelivery[]; cargando: boolean }) {
-  const lista = useMemo(() => [...filas].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))), [filas]);
-  if (cargando && !lista.length) return <p className="muted">Cargando…</p>;
-  if (!lista.length) return <div className="card"><p className="muted" style={{ margin: 0 }}>No hay pedidos en el rango elegido.</p></div>;
-  return (
-    <ul className="dlv-traza">
-      {lista.map((f) => {
-        const est = ESTADO_DELIVERY[f.estado];
-        const enRuta = f.en_ruta_en ? minutosEntre(f.fecha, f.en_ruta_en) : null;
-        return (
-          <li key={f.id}>
-            <div className="cab">
-              <div><span className="oc">{f.oc}</span> · {f.proveedor}</div>
-              <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                <span className="muted" style={{ fontSize: '.82rem' }}>🛵 {f.repartidor}</span>
-                <span className={`dlv-pill est-${f.estado}`}>{est?.emoji} {est?.label ?? f.estado}</span>
-              </div>
-            </div>
-            <div className="dlv-linea">
-              <span className="paso">🛵 Tomado {fechaHoraVE(f.fecha)}</span>
-              {f.en_ruta_en && enRuta != null && enRuta > 0 && <><span className="flecha">→ {minutosTxt(enRuta)} →</span><span className="paso">🚚 En ruta {fechaHoraVE(f.en_ruta_en)}</span></>}
-              {f.entregado_en && <><span className="flecha">→</span><span className="paso fin">📦 Entregado {fechaHoraVE(f.entregado_en)}{f.almacen_entrega ? ` · ${f.almacen_entrega}` : ''}</span></>}
-              {f.cancelado_en && <><span className="flecha">→</span><span className="paso cancel">⛔ Cancelado {fechaHoraVE(f.cancelado_en)}{f.motivo_cancel ? ` · ${f.motivo_cancel}` : ''}</span></>}
-              {f.minutos != null && <span className="muted" style={{ marginLeft: 'auto' }}>⏱ Total: <strong>{minutosTxt(f.minutos)}</strong></span>}
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    </section>
   );
 }
