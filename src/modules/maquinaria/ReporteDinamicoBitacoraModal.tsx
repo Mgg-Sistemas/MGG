@@ -48,7 +48,13 @@ import {
   subirFacturaHistoricoBitacora,
 } from './reporteDinamicoBitacora.repository';
 import { generarReporteDinamicoBitacoraPdf } from './reporteDinamicoBitacoraPdf';
-import { adjuntarManoObraATexto, extraerManoObraDeTexto } from './bitacoraRepuestos';
+import {
+  adjuntarDocumentosATexto,
+  adjuntarManoObraATexto,
+  extraerDocumentosDeTexto,
+  extraerManoObraDeTexto,
+  type DocumentoHistorico,
+} from './bitacoraRepuestos';
 
 function hoyVE(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -441,22 +447,30 @@ function CargarHistoricoBitacoraModal({
   const [solicitadoPor, setSolicitadoPor] = useState<string>(editando?.solicitado_por ?? '');
   const [analistaSolicitud, setAnalistaSolicitud] = useState<string>(editando?.analista_solicitud ?? '');
   const [datosPago, setDatosPago] = useState<string>(editando?.datos_pago ?? '');
-  const moInicial = useMemo(() => extraerManoObraDeTexto(editando?.notas ?? null, null, null), [editando?.notas]);
+  const docsInicial = useMemo(() => extraerDocumentosDeTexto(editando?.notas ?? null), [editando?.notas]);
+  const moInicial = useMemo(() => extraerManoObraDeTexto(docsInicial.textoLimpio, null, null), [docsInicial.textoLimpio]);
   const [numeroComprobante, setNumeroComprobante] = useState<string>(editando?.numero_comprobante ?? '');
   const [numeroFactura, setNumeroFactura] = useState<string>(editando?.numero_factura ?? '');
   const [manoObraCosto, setManoObraCosto] = useState<string>(moInicial.manoObra?.costo != null ? String(moInicial.manoObra.costo) : '');
   const [manoObraDesc, setManoObraDesc] = useState<string>(moInicial.manoObra?.descripcion ?? '');
   const [notas, setNotas] = useState<string>(moInicial.textoLimpio ?? '');
-  const [archivoFactura, setArchivoFactura] = useState<File | null>(null);
-  const [facturaExistente, setFacturaExistente] = useState<{ bucket: string; path: string; nombre: string } | null>(() =>
-    editando?.factura_path
-      ? {
-          bucket: editando.factura_bucket || 'maquinaria-bitacora-facturas',
-          path: editando.factura_path,
-          nombre: editando.factura_nombre || 'Factura adjunta',
-        }
-      : null,
-  );
+  const [archivosDocs, setArchivosDocs] = useState<Record<'factura' | 'comprobante' | 'solicitud', File | null>>({
+    factura: null,
+    comprobante: null,
+    solicitud: null,
+  });
+  const [docsExistentes, setDocsExistentes] = useState<DocumentoHistorico[]>(() => {
+    const lista: DocumentoHistorico[] = [...docsInicial.documentos];
+    if (editando?.factura_path && !lista.some((d) => d.path === editando.factura_path)) {
+      lista.unshift({
+        tipo: 'factura',
+        bucket: editando.factura_bucket || 'maquinaria-bitacora-facturas',
+        path: editando.factura_path,
+        nombre: editando.factura_nombre || 'Factura adjunta',
+      });
+    }
+    return lista;
+  });
   const [guardando, setGuardando] = useState(false);
 
   const esMant = tipoReporte === 'mantenimiento_servicio';
@@ -514,41 +528,39 @@ function CargarHistoricoBitacoraModal({
       toast('Indica la fecha del registro histórico.', 'error');
       return;
     }
-    if (esMant && !servicioRealizado.trim()) {
-      toast('Describe el servicio realizado.', 'error');
+    const itemsLimpios = items
+      .map((it) => {
+        const desc = it.descripcion.trim();
+        if (!desc) return null;
+        const cant = Number(it.cantidad) > 0 ? Number(it.cantidad) : 1;
+        const pUnit = it.precioUnitario.trim() !== '' && Number.isFinite(Number(it.precioUnitario))
+          ? Math.round(Number(it.precioUnitario) * 100) / 100
+          : null;
+        const sub = pUnit != null ? Math.round(cant * pUnit * 100) / 100 : null;
+        const pUnitBs = it.precioUnitarioBs.trim() !== '' && Number.isFinite(Number(it.precioUnitarioBs))
+          ? Math.round(Number(it.precioUnitarioBs) * 100) / 100
+          : null;
+        const subBs = pUnitBs != null ? Math.round(cant * pUnitBs * 100) / 100 : null;
+        return {
+          descripcion: desc,
+          categoria: it.categoria.trim() || null,
+          marca: it.marca.trim() || null,
+          numeroFactura: it.numeroFactura.trim() || null,
+          cantidad: cant,
+          unidad: (it.unidad || (esMant ? 'SRV' : 'UND')).trim().toUpperCase(),
+          precioUnitario: pUnit,
+          subtotal: sub,
+          precioUnitarioBs: pUnitBs,
+          subtotalBs: subBs,
+          moneda,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+
+    if (esMant && !servicioRealizado.trim() && !itemsLimpios.length) {
+      toast('Describe el servicio realizado o agrega al menos una reparación/trabajo.', 'error');
       return;
     }
-
-    const itemsLimpios = !esMant
-      ? items
-          .map((it) => {
-            const desc = it.descripcion.trim();
-            if (!desc) return null;
-            const cant = Number(it.cantidad) > 0 ? Number(it.cantidad) : 1;
-            const pUnit = it.precioUnitario.trim() !== '' && Number.isFinite(Number(it.precioUnitario))
-              ? Math.round(Number(it.precioUnitario) * 100) / 100
-              : null;
-            const sub = pUnit != null ? Math.round(cant * pUnit * 100) / 100 : null;
-            const pUnitBs = it.precioUnitarioBs.trim() !== '' && Number.isFinite(Number(it.precioUnitarioBs))
-              ? Math.round(Number(it.precioUnitarioBs) * 100) / 100
-              : null;
-            const subBs = pUnitBs != null ? Math.round(cant * pUnitBs * 100) / 100 : null;
-            return {
-              descripcion: desc,
-              categoria: it.categoria.trim() || null,
-              marca: it.marca.trim() || null,
-              numeroFactura: it.numeroFactura.trim() || null,
-              cantidad: cant,
-              unidad: (it.unidad || 'UND').trim().toUpperCase(),
-              precioUnitario: pUnit,
-              subtotal: sub,
-              precioUnitarioBs: pUnitBs,
-              subtotalBs: subBs,
-              moneda,
-            };
-          })
-          .filter((x): x is NonNullable<typeof x> => x !== null)
-      : [];
 
     if (!esMant && !itemsLimpios.length) {
       toast('Agrega al menos un repuesto o insumo.', 'error');
@@ -563,29 +575,51 @@ function CargarHistoricoBitacoraModal({
 
     setGuardando(true);
     try {
-      let facBucket = facturaExistente?.bucket ?? null;
-      let facPath = facturaExistente?.path ?? null;
-      let facNombre = facturaExistente?.nombre ?? null;
-
-      if (archivoFactura) {
-        const subida = await subirFacturaHistoricoBitacora(equipoId, archivoFactura);
-        facBucket = subida.bucket;
-        facPath = subida.path;
-        facNombre = subida.nombre;
+      const docsFinales: DocumentoHistorico[] = [...docsExistentes];
+      const tiposSlot: Array<'factura' | 'comprobante' | 'solicitud'> = ['factura', 'comprobante', 'solicitud'];
+      for (const tipoDoc of tiposSlot) {
+        const file = archivosDocs[tipoDoc];
+        if (!file) continue;
+        const subida = await subirFacturaHistoricoBitacora(equipoId, file);
+        const idxExistente = docsFinales.findIndex((d) => d.tipo === tipoDoc);
+        const nuevoDoc: DocumentoHistorico = {
+          tipo: tipoDoc,
+          bucket: subida.bucket,
+          path: subida.path,
+          nombre: subida.nombre,
+        };
+        if (idxExistente >= 0) docsFinales[idxExistente] = nuevoDoc;
+        else docsFinales.push(nuevoDoc);
       }
 
-      const costoFinal = esMant
-        ? (costo.trim() !== '' && Number.isFinite(Number(costo)) ? Math.round(Number(costo) * 100) / 100 : null)
-        : (totalItemsCalculado > 0 ? totalItemsCalculado : (costo.trim() !== '' && Number.isFinite(Number(costo)) ? Math.round(Number(costo) * 100) / 100 : null));
+      const docPrincipal = docsFinales.find((d) => d.tipo === 'factura') ?? docsFinales[0] ?? null;
+      const facBucket = docPrincipal?.bucket ?? null;
+      const facPath = docPrincipal?.path ?? null;
+      const facNombre = docPrincipal?.nombre ?? null;
 
+      const costoManualNum = costo.trim() !== '' && Number.isFinite(Number(costo)) ? Math.round(Number(costo) * 100) / 100 : null;
+      const costoFinal = esMant
+        ? (costoManualNum != null && costoManualNum > 0 ? costoManualNum : (totalItemsCalculado > 0 ? totalItemsCalculado : costoManualNum))
+        : (totalItemsCalculado > 0 ? totalItemsCalculado : costoManualNum);
+
+      const costoBsManualNum = costoBs.trim() !== '' && Number.isFinite(Number(costoBs)) ? Math.round(Number(costoBs) * 100) / 100 : null;
       const costoBsFinal = esMant
-        ? (costoBs.trim() !== '' && Number.isFinite(Number(costoBs)) ? Math.round(Number(costoBs) * 100) / 100 : null)
-        : (costoBs.trim() !== '' && Number.isFinite(Number(costoBs))
-          ? Math.round(Number(costoBs) * 100) / 100
-          : (totalItemsBsCalculado > 0 ? totalItemsBsCalculado : null));
+        ? (costoBsManualNum != null && costoBsManualNum > 0 ? costoBsManualNum : (totalItemsBsCalculado > 0 ? totalItemsBsCalculado : costoBsManualNum))
+        : (costoBsManualNum != null ? costoBsManualNum : (totalItemsBsCalculado > 0 ? totalItemsBsCalculado : null));
+
+      const servicioFinal = esMant
+        ? (servicioRealizado.trim() || itemsLimpios.map((i) => i.descripcion).join(' · '))
+        : null;
 
       const kmNum = kilometraje.trim() !== '' && Number.isFinite(Number(kilometraje)) ? Number(kilometraje) : null;
       const hrNum = horometro.trim() !== '' && Number.isFinite(Number(horometro)) ? Number(horometro) : null;
+
+      const notasConMo = adjuntarManoObraATexto(notas.trim() || null, {
+        costo: manoObraCosto.trim() !== '' && Number.isFinite(Number(manoObraCosto)) ? Number(manoObraCosto) : null,
+        moneda,
+        descripcion: manoObraDesc.trim() || null,
+      });
+      const notasFinales = adjuntarDocumentosATexto(notasConMo, docsFinales);
 
       const nuevoCtx = await guardarHistoricoBitacora({
         id: editando?.id,
@@ -595,7 +629,7 @@ function CargarHistoricoBitacoraModal({
         correlativo_num: numManual,
         correlativo_fijo: Boolean(usarCorrManual && numManual != null),
         tipo_mantenimiento: esMant ? (tipoMantenimiento.trim() || 'MANTENIMIENTO HISTÓRICO') : null,
-        servicio_realizado: esMant ? servicioRealizado.trim() : null,
+        servicio_realizado: servicioFinal,
         taller_o_mecanico: esMant ? (tallerOMecanico.trim() || null) : null,
         proveedor: !esMant ? (proveedor.trim() || null) : null,
         solicitado_por: solicitadoPor.trim() || null,
@@ -613,11 +647,7 @@ function CargarHistoricoBitacoraModal({
         factura_bucket: facBucket,
         factura_path: facPath,
         factura_nombre: facNombre,
-        notas: adjuntarManoObraATexto(notas.trim() || null, {
-          costo: manoObraCosto.trim() !== '' && Number.isFinite(Number(manoObraCosto)) ? Number(manoObraCosto) : null,
-          moneda,
-          descripcion: manoObraDesc.trim() || null,
-        }),
+        notas: notasFinales,
         created_by: actor,
         actor_name: actorName,
       });
@@ -770,14 +800,128 @@ function CargarHistoricoBitacoraModal({
             </div>
 
             <div className="form-row" style={{ margin: 0 }}>
-              <label>Servicio realizado *</label>
+              <label>Servicio realizado (resumen general)</label>
               <textarea
                 className="input"
                 rows={2}
                 value={servicioRealizado}
                 onChange={(e) => setServicioRealizado(e.target.value)}
-                placeholder="Detalle completo del servicio o trabajo ejecutado…"
+                placeholder="Detalle general del servicio (opcional si agregas reparaciones abajo)…"
               />
+            </div>
+
+            {/* Múltiples reparaciones / mantenimientos en una sola orden (como en Repuestos) */}
+            <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '.55rem .65rem', background: 'var(--bg-1)', display: 'grid', gap: '.45rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.4rem' }}>
+                <strong style={{ fontSize: '.82rem' }}>Detalle de reparaciones / mantenimientos (varios en una sola orden)</strong>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setItems((prev) => [...prev, { ...ITEM_VACIO, unidad: 'SRV' }])}
+                >
+                  + Agregar reparación / trabajo
+                </button>
+              </div>
+              {items.map((it, idx) => {
+                const sub = Number(it.cantidad) > 0 && it.precioUnitario !== '' && Number.isFinite(Number(it.precioUnitario))
+                  ? Number(it.cantidad) * Number(it.precioUnitario)
+                  : null;
+                const subBs = Number(it.cantidad) > 0 && it.precioUnitarioBs !== '' && Number.isFinite(Number(it.precioUnitarioBs))
+                  ? Number(it.cantidad) * Number(it.precioUnitarioBs)
+                  : null;
+                return (
+                  <div key={idx} style={{ display: 'grid', gap: '.28rem', paddingBottom: '.35rem', borderBottom: idx < items.length - 1 ? '1px dashed var(--border)' : undefined }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '2.2fr .65fr .65fr .9fr .9fr auto', gap: '.3rem', alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        value={it.descripcion}
+                        onChange={(e) => actualizarItem(idx, 'descripcion', e.target.value)}
+                        placeholder="Ej. Reparación de frenos, cambio de compresor…"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.cantidad}
+                        onChange={(e) => actualizarItem(idx, 'cantidad', e.target.value)}
+                        placeholder="Cant."
+                      />
+                      <input
+                        className="input"
+                        value={it.unidad}
+                        onChange={(e) => actualizarItem(idx, 'unidad', e.target.value)}
+                        placeholder="SRV"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.precioUnitario}
+                        onChange={(e) => actualizarItem(idx, 'precioUnitario', e.target.value)}
+                        placeholder="Unit. $"
+                      />
+                      <input
+                        className="input mono"
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={it.precioUnitarioBs}
+                        onChange={(e) => actualizarItem(idx, 'precioUnitarioBs', e.target.value)}
+                        placeholder="Unit. Bs"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-ghost"
+                        disabled={items.length <= 1}
+                        onClick={() => setItems((prev) => prev.filter((_, i) => i !== idx))}
+                        title="Quitar línea"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr .9fr 1fr', gap: '.3rem', alignItems: 'center' }}>
+                      <input
+                        className="input"
+                        value={it.categoria}
+                        onChange={(e) => actualizarItem(idx, 'categoria', e.target.value)}
+                        placeholder="Tipo / Categoría (ej. FRENOS)"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <input
+                        className="input"
+                        value={it.marca}
+                        onChange={(e) => actualizarItem(idx, 'marca', e.target.value)}
+                        placeholder="Equipo / Ref. / Taller (opcional)"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <input
+                        className="input mono"
+                        value={it.numeroFactura}
+                        onChange={(e) => actualizarItem(idx, 'numeroFactura', e.target.value)}
+                        placeholder="N° Factura (opc.)"
+                        style={{ fontSize: '.78rem' }}
+                      />
+                      <div className="mono muted" style={{ fontSize: '.75rem', textAlign: 'right' }}>
+                        {sub != null ? `${moneda} ${sub.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}
+                        {sub != null && subBs != null ? ' · ' : ''}
+                        {subBs != null ? `Bs ${subBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+              {(totalItemsCalculado > 0 || totalItemsBsCalculado > 0) && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.75rem', fontSize: '.8rem', fontWeight: 700 }}>
+                  {totalItemsCalculado > 0 && (
+                    <span>Total reparaciones ({moneda}): <span className="mono" style={{ color: 'var(--primary)' }}>{totalItemsCalculado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></span>
+                  )}
+                  {totalItemsBsCalculado > 0 && (
+                    <span>Total Bs: <span className="mono">Bs {totalItemsBsCalculado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span></span>
+                  )}
+                </div>
+              )}
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 100px 1fr', gap: '.55rem' }}>
@@ -790,7 +934,7 @@ function CargarHistoricoBitacoraModal({
                   step="0.01"
                   value={costo}
                   onChange={(e) => setCosto(e.target.value)}
-                  placeholder="0.00"
+                  placeholder={totalItemsCalculado > 0 ? String(totalItemsCalculado) : '0.00'}
                 />
               </div>
               <div className="form-row" style={{ margin: 0 }}>
@@ -802,7 +946,7 @@ function CargarHistoricoBitacoraModal({
                   step="0.01"
                   value={costoBs}
                   onChange={(e) => setCostoBs(e.target.value)}
-                  placeholder="0.00"
+                  placeholder={totalItemsBsCalculado > 0 ? String(totalItemsBsCalculado) : '0.00'}
                 />
               </div>
               <div className="form-row" style={{ margin: 0 }}>
@@ -1083,22 +1227,44 @@ function CargarHistoricoBitacoraModal({
           </div>
         </div>
 
-        {/* Factura adjunta + Notas */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.55rem' }}>
-          <div className="form-row" style={{ margin: 0 }}>
-            <label>Factura / soporte (PDF o imagen, máx. 10 MB)</label>
-            <input
-              className="input"
-              type="file"
-              accept="application/pdf,image/jpeg,image/png,image/webp"
-              onChange={(e) => setArchivoFactura(e.target.files?.[0] ?? null)}
-            />
-            {!archivoFactura && facturaExistente && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '.76rem', marginTop: '.2rem' }}>
-                <span className="muted">Actual: {facturaExistente.nombre}</span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFacturaExistente(null)}>Quitar</button>
-              </div>
-            )}
+        {/* Documentos adjuntos (hasta 3: Factura / Pago / Cap. solicitud) + Notas */}
+        <div style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '.55rem .65rem', background: 'var(--bg-1)', display: 'grid', gap: '.45rem' }}>
+          <strong style={{ fontSize: '.82rem' }}>Documentos adjuntos (PDF o imagen, máx. 10 MB c/u)</strong>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '.55rem' }}>
+            {([
+              { tipo: 'factura', label: '1. Factura' },
+              { tipo: 'comprobante', label: '2. Comprobante de pago' },
+              { tipo: 'solicitud', label: '3. Cap. de la solicitud' },
+            ] as const).map((slot) => {
+              const fileSel = archivosDocs[slot.tipo];
+              const existente = docsExistentes.find((d) => d.tipo === slot.tipo);
+              return (
+                <div key={slot.tipo} className="form-row" style={{ margin: 0 }}>
+                  <label>{slot.label}</label>
+                  <input
+                    className="input"
+                    type="file"
+                    accept="application/pdf,image/jpeg,image/png,image/webp"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] ?? null;
+                      setArchivosDocs((prev) => ({ ...prev, [slot.tipo]: f }));
+                    }}
+                  />
+                  {!fileSel && existente && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '.74rem', marginTop: '.2rem', gap: '.3rem' }}>
+                      <span className="muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>Actual: {existente.nombre}</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        onClick={() => setDocsExistentes((prev) => prev.filter((d) => d.path !== existente.path))}
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <div className="form-row" style={{ margin: 0 }}>
             <label>Observaciones / notas</label>
@@ -1655,6 +1821,30 @@ export function ReporteDinamicoBitacoraModal({
                           {reg.servicioRealizado}
                         </div>
 
+                        {reg.items && reg.items.length > 0 && (
+                          <div style={{ display: 'grid', gap: '.22rem', padding: '.35rem .5rem', borderRadius: 6, background: 'var(--bg-1)', border: '1px solid var(--border)', fontSize: '.78rem' }}>
+                            <strong style={{ fontSize: '.76rem', color: 'var(--muted)' }}>Detalle de trabajos / reparaciones ({reg.items.length}):</strong>
+                            {reg.items.map((it, idx) => (
+                              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap' }}>
+                                <span>
+                                  • <strong>{it.descripcion}</strong>
+                                  {it.categoria ? <span className="muted"> ({it.categoria})</span> : null}
+                                  {it.marca ? <span className="muted"> · {it.marca}</span> : null}
+                                  {it.numeroFactura ? <span className="muted mono"> · Fact. {it.numeroFactura}</span> : null}
+                                  <span className="muted"> · {it.cantidad} {it.unidad}</span>
+                                </span>
+                                {(it.subtotal != null || it.subtotalBs != null) && (
+                                  <span className="mono" style={{ fontWeight: 600 }}>
+                                    {it.subtotal != null ? fmtMontoMoneda(it.subtotal, it.moneda) : ''}
+                                    {it.subtotal != null && it.subtotalBs != null ? ' · ' : ''}
+                                    {it.subtotalBs != null ? fmtMontoMoneda(it.subtotalBs, 'Bs') : ''}
+                                  </span>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.35rem .75rem', fontSize: '.79rem', borderTop: '1px dashed var(--border)', paddingTop: '.4rem' }}>
                           <div><span className="muted">Taller / mecánico:</span> <strong>{reg.tallerOMecanico || '—'}</strong></div>
                           <div><span className="muted">Solicitado por:</span> <strong>{reg.solicitadoPor || '—'}</strong></div>
@@ -1703,7 +1893,13 @@ export function ReporteDinamicoBitacoraModal({
                                 className="btn btn-sm btn-ghost"
                                 onClick={() => setVisorFactura(fac)}
                               >
-                                {fac.tipo === 'factura' ? '📄 Ver factura' : '🧾 Ver comprobante'} ({fac.nombre})
+                                {fac.tipo === 'factura'
+                                  ? '📄 Ver factura'
+                                  : fac.tipo === 'comprobante'
+                                    ? '🧾 Ver pago'
+                                    : fac.tipo === 'solicitud'
+                                      ? '📸 Ver cap. solicitud'
+                                      : '📎 Ver documento'} ({fac.nombre})
                               </button>
                             ))}
                           </div>
@@ -1925,7 +2121,13 @@ export function ReporteDinamicoBitacoraModal({
                                 className="btn btn-sm btn-ghost"
                                 onClick={() => setVisorFactura(fac)}
                               >
-                                {fac.tipo === 'factura' ? '📄 Ver factura' : '🧾 Ver comprobante'} ({fac.nombre})
+                                {fac.tipo === 'factura'
+                                  ? '📄 Ver factura'
+                                  : fac.tipo === 'comprobante'
+                                    ? '🧾 Ver pago'
+                                    : fac.tipo === 'solicitud'
+                                      ? '📸 Ver cap. solicitud'
+                                      : '📎 Ver documento'} ({fac.nombre})
                               </button>
                             ))}
                           </div>

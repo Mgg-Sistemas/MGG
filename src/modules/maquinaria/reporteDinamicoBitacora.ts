@@ -14,6 +14,7 @@ import type { MaquinariaEquipo } from './maquinariaEquipos.repository';
 import type { MantenimientoMaquinaria } from './maquinariaMant.repository';
 import { TIPOS_MANTENIMIENTO } from './maquinariaMant.repository';
 import {
+  extraerDocumentosDeTexto,
   extraerManoObraDeTexto,
   extraerRepuestosDeObservacion,
   resumenTextoRepuestosBitacora,
@@ -31,7 +32,7 @@ export interface FacturaAdjunto {
   bucket: 'compras-oc' | 'servicios-directos' | 'maquinaria-bitacora-facturas' | 'maquinaria-os-fotos';
   path: string;
   nombre: string;
-  tipo: 'factura' | 'comprobante';
+  tipo: 'factura' | 'comprobante' | 'solicitud' | 'otro';
 }
 
 export interface DatosPagoResumen {
@@ -94,6 +95,8 @@ export interface RegistroMantenimientoServicio {
   kilometraje: number | null;
   alertaKm: number | null;
   fechaProximoRegistro: string | null;
+  /** Detalle de múltiples reparaciones/trabajos cargados en una sola orden de mantenimiento. */
+  items?: ItemRepuestoLinea[];
   notas: string | null;
 }
 
@@ -744,19 +747,36 @@ export function extraerFacturasDeServicioDirecto(sd: ServicioDirectoCrudo): Fact
 }
 
 function extraerFacturaDeHistorico(h: HistoricoBitacoraCrudo): FacturaAdjunto[] {
-  const p = (h.factura_path ?? '').trim();
-  if (!p) return [];
-  const rawBucket = (h.factura_bucket ?? '').trim();
-  const bucket: FacturaAdjunto['bucket'] =
-    rawBucket === 'compras-oc' || rawBucket === 'servicios-directos' || rawBucket === 'maquinaria-os-fotos'
-      ? rawBucket
+  const out: FacturaAdjunto[] = [];
+  const vistos = new Set<string>();
+  const normalizarBucket = (raw: string): FacturaAdjunto['bucket'] =>
+    raw === 'compras-oc' || raw === 'servicios-directos' || raw === 'maquinaria-os-fotos'
+      ? raw
       : 'maquinaria-bitacora-facturas';
-  return [{
-    bucket,
-    path: p,
-    nombre: (h.factura_nombre ?? '').trim() || p.split('/').pop() || 'Factura histórica',
-    tipo: 'factura',
-  }];
+
+  const docsExtra = extraerDocumentosDeTexto(h.notas).documentos;
+  for (const d of docsExtra) {
+    if (!d.path || vistos.has(d.path)) continue;
+    vistos.add(d.path);
+    out.push({
+      bucket: normalizarBucket(d.bucket),
+      path: d.path,
+      nombre: d.nombre || d.path.split('/').pop() || 'Documento',
+      tipo: d.tipo,
+    });
+  }
+
+  const p = (h.factura_path ?? '').trim();
+  if (p && !vistos.has(p)) {
+    vistos.add(p);
+    out.unshift({
+      bucket: normalizarBucket((h.factura_bucket ?? '').trim()),
+      path: p,
+      nombre: (h.factura_nombre ?? '').trim() || p.split('/').pop() || 'Factura histórica',
+      tipo: 'factura',
+    });
+  }
+  return out;
 }
 
 /** Formatea una línea estilo factura: `- GOMA  4 UND  $ 3,40  TOTAL $ 13,60`. */
@@ -1524,51 +1544,15 @@ export function recolectarRegistrosSincronizados(
     const corrNum = parsearNumeroCorrelativo(h.correlativo_num ?? h.codigo) ?? 0;
     const corrFijo = Boolean(h.correlativo_fijo && corrNum > 0);
     const regId = `hist-${h.id}`;
-    const moHist = extraerManoObraDeTexto(h.notas, null, null);
+    const sinDocs = extraerDocumentosDeTexto(h.notas).textoLimpio;
+    const moHist = extraerManoObraDeTexto(sinDocs, null, null);
     const notasHistLimpias = moHist.textoLimpio;
     const manoObraHistCosto = moHist.manoObra?.costo ?? null;
     const manoObraHistDesc = moHist.manoObra?.descripcion ?? null;
 
-    if (h.tipo_reporte === 'mantenimiento_servicio') {
-      const costoRaw = num(h.costo);
-      const costoBsRaw = num(h.costo_bs);
-      mantTodos.push({
-        id: regId,
-        codigo: h.codigo || '',
-        correlativoNum: corrNum,
-        correlativoFijo: corrFijo,
-        equipoId: h.equipo_id,
-        fecha,
-        ordenTemporal: h.created_at || `${fecha}T00:00:00Z`,
-        origen: 'historico',
-        esHistorico: true,
-        historicoId: h.id,
-        codigoReferencia: 'HISTÓRICO',
-        tipoMantenimiento: limpiarEmojisTexto(h.tipo_mantenimiento || 'MANTENIMIENTO HISTÓRICO').toUpperCase(),
-        servicioRealizado: (h.servicio_realizado ?? '').trim() || 'Servicio histórico',
-        tallerOMecanico: (h.taller_o_mecanico ?? '').trim() || null,
-        solicitadoPor: (h.solicitado_por ?? '').trim() || null,
-        autorizadoPor: (h.autorizado_por ?? '').trim() || null,
-        analistaSolicitud: (h.analista_solicitud ?? '').trim() || null,
-        costoServicio: costoRaw != null && costoRaw > 0 ? round2(costoRaw) : null,
-        costoServicioBs: costoBsRaw != null && costoBsRaw > 0 ? round2(costoBsRaw) : null,
-        manoObraCosto: manoObraHistCosto,
-        manoObraDescripcion: manoObraHistDesc,
-        moneda,
-        estadoCompra: 'Histórico',
-        numeroFactura: (h.numero_factura ?? '').trim() || null,
-        numeroComprobantePago: (h.numero_comprobante ?? '').trim() || null,
-        datosPago,
-        facturas,
-        horometro: num(h.horometro),
-        kilometraje: num(h.kilometraje),
-        alertaKm: null,
-        fechaProximoRegistro: diaIso(h.fecha_proximo_mantenimiento) || null,
-        notas: notasHistLimpias,
-      });
-    } else {
+    const parsearItemsHist = (): ItemRepuestoLinea[] => {
       const itemsRaw = Array.isArray(h.items) ? h.items : [];
-      const lineas: ItemRepuestoLinea[] = itemsRaw
+      return itemsRaw
         .filter((it) => (it.descripcion ?? '').trim())
         .map((it) => {
           const cant = num(it.cantidad) ?? 1;
@@ -1579,7 +1563,7 @@ export function recolectarRegistrosSincronizados(
           const subBsRaw = num(it.subtotalBs);
           const subBs = subBsRaw != null ? round2(subBsRaw) : (pUnitBs != null ? round2(pUnitBs * cant) : null);
           return {
-            descripcion: limpiarEmojisTexto(it.descripcion || 'Repuesto'),
+            descripcion: limpiarEmojisTexto(it.descripcion || 'Ítem'),
             categoria: (it.categoria ?? '').trim() || null,
             marca: (it.marca ?? '').trim() || null,
             numeroFactura: (it.numeroFactura ?? '').trim() || null,
@@ -1593,6 +1577,54 @@ export function recolectarRegistrosSincronizados(
             origen: 'historico',
           };
         });
+    };
+
+    if (h.tipo_reporte === 'mantenimiento_servicio') {
+      const lineasMant = parsearItemsHist();
+      const sumaMant = round2(lineasMant.reduce((acc, l) => acc + (l.subtotal ?? 0), 0));
+      const sumaMantBs = round2(lineasMant.reduce((acc, l) => acc + (l.subtotalBs ?? 0), 0));
+      const costoRaw = num(h.costo);
+      const costoBsRaw = num(h.costo_bs);
+      const costoServ = costoRaw != null && costoRaw > 0 ? round2(costoRaw) : (sumaMant > 0 ? sumaMant : null);
+      const costoServBs = costoBsRaw != null && costoBsRaw > 0 ? round2(costoBsRaw) : (sumaMantBs > 0 ? sumaMantBs : null);
+      mantTodos.push({
+        id: regId,
+        codigo: h.codigo || '',
+        correlativoNum: corrNum,
+        correlativoFijo: corrFijo,
+        equipoId: h.equipo_id,
+        fecha,
+        ordenTemporal: h.created_at || `${fecha}T00:00:00Z`,
+        origen: 'historico',
+        esHistorico: true,
+        historicoId: h.id,
+        codigoReferencia: 'HISTÓRICO',
+        tipoMantenimiento: limpiarEmojisTexto(h.tipo_mantenimiento || 'MANTENIMIENTO HISTÓRICO').toUpperCase(),
+        servicioRealizado: (h.servicio_realizado ?? '').trim()
+          || (lineasMant.length ? lineasMant.map((l) => l.descripcion).join(' · ') : 'Servicio histórico'),
+        tallerOMecanico: (h.taller_o_mecanico ?? '').trim() || null,
+        solicitadoPor: (h.solicitado_por ?? '').trim() || null,
+        autorizadoPor: (h.autorizado_por ?? '').trim() || null,
+        analistaSolicitud: (h.analista_solicitud ?? '').trim() || null,
+        costoServicio: costoServ,
+        costoServicioBs: costoServBs,
+        manoObraCosto: manoObraHistCosto,
+        manoObraDescripcion: manoObraHistDesc,
+        moneda,
+        estadoCompra: 'Histórico',
+        numeroFactura: (h.numero_factura ?? '').trim() || null,
+        numeroComprobantePago: (h.numero_comprobante ?? '').trim() || null,
+        datosPago,
+        facturas,
+        horometro: num(h.horometro),
+        kilometraje: num(h.kilometraje),
+        alertaKm: null,
+        fechaProximoRegistro: diaIso(h.fecha_proximo_mantenimiento) || null,
+        items: lineasMant,
+        notas: notasHistLimpias,
+      });
+    } else {
+      const lineas = parsearItemsHist();
       const sumaLineas = round2(lineas.reduce((acc, l) => acc + (l.subtotal ?? 0), 0));
       const sumaLineasBs = round2(lineas.reduce((acc, l) => acc + (l.subtotalBs ?? 0), 0));
       const costoRaw = num(h.costo);
