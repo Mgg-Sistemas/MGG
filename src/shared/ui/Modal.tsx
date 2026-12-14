@@ -7,7 +7,7 @@ import { toast } from '@/shared/ui/Toast';
 
 interface ModalProps {
   title?: string;
-  // 'sm' = chico y centrado (confirmaciones); md/lg/xl = pantalla completa (formularios).
+  // 'sm' = chico (≤460px); 'md' = mediano (≤640px); 'lg' = formulario amplio (≤900px); 'xl' = vistas densas/tablas (≤1240px).
   size?: 'sm' | 'md' | 'lg' | 'xl';
   /** Ventana chica y centrada (igual que size 'sm'). Lo usan las pantallas traídas de Golden Touch (13-10). */
   compact?: boolean;

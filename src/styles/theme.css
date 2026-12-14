@@ -211,9 +211,9 @@ input[type="week"]::-webkit-calendar-picker-indicator:hover {
 }
 .textarea { resize: vertical; min-height: 80px; }
 
-.form-row { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .9rem; }
+.form-row { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .9rem; min-width: 0; }
 .form-row label { font-size: .78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 600; }
-.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
+.form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; align-items: start; }
 
 .card {
   background: var(--grad-surface);
@@ -380,39 +380,54 @@ input[type="week"]::-webkit-calendar-picker-indicator:hover {
   position: fixed; inset: 0; z-index: 9000;
   background: rgba(3,5,8,0.7); backdrop-filter: blur(4px);
   display: flex; align-items: center; justify-content: center;
+  padding: .75rem;
   animation: fadeIn .15s ease;
 }
 .modal {
   background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: var(--r-lg);
-  /* Modales a pantalla completa: ocupan casi todo el viewport. El header y el
-     footer quedan fijos y solo el cuerpo (.modal-body) hace scroll. */
-  width: 96vw;
-  max-width: 100vw;
-  height: 94vh;
-  max-height: 94vh;
+  /* Modales centrados y proporcionales al contenido (md por defecto).
+     Header y footer fijos; solo .modal-body hace scroll cuando supera max-height. */
+  width: min(640px, calc(100vw - 1.5rem));
+  max-width: calc(100vw - 1.5rem);
+  height: auto;
+  max-height: min(90dvh, calc(100dvh - 3rem));
   display: flex;
   flex-direction: column;
   overflow: hidden;
   box-shadow: var(--shadow-lg);
   box-sizing: border-box;
 }
-.modal-lg, .modal-xl { width: 96vw; max-width: 100vw; }
-/* Confirmaciones (aceptar/cancelar): modal chico y centrado, alto según contenido.
-   Los formularios (md/lg/xl) siguen a pantalla completa. */
+.modal.modal-lg {
+  width: min(900px, calc(100vw - 1.5rem));
+  max-height: min(92dvh, calc(100dvh - 2.5rem));
+}
+.modal.modal-xl {
+  width: min(1240px, calc(100vw - 1.5rem));
+  max-height: min(94dvh, calc(100dvh - 2rem));
+}
+/* Confirmaciones (aceptar/cancelar): modal chico y centrado, alto según contenido. */
 .modal.modal-sm {
   width: auto;
   min-width: min(320px, 92vw);   /* no desborda en teléfonos angostos (<320px) */
   max-width: min(460px, 94vw);
   height: auto;
-  max-height: 85vh;
+  max-height: 88dvh;
 }
-.modal > .modal-body { flex: 1 1 auto; overflow: auto; min-height: 0; min-width: 0; box-sizing: border-box; }
+body.dock-activo .modal { max-height: calc(100dvh - 6rem); }
+.modal > .modal-body { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; box-sizing: border-box; }
 .modal > .modal-header, .modal > .modal-footer { flex: 0 0 auto; box-sizing: border-box; }
+.modal .table-wrap { overflow-x: auto; max-width: 100%; }
 
-@media (max-width: 480px) {
-  .modal { width: 98vw; }
+@media (max-width: 640px) {
+  .modal-backdrop { padding: .375rem; }
+  .modal, .modal.modal-lg, .modal.modal-xl {
+    width: calc(100vw - .75rem);
+    max-width: calc(100vw - .75rem);
+    max-height: 94dvh;
+  }
+  .form-grid { grid-template-columns: minmax(0, 1fr); gap: .65rem; }
   .modal-body { padding: .85rem .75rem; }
   .modal-header { padding: .75rem .85rem; }
   .modal-footer { padding: .65rem .85rem; }
