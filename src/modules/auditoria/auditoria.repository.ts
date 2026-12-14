@@ -250,21 +250,55 @@ export function describirEvento(e: AuditoriaEvento): EventoDescrito {
 
 export interface AuditoriaFiltro { desde?: string | null; hasta?: string | null; userId?: string | null; tabla?: string | null; limit?: number }
 
-/** Lista eventos de auditoría (más recientes primero) con filtros. */
+interface ActividadRpcRow {
+  tabla: string;
+  actor: string | null;
+  actor_name: string | null;
+  ts: string;
+  accion: string;
+  detalle: string | null;
+}
+
+function accionDesdeMgg(accion: string | null | undefined): 'insert' | 'update' | 'delete' {
+  const s = (accion ?? '').toLowerCase();
+  if (/cre[oó]|alta|insert|registr/.test(s)) return 'insert';
+  if (/elimin|anul|borr|delete|desactiv/.test(s)) return 'delete';
+  return 'update';
+}
+
+/** Lista eventos de auditoría desde la RPC `auditoria_actividad` de MGG (más recientes primero). */
 export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEvento[]> {
-  // Sin `datos` (la fila entera en altas y bajas): la pantalla nunca la muestra y era la
-  // mitad del peso de cada carga (hasta 2000 eventos, con cada recarga en vivo).
-  let q = supabase.from('auditoria_eventos')
-    .select('id, at, user_id, email, nombre, tabla, accion, entidad_id, etiqueta, cambios')
-    .order('at', { ascending: false });
-  if (f.desde) q = q.gte('at', `${f.desde}T00:00:00`);
-  if (f.hasta) q = q.lte('at', `${f.hasta}T23:59:59.999`);
-  if (f.userId) q = q.eq('user_id', f.userId);
-  if (f.tabla) q = q.eq('tabla', f.tabla);
-  q = q.limit(f.limit ?? 2000);
-  const { data, error } = await q;
+  const desde = f.desde ? `${f.desde}T00:00:00` : '2020-01-01T00:00:00';
+  const hasta = f.hasta ? `${f.hasta}T23:59:59.999` : `${new Date().toLocaleDateString('en-CA')}T23:59:59.999`;
+  const { data, error } = await supabase.rpc('auditoria_actividad', {
+    p_desde: desde,
+    p_hasta: hasta,
+    p_actor: f.userId?.trim() || null,
+    p_limit: f.limit ?? 8000,
+  });
   if (error) throw error;
-  return (data ?? []) as AuditoriaEvento[];
+  const rows = (data ?? []) as ActividadRpcRow[];
+  const out: AuditoriaEvento[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    if (f.tabla && r.tabla !== f.tabla) continue;
+    const email = r.actor?.trim() || null;
+    const claveUsuario = (email || r.actor_name?.trim() || '—sistema—').toLowerCase();
+    const etiqueta = [r.accion?.trim(), r.detalle?.trim()].filter(Boolean).join(' · ') || null;
+    out.push({
+      id: i + 1,
+      at: r.ts,
+      user_id: claveUsuario,
+      email,
+      nombre: r.actor_name?.trim() || email || 'Sistema',
+      tabla: r.tabla,
+      accion: accionDesdeMgg(r.accion),
+      entidad_id: null,
+      etiqueta,
+      cambios: null,
+    });
+  }
+  return out;
 }
 
 /* ─────────── Agregados (para los gráficos) ─────────── */

@@ -105,7 +105,7 @@ export function AuditoriaPage() {
     }, 60_000);
     return () => clearInterval(id);
   }, [cargar]);
-  useRealtime(['auditoria_eventos'], () => {
+  useRealtime(['user_sessions'], () => {
     setHayNovedades(true);
     if (temporizador.current) clearTimeout(temporizador.current);
     temporizador.current = setTimeout(() => {

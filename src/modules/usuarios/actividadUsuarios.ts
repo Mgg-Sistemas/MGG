@@ -34,55 +34,63 @@ export interface UsuarioActividad {
 }
 
 interface SesionRaw {
-  id: string; user_id: string; email: string | null; nombre: string | null;
-  inicio: string; ultimo_latido: string;
+  id: string;
+  usuario_id: string | null;
+  email: string | null;
+  nombre: string | null;
+  started_at: string;
+  last_seen_at: string;
+  ended_at: string | null;
 }
 
 function aRow(s: SesionRaw, ahora: number): SesionRow {
-  const ini = new Date(s.inicio).getTime();
-  const fin = new Date(s.ultimo_latido).getTime();
+  const ini = new Date(s.started_at).getTime();
+  const fin = new Date(s.last_seen_at).getTime();
+  const claveUsuario = (s.email || s.usuario_id || s.id).trim().toLowerCase();
   return {
     id: s.id,
-    user_id: s.user_id,
+    user_id: claveUsuario,
     email: s.email ?? '',
     nombre: s.nombre || s.email || '—',
-    inicio: s.inicio,
-    ultimo_latido: s.ultimo_latido,
+    inicio: s.started_at,
+    ultimo_latido: s.last_seen_at,
     duracionMin: Math.max(0, Math.round((fin - ini) / 60000)),
-    conectado: ahora - fin < VENTANA_CONECTADO_MS,
+    conectado: !s.ended_at && ahora - fin < VENTANA_CONECTADO_MS,
   };
 }
 
-/** Sesiones iniciadas en el rango (fechas YYYY-MM-DD o null = todo). */
+/** Sesiones iniciadas en el rango (fechas YYYY-MM-DD o null = todo), desde `user_sessions` (MGG). */
 export async function listSesiones(desde: string | null, hasta: string | null): Promise<SesionRow[]> {
   let q = supabase
-    .from('sesiones_usuario')
-    .select('id, user_id, email, nombre, inicio, ultimo_latido')
-    .order('ultimo_latido', { ascending: false });
-  if (desde) q = q.gte('inicio', `${desde}T00:00:00`);
-  if (hasta) q = q.lte('inicio', `${hasta}T23:59:59.999`);
+    .from('user_sessions')
+    .select('id, usuario_id, email, nombre, started_at, last_seen_at, ended_at')
+    .order('last_seen_at', { ascending: false });
+  if (desde) q = q.gte('started_at', `${desde}T00:00:00`);
+  if (hasta) q = q.lte('started_at', `${hasta}T23:59:59.999`);
   const { data, error } = await q;
   if (error) throw error;
   const ahora = Date.now();
   return ((data ?? []) as SesionRaw[]).map((s) => aRow(s, ahora));
 }
 
-/** Solo lo que está conectado AHORA (último latido < 3 min), uno por usuario. */
+/** Solo lo que está conectado AHORA (sesión abierta y último latido reciente), uno por usuario. */
 export async function usuariosConectados(): Promise<SesionRow[]> {
   const desdeIso = new Date(Date.now() - VENTANA_CONECTADO_MS).toISOString();
   const { data, error } = await supabase
-    .from('sesiones_usuario')
-    .select('id, user_id, email, nombre, inicio, ultimo_latido')
-    .gte('ultimo_latido', desdeIso)
-    .order('ultimo_latido', { ascending: false });
+    .from('user_sessions')
+    .select('id, usuario_id, email, nombre, started_at, last_seen_at, ended_at')
+    .is('ended_at', null)
+    .gte('last_seen_at', desdeIso)
+    .order('last_seen_at', { ascending: false });
   if (error) throw error;
   const ahora = Date.now();
   const vistos = new Set<string>();
   const out: SesionRow[] = [];
   for (const s of (data ?? []) as SesionRaw[]) {
-    if (vistos.has(s.user_id)) continue;   // la sesión más reciente por usuario
-    vistos.add(s.user_id);
-    out.push(aRow(s, ahora));
+    const row = aRow(s, ahora);
+    if (vistos.has(row.user_id)) continue;   // la sesión más reciente por usuario
+    vistos.add(row.user_id);
+    out.push(row);
   }
   return out;
 }
