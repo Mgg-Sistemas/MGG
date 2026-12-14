@@ -453,7 +453,7 @@ body.dock-activo .modal { max-height: calc(100dvh - 6rem); }
 .modal-footer {
   padding: .9rem 1.25rem;
   border-top: 1px solid var(--border);
-  display: flex; justify-content: flex-end; gap: .5rem;
+  display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem;
   background: var(--bg-2);
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
