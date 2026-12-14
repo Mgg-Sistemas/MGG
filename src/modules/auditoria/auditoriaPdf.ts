@@ -1,151 +1,209 @@
 /* ============================================================
-   MGG · Auditoría de Usuarios · PDF (vista previa)
-   Dos reportes: general (resumen por usuario) y detalle de un usuario
-   (sesiones + actividad). Se abren en vista previa (previewPdfDoc).
+   Golden Touch · Auditoría · PDF (vista previa antes de descargar)
+   Dos reportes:
+    · Resumen general: tiempo conectado, sesiones y acciones por
+      usuario, más las acciones por módulo.
+    · Detalle de un usuario: tiempo conectado por día y la línea de
+      tiempo de todas sus acciones (con fecha/hora y descripción).
+   Reutiliza `previewPdf` (visor embebido, descarga opcional).
    ============================================================ */
-import { dateTime } from '@/shared/lib/format';
-import { loadLogoDataUrl } from '@/shared/lib/pdfLogo';
-import { previewPdfDoc } from '@/shared/lib/reportPreview';
-import { MARGEN_PDF, MARGENES_TABLA_PDF, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
-import { fmtDuracion, duracionSesionMs, moduloDeTabla, queHizo, type UserSession, type ActividadEvento } from './auditoria.repository';
+import { previewPdf } from '@/shared/lib/reportePreview';
+import { pdfSafe } from '@/shared/lib/pdfSafe';
+import { dibujarLogoPdf } from '@/shared/lib/pdfLogo';
 
-const MARGIN = MARGEN_PDF; // 2 cm por lado
-/** Línea reservada sobre el margen inferior para el pie de página. */
-const ALTO_PIE = 14;
-/** Márgenes de las tablas: 2 cm y, abajo, además el renglón del pie. */
-const MARGENES_TABLA = { ...MARGENES_TABLA_PDF, bottom: MARGEN_PDF + ALTO_PIE };
+export interface AuditoriaResumenPdfInput {
+  rango: string;
+  conectados: number;
+  tiempoTotal: string;
+  usuariosActivos: number;
+  accionesTotal: number;
+  usuarios: { nombre: string; email: string; sesiones: number; tiempo: string; acciones: number; conectado: boolean }[];
+  modulos: { modulo: string; icono: string; acciones: number }[];
+}
 
-async function nuevoDoc(titulo: string, sub: string) {
-  const [{ jsPDF }, { default: autoTable }, logo] = await Promise.all([
-    import('jspdf'), import('jspdf-autotable'), loadLogoDataUrl().catch(() => null),
+export interface AuditoriaUsuarioPdfInput {
+  nombre: string;
+  email: string;
+  rango: string;
+  conectado: boolean;
+  tiempoTotal: string;
+  sesiones: number;
+  acciones: number;
+  diasActivos: number;
+  porDia: { dia: string; tiempo: string }[];
+  timeline: { fecha: string; hora: string; titulo: string; detalle: string }[];
+}
+
+async function nuevoDoc(orientacion: 'portrait' | 'landscape', titulo: string, subtitulo: string) {
+  const [{ jsPDF }, { default: autoTable }, { loadLogoPdfDataUrl }] = await Promise.all([
+    import('jspdf'),
+    import('jspdf-autotable'),
+    import('@/shared/lib/pdfLogo'),
   ]);
-  const doc = new jsPDF({ unit: 'pt', format: 'letter' });
-  const PAGE_W = doc.internal.pageSize.getWidth();
+  const logo = await loadLogoPdfDataUrl().catch(() => null);
+  const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: orientacion });
+  const W = doc.internal.pageSize.getWidth();
+  const MARGIN = 56.69; // 2 cm por lado
   let y = MARGIN;
-  const LOGO = 56;
-  const TX = logo ? MARGIN + LOGO + 14 : MARGIN;
-  if (logo) { try { doc.addImage(logo, 'JPEG', MARGIN, y, LOGO, LOGO); } catch { /* opcional */ } }
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.text(titulo, TX, y + 18);
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
-  doc.text('Mineral Group Guayana C.A.', TX, y + 34);
-  // El subtítulo se parte para no pasar del margen derecho (2 cm).
-  const subLineas = doc.splitTextToSize(sub, PAGE_W - MARGIN - TX) as string[];
-  doc.setTextColor(90); doc.text(subLineas, TX, y + 48); doc.setTextColor(0);
-  y += Math.max(LOGO, 50 + (subLineas.length - 1) * 12) + 10;
-  doc.setDrawColor(255, 138, 0); doc.setLineWidth(1.5); doc.line(MARGIN, y, PAGE_W - MARGIN, y); y += 16;
-  return { doc, autoTable, y, PAGE_W };
+  if (logo) { dibujarLogoPdf(doc, logo, MARGIN, y, 44); }
+  doc.setTextColor(255, 138, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
+  doc.text(titulo, W / 2 + 28, y + 20, { align: 'center' });
+  doc.setTextColor(120, 120, 120); doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+  doc.text(subtitulo, W / 2 + 28, y + 36, { align: 'center' });
+  doc.setTextColor(0, 0, 0);
+  y += 52;
+  return { doc, autoTable, W, MARGIN, y };
 }
 
-function pie(doc: import('jspdf').jsPDF, texto: string) {
-  const h = doc.internal.pageSize.getHeight();
-  doc.setFontSize(8); doc.setTextColor(120);
-  doc.text(texto, MARGIN, limiteInferiorPdf(h));
-}
+const HEAD_STYLE: { fillColor: [number, number, number]; textColor: [number, number, number]; fontStyle: 'bold'; halign: 'center' } = {
+  fillColor: [210, 210, 210], textColor: [20, 20, 20], fontStyle: 'bold', halign: 'center',
+};
 
-export interface AuditoriaFila {
-  nombre: string; email: string; msConectado: number; nSesiones: number; nAcciones: number; ultima: string | null; conectado: boolean;
-}
-export interface AuditoriaOverviewData {
-  desde: string; hasta: string; conectadosAhora: number; filas: AuditoriaFila[];
-}
+export async function descargarAuditoriaResumenPdf(input: AuditoriaResumenPdfInput): Promise<void> {
+  const fecha = new Date().toISOString().slice(0, 10);
+  const { doc, autoTable, MARGIN, y } = await nuevoDoc(
+    'landscape',
+    'AUDITORÍA DE USUARIOS',
+    `GOLDEN TOUCH 1127 C.A. · ${input.rango} · Generado ${fecha}`,
+  );
 
-/** Reporte general: resumen por usuario (tiempo conectado + acciones). */
-export async function descargarAuditoriaOverviewPdf(data: AuditoriaOverviewData): Promise<void> {
-  const { doc, autoTable, y } = await nuevoDoc('Auditoría de Usuarios', `Período ${data.desde} → ${data.hasta} · Conectados ahora: ${data.conectadosAhora} · Generado ${dateTime(new Date().toISOString())}`);
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+  doc.text(
+    `Conectados ahora: ${input.conectados}   ·   Tiempo total: ${input.tiempoTotal}   ·   Usuarios: ${input.usuariosActivos}   ·   Acciones: ${input.accionesTotal}`,
+    MARGIN, y + 6,
+  );
+
   autoTable(doc, {
-    startY: y,
-    head: [['Usuario', 'Correo', 'Tiempo conectado', 'Sesiones', 'Acciones', 'Última conexión', 'Estado']],
-    body: data.filas.map((f) => [
-      f.nombre, f.email, fmtDuracion(f.msConectado), String(f.nSesiones), String(f.nAcciones),
-      f.ultima ? dateTime(f.ultima) : '—', f.conectado ? 'Conectado' : '—',
-    ]),
-    theme: 'grid',
-    headStyles: { fillColor: [255, 138, 0], textColor: 255, fontSize: 9 },
-    styles: { fontSize: 8.5, cellPadding: 3 },
-    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
-    margin: MARGENES_TABLA,
+    startY: y + 20,
+    head: [['USUARIO', 'CORREO', 'SESIONES', 'TIEMPO CONECTADO', 'ACCIONES', 'ESTADO']],
+    body: input.usuarios.map((u) => [pdfSafe(u.nombre), pdfSafe(u.email), String(u.sesiones), pdfSafe(u.tiempo), String(u.acciones), u.conectado ? 'Conectado' : '-']),
+    styles: { fontSize: 8, cellPadding: 4, valign: 'middle', overflow: 'linebreak' },
+    headStyles: HEAD_STYLE,
+    columnStyles: {
+      0: { cellWidth: 130, fontStyle: 'bold' },
+      1: { cellWidth: 'auto' },
+      2: { halign: 'right', cellWidth: 60 },
+      3: { halign: 'right', cellWidth: 100 },
+      4: { halign: 'right', cellWidth: 66 },
+      5: { halign: 'center', cellWidth: 74 },
+    },
+    margin: MARGIN,
   });
-  pie(doc, `Auditoría de Usuarios · ${dateTime(new Date().toISOString())}`);
-  previewPdfDoc(doc, `auditoria-usuarios-${data.desde}_${data.hasta}.pdf`);
-}
 
-export interface AuditoriaMovimientosUsuario {
-  nombre: string; email: string; msConectado: number; eventos: ActividadEvento[];
-}
-export interface AuditoriaMovimientosData {
-  desde: string; hasta: string; usuarios: AuditoriaMovimientosUsuario[];
-}
-
-/** Reporte POR USUARIO con TODOS los movimientos (fecha y hora · módulo · acción). */
-export async function descargarAuditoriaMovimientosPdf(data: AuditoriaMovimientosData): Promise<void> {
-  const totalMov = data.usuarios.reduce((a, u) => a + u.eventos.length, 0);
-  const { doc, autoTable, y, PAGE_W } = await nuevoDoc('Auditoría · Movimientos por Usuario', `Período ${data.desde} → ${data.hasta} · ${data.usuarios.length} usuario(s) · ${totalMov} movimiento(s) · Generado ${dateTime(new Date().toISOString())}`);
-  let cursorY = y;
-  const usuarios = data.usuarios.filter((u) => u.eventos.length > 0);
-  if (!usuarios.length) {
-    doc.setFontSize(11); doc.text('Sin movimientos en el período.', MARGIN, cursorY + 10);
-  }
-  usuarios.forEach((u, idx) => {
-    // Encabezado del usuario (con salto de página si no cabe).
-    if (idx > 0 && cursorY > limiteInferiorPdf(doc.internal.pageSize.getHeight()) - 80) { doc.addPage(); cursorY = MARGIN + 10; }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(20);
-    doc.text(`${u.nombre}`, MARGIN, cursorY + 4);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(90);
-    doc.text(`${u.email} · ${fmtDuracion(u.msConectado)} conectado · ${u.eventos.length} movimiento(s)`, MARGIN, cursorY + 18);
-    doc.setTextColor(0);
-    doc.setDrawColor(230); doc.setLineWidth(0.5); doc.line(MARGIN, cursorY + 24, PAGE_W - MARGIN, cursorY + 24);
+  if (input.modulos.length) {
+    const afterY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? y + 40;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+    doc.text('Acciones por módulo', MARGIN, afterY + 24);
     autoTable(doc, {
-      startY: cursorY + 30,
-      head: [['Fecha y hora', 'Módulo', 'Acción', 'Qué']],
-      body: u.eventos.map((a) => [dateTime(a.ts), moduloDeTabla(a.tabla).modulo, a.accion, queHizo(a)]),
-      theme: 'grid', headStyles: { fillColor: [255, 138, 0], textColor: 255, fontSize: 8.5 },
-      styles: { fontSize: 8, cellPadding: 2.5 },
-      margin: MARGENES_TABLA,
+      startY: afterY + 32,
+      head: [['MÓDULO', 'ACCIONES']],
+      body: input.modulos.map((m) => [pdfSafe(`${m.icono} ${m.modulo}`), String(m.acciones)]),
+      styles: { fontSize: 8, cellPadding: 4, valign: 'middle' },
+      headStyles: HEAD_STYLE,
+      columnStyles: { 0: { cellWidth: 240 }, 1: { halign: 'right', cellWidth: 80 } },
+      margin: MARGIN,
+      tableWidth: 320,
     });
-    // @ts-expect-error lastAutoTable lo agrega el plugin
-    cursorY = doc.lastAutoTable.finalY + 24;
-  });
-  pie(doc, `Auditoría · Movimientos por Usuario · ${dateTime(new Date().toISOString())}`);
-  previewPdfDoc(doc, `auditoria-movimientos-${data.desde}_${data.hasta}.pdf`);
+  }
+
+  previewPdf(doc, `auditoria-usuarios-${fecha}.pdf`);
 }
 
-export interface AuditoriaUsuarioData {
-  nombre: string; email: string; desde: string; hasta: string;
-  sesiones: UserSession[]; actividad: ActividadEvento[];
+export async function descargarAuditoriaUsuarioPdf(input: AuditoriaUsuarioPdfInput): Promise<void> {
+  const fecha = new Date().toISOString().slice(0, 10);
+  const slug = input.nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').toLowerCase();
+  const { doc, autoTable, MARGIN, y } = await nuevoDoc(
+    'portrait',
+    `AUDITORÍA · ${input.nombre.toUpperCase()}`,
+    `${input.email} · ${input.rango}${input.conectado ? ' · Conectado' : ''} · Generado ${fecha}`,
+  );
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+  doc.text(
+    `Tiempo conectado: ${input.tiempoTotal}   ·   Sesiones: ${input.sesiones}   ·   Acciones: ${input.acciones}   ·   Días activos: ${input.diasActivos}`,
+    MARGIN, y + 6,
+  );
+
+  let cursorY = y + 20;
+  if (input.porDia.length) {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+    doc.text('Tiempo conectado por día', MARGIN, cursorY + 8);
+    autoTable(doc, {
+      startY: cursorY + 14,
+      head: [['DÍA', 'TIEMPO']],
+      body: input.porDia.map((r) => [pdfSafe(r.dia), pdfSafe(r.tiempo)]),
+      styles: { fontSize: 8, cellPadding: 3, valign: 'middle' },
+      headStyles: HEAD_STYLE,
+      columnStyles: { 0: { cellWidth: 140 }, 1: { halign: 'right', cellWidth: 100 } },
+      margin: MARGIN,
+      tableWidth: 240,
+    });
+    cursorY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY + 40;
+  }
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9);
+  doc.text(`Detalle de acciones (${input.acciones})`, MARGIN, cursorY + 24);
+  autoTable(doc, {
+    startY: cursorY + 30,
+    head: [['FECHA', 'HORA', 'ACCIÓN', 'DETALLE']],
+    body: input.timeline.length
+      ? input.timeline.map((e) => [pdfSafe(e.fecha), pdfSafe(e.hora), pdfSafe(e.titulo), pdfSafe(e.detalle)])
+      : [['-', '-', 'Sin acciones registradas en el período', '']],
+    styles: { fontSize: 7.5, cellPadding: 3, valign: 'top', overflow: 'linebreak' },
+    headStyles: HEAD_STYLE,
+    columnStyles: {
+      0: { cellWidth: 66 },
+      1: { cellWidth: 42, halign: 'center' },
+      2: { cellWidth: 150 },
+      3: { cellWidth: 'auto' },
+    },
+    margin: MARGIN,
+  });
+
+  previewPdf(doc, `auditoria-${slug}-${fecha}.pdf`);
 }
 
-/** Reporte de detalle: sesiones + actividad de un usuario. */
-export async function descargarAuditoriaUsuarioPdf(data: AuditoriaUsuarioData): Promise<void> {
-  const msTotal = data.sesiones.reduce((a, s) => a + duracionSesionMs(s), 0);
-  const { doc, autoTable, y: yInicio } = await nuevoDoc(`Auditoría · ${data.nombre}`, `${data.email} · Período ${data.desde} → ${data.hasta} · Tiempo conectado ${fmtDuracion(msTotal)} · ${data.actividad.length} acciones`);
-  // Arranca debajo del encabezado (con el margen de 2 cm ya no cabe en un valor fijo).
-  let y = yInicio;
+export interface AuditoriaDinamicaPdfInput {
+  titulo: string;
+  rango: string;
+  filtrosResumen: string;
+  kpisTexto: string;
+  columnas: { key: string; label: string; align?: 'left' | 'right' | 'center' }[];
+  filas: Record<string, string | number>[];
+  nombreArchivo: string;
+}
 
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Sesiones', MARGIN, y + 2);
-  autoTable(doc, {
-    startY: y + 8,
-    head: [['Inicio', 'Fin', 'Duración']],
-    body: (data.sesiones.length ? data.sesiones : []).map((s) => [
-      dateTime(s.started_at), s.ended_at ? dateTime(s.ended_at) : 'En curso', fmtDuracion(duracionSesionMs(s)),
-    ]),
-    theme: 'grid', headStyles: { fillColor: [59, 130, 246], textColor: 255, fontSize: 9 },
-    styles: { fontSize: 8.5, cellPadding: 3 }, columnStyles: { 2: { halign: 'right' } },
-    margin: MARGENES_TABLA,
-  });
-  // @ts-expect-error lastAutoTable lo agrega el plugin
-  y = doc.lastAutoTable.finalY + 18;
-  // Que el título no quede solo al filo de la hoja.
-  if (y + 40 > limiteInferiorPdf(doc.internal.pageSize.getHeight()) - ALTO_PIE) { doc.addPage(); y = MARGIN + 10; }
+export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfInput): Promise<void> {
+  const fecha = new Date().toISOString().slice(0, 10);
+  const { doc, autoTable, MARGIN, y } = await nuevoDoc(
+    'landscape',
+    pdfSafe(input.titulo),
+    `GOLDEN TOUCH 1127 C.A. · ${pdfSafe(input.rango)} · Generado ${fecha}`,
+  );
 
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text('Actividad', MARGIN, y);
-  autoTable(doc, {
-    startY: y + 8,
-    head: [['Fecha y hora', 'Módulo', 'Acción', 'Qué']],
-    body: data.actividad.map((a) => [dateTime(a.ts), moduloDeTabla(a.tabla).modulo, a.accion, queHizo(a)]),
-    theme: 'grid', headStyles: { fillColor: [255, 138, 0], textColor: 255, fontSize: 9 },
-    styles: { fontSize: 8.5, cellPadding: 3 },
-    margin: MARGENES_TABLA,
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+  doc.text(pdfSafe(input.kpisTexto), MARGIN, y + 6);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+  doc.setTextColor(95, 95, 95);
+  doc.text(pdfSafe(`Filtros: ${input.filtrosResumen}`), MARGIN, y + 19, { maxWidth: 680 });
+  doc.setTextColor(0, 0, 0);
+
+  const columnStyles: Record<number, { halign?: 'left' | 'right' | 'center' }> = {};
+  input.columnas.forEach((c, idx) => {
+    if (c.align) columnStyles[idx] = { halign: c.align };
   });
-  pie(doc, `Auditoría · ${data.nombre} · ${dateTime(new Date().toISOString())}`);
-  previewPdfDoc(doc, `auditoria-${data.email}-${data.desde}_${data.hasta}.pdf`);
+
+  autoTable(doc, {
+    startY: y + 32,
+    head: [input.columnas.map((c) => pdfSafe(c.label.toUpperCase()))],
+    body: input.filas.length
+      ? input.filas.map((f) => input.columnas.map((c) => pdfSafe(String(f[c.key] ?? '—'))))
+      : [['Sin registros que coincidan con los filtros aplicados']],
+    styles: { fontSize: 7.5, cellPadding: 3.5, valign: 'top', overflow: 'linebreak' },
+    headStyles: HEAD_STYLE,
+    columnStyles,
+    margin: MARGIN,
+  });
+
+  previewPdf(doc, input.nombreArchivo.endsWith('.pdf') ? input.nombreArchivo : `${input.nombreArchivo}.pdf`);
 }

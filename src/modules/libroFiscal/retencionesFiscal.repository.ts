@@ -1027,6 +1027,7 @@ export interface NuevaRetencion {
   tasa?: number | null;
   /** Total real de la factura o nota de débito (Art. 18.8), distinto de la base si aplica. */
   facturaTotal?: number | null;
+  exento?: number | null;
   baseImponible: number;
   alicuota?: number;
   impuesto?: number;

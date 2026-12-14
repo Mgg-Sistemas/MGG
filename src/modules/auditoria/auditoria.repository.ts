@@ -1,166 +1,315 @@
 /* ============================================================
-   MGG · Auditoría de Usuarios (solo administradores)
-   Dos fuentes:
-   · Tiempo conectado → tabla `user_sessions` (login/heartbeat/logout).
-   · Actividad (qué hizo cada quién) → RPC `auditoria_actividad`, un feed
-     AGREGADO que une los campos actor/fecha de todas las tablas con actor
-     (creó/aprobó/ejecutó/confirmó/cerró). No es un diff campo-por-campo.
+   Golden Touch · Auditoría de usuarios (solo admin)
+   Registro central de acciones (auditoria_eventos, poblado por triggers en la BD):
+   quién hizo qué, cuándo, en qué módulo y con qué cambio (old→new). Se combina con
+   las sesiones (tiempo de conexión, de sesiones_usuario) para un panel muy visual.
    ============================================================ */
 import { supabase } from '@/shared/lib/supabase';
-import { listSesiones, listConectadosAhora, type UserSession } from '@/modules/usuarios/userSessions.repository';
 
-export type { UserSession };
-export { listSesiones, listConectadosAhora };
-
-export interface ActividadEvento {
-  tabla: string;
-  actor: string;
-  actor_name: string | null;
-  ts: string;         // ISO
-  accion: string;     // creó · aprobó · ejecutó · confirmó · cerró
-  /** QUÉ se tocó, armado en la base con hasta cuatro datos de la fila
-   *  (código, producto, motivo, almacén…). Nulo si esa tabla no tiene
-   *  ninguna columna que sirva para describirla. */
-  detalle: string | null;
-}
-
-/** Lo que se muestra en la columna «Qué»: el detalle real, o un aviso honesto. */
-export function queHizo(a: Pick<ActividadEvento, 'detalle'>): string {
-  return (a.detalle ?? '').trim() || 'sin detalle registrado';
-}
-
-/** ¿Este evento tiene algo concreto que mostrar, o solo dice la acción? */
-export function tieneDetalle(a: Pick<ActividadEvento, 'detalle'>): boolean {
-  return (a.detalle ?? '').trim() !== '';
-}
-
-/** Versión corta para la tabla; el texto completo queda en el detalle del evento. */
-export function queHizoCorto(a: Pick<ActividadEvento, 'detalle'>, max = 70): string {
-  const t = queHizo(a);
-  return t.length > max ? t.slice(0, max - 1).trimEnd() + '…' : t;
-}
-
-/** Actividad del período (opcionalmente filtrada por un actor/email). */
-export async function listActividad(desde: string, hasta: string, actor?: string | null): Promise<ActividadEvento[]> {
-  const { data, error } = await supabase.rpc('auditoria_actividad', {
-    p_desde: `${desde}T00:00:00`,
-    p_hasta: `${hasta}T23:59:59.999`,
-    p_actor: actor && actor.trim() ? actor.trim() : null,
-    p_limit: 8000,
-  });
-  if (error) throw error;
-  return (data ?? []) as ActividadEvento[];
-}
-
-/* ───────────── Mapeo tabla → módulo (etiqueta + icono) ───────────── */
-interface ModuloInfo { modulo: string; icon: string; }
-const MAP: Record<string, ModuloInfo> = {
-  movimientos: { modulo: 'Inventario', icon: '📦' },
-  existencias: { modulo: 'Inventario', icon: '📦' },
-  productos: { modulo: 'Inventario', icon: '📦' },
-  almacenes: { modulo: 'Inventario', icon: '🏬' },
-  casiterita_detalle: { modulo: 'Inventario · Casiterita', icon: '⛏' },
-  solicitudes_salida: { modulo: 'Salidas / Traslados', icon: '↘' },
-  ordenes: { modulo: 'Pedidos / Compras', icon: '🧾' },
-  compras_directas: { modulo: 'Compras directas', icon: '🛒' },
-  servicios_directos: { modulo: 'Servicios directos', icon: '🔧' },
-  movimientos_caja: { modulo: 'Tesorería · Caja', icon: '💵' },
-  caja_saldos: { modulo: 'Tesorería · Caja', icon: '💵' },
-  caja_lotes: { modulo: 'Tesorería · Caja', icon: '💵' },
-  cajas: { modulo: 'Tesorería · Caja', icon: '💵' },
-  cuentas_por_pagar: { modulo: 'Cuentas por pagar', icon: '📤' },
-  cuentas_por_pagar_abonos: { modulo: 'Cuentas por pagar', icon: '📤' },
-  cuentas_por_pagar_ingresos: { modulo: 'Cuentas por pagar', icon: '📤' },
-  cuentas_por_cobrar: { modulo: 'Cuentas por cobrar', icon: '📥' },
-  cuentas_por_cobrar_abonos: { modulo: 'Cuentas por cobrar', icon: '📥' },
-  abonos_credito: { modulo: 'Crédito', icon: '💳' },
-  transferencias_inter: { modulo: 'Puente inter-sistema', icon: '🔁' },
-  transferencias_combustible_inter: { modulo: 'Puente · Combustible', icon: '🔁' },
-  transferencias_casiterita_inter: { modulo: 'Puente · Casiterita', icon: '🔁' },
-  combustible_movimientos: { modulo: 'Combustible', icon: '⛽' },
-  combustible_solicitudes: { modulo: 'Combustible', icon: '⛽' },
-  combustible_planta_movimientos: { modulo: 'Combustible · Planta', icon: '⚡' },
-  combustible_tanque_movimientos: { modulo: 'Combustible · Tanque', icon: '⛽' },
-  cocina_comidas: { modulo: 'Cocina', icon: '🍽' },
-  ventas: { modulo: 'Ventas', icon: '🧾' },
-  cierres_caja: { modulo: 'Cierres de caja', icon: '🔒' },
-  recepciones: { modulo: 'Recepciones', icon: '📥' },
-  recepcion_pesajes: { modulo: 'Recepciones · Pesos', icon: '⚖' },
-  recepcion_analisis: { modulo: 'Recepciones · Laboratorio', icon: '🧪' },
-  recepcion_totales: { modulo: 'Recepciones · Totales', icon: 'Σ' },
-  recepcion_conciliaciones: { modulo: 'Recepciones · Conciliación', icon: '🧮' },
-  recepcion_cierres: { modulo: 'Recepciones · Cierre', icon: '🔒' },
-  acopio_caja_movimientos: { modulo: 'C. Acopio · Caja', icon: '⛏' },
-  acopio_aliado_movimientos: { modulo: 'C. Acopio · Aliados', icon: '🤝' },
-  acopio_martillos_movimientos: { modulo: 'C. Acopio · Martillos', icon: '🔨' },
-  acopio_cajas: { modulo: 'C. Acopio · Cajas', icon: '⛏' },
-  nomina_periodos: { modulo: 'RRHH · Nómina', icon: '👥' },
-  nomina_renglones: { modulo: 'RRHH · Nómina', icon: '👥' },
-  rrhh_eventos: { modulo: 'RRHH', icon: '👥' },
-  personal: { modulo: 'RRHH · Personal', icon: '👤' },
-  rrhh_descansos: { modulo: 'RRHH · Descansos', icon: '🏠' },
-  choferes_conductores: { modulo: 'Choferes · Expediente', icon: '🪪' },
-  choferes_viajes: { modulo: 'Choferes · Rutas', icon: '🚛' },
-  choferes_viaticos: { modulo: 'Choferes · Viáticos', icon: '💵' },
-  choferes_pagos: { modulo: 'Choferes · Pagos por viaje', icon: '🧾' },
-  vehiculos_catalogo: { modulo: 'Flota de vehículos', icon: '🚚' },
-  categorias_gasto: { modulo: 'Configuración · Categorías', icon: '⚙' },
-};
-
-export function moduloDeTabla(tabla: string): ModuloInfo {
-  if (MAP[tabla]) return MAP[tabla];
-  // Fallback: prefijo antes del "_" como pista, nombre prettificado.
-  const pretty = tabla.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-  return { modulo: pretty, icon: '•' };
-}
-
-const ACCION_ICON: Record<string, string> = {
-  'creó': '➕', 'aprobó': '✔', 'ejecutó': '⚙', 'confirmó': '✅', 'cerró': '🔒', 'anuló': '✖',
-};
-export function iconoAccion(accion: string): string { return ACCION_ICON[accion] ?? '•'; }
-
-/* ───────────── Tiempo conectado por usuario (desde user_sessions) ───────────── */
-export interface ResumenUsuario {
-  email: string;
+export interface AuditoriaEvento {
+  id: number;
+  at: string;
+  user_id: string | null;
+  email: string | null;
   nombre: string | null;
-  msConectado: number;   // milisegundos conectado en el período
-  nSesiones: number;
-  ultima: string | null; // last_seen_at más reciente
+  tabla: string;
+  accion: 'insert' | 'update' | 'delete';
+  entidad_id: string | null;
+  etiqueta: string | null;
+  cambios: Record<string, [unknown, unknown]> | null;   // update: col → [viejo, nuevo]
+  datos?: Record<string, unknown> | null;               // insert/delete: fila (no la trae `listEventos`)
 }
 
-/** Duración de una sesión (ms): (ended_at || last_seen_at) − started_at, nunca negativa. */
-export function duracionSesionMs(s: UserSession): number {
-  const ini = new Date(s.started_at).getTime();
-  const fin = new Date(s.ended_at ?? s.last_seen_at).getTime();
-  return Math.max(0, fin - ini);
+/** tabla → módulo legible + ícono, para agrupar y mostrar. */
+export const MODULO_TABLA: Record<string, { modulo: string; icono: string }> = {
+  solicitudes_salida:           { modulo: 'Salidas / Traslados', icono: '📦' },
+  ordenes:                      { modulo: 'Pedidos / Compras',   icono: '🛒' },
+  compras_directas:             { modulo: 'Compra directa',      icono: '🧾' },
+  servicios_directos:           { modulo: 'Servicio directo',    icono: '🔧' },
+  movimientos_caja:             { modulo: 'Tesorería',           icono: '💵' },
+  cuentas_por_pagar:            { modulo: 'Tesorería · CxP',     icono: '💳' },
+  cuentas_por_cobrar:           { modulo: 'Tesorería · CxC',     icono: '💰' },
+  acopio_caja_movimientos:      { modulo: 'Caja Peramanal',      icono: '🏭' },
+  acopio_martillos_movimientos: { modulo: 'Martillos (Acopio)',  icono: '🔨' },
+  cocina_movimientos:           { modulo: 'Cocina',              icono: '🍽' },
+  productos:                    { modulo: 'Inventario',          icono: '📦' },
+  recepciones_cierres:          { modulo: 'Recepciones',         icono: '⚖' },
+  nomina_renglones:             { modulo: 'RRHH / Nómina',       icono: '👛' },
+  nomina_periodos:              { modulo: 'RRHH / Nómina',       icono: '📋' },
+  combustible_tanque_movimientos:{ modulo: 'Combustible',        icono: '⛽' },
+  maquinaria_equipos:           { modulo: 'Maquinaria',          icono: '🚜' },
+  maquinaria_mantenimientos:    { modulo: 'Maquinaria · Bitácora', icono: '🔧' },
+  usuarios:                     { modulo: 'Usuarios',            icono: '👥' },
+  roles_permisos:               { modulo: 'Roles y permisos',    icono: '🔐' },
+  cajas:                        { modulo: 'Cajas',               icono: '🏦' },
+  // 10/11/2026: el gráfico «Acciones por módulo» mostraba el nombre crudo de la tabla.
+  maquinaria_documentos:        { modulo: 'Maquinaria', icono: '🚜' },
+  maquinaria_estado_eventos:    { modulo: 'Maquinaria', icono: '🚜' },
+  maquinaria_lavados:           { modulo: 'Maquinaria', icono: '🚜' },
+  maquinaria_lecturas:          { modulo: 'Maquinaria', icono: '🚜' },
+  maquinaria_ordenes_servicio:  { modulo: 'Maquinaria · Bitácora', icono: '🔧' },
+  maquinaria_os_fotos:          { modulo: 'Maquinaria · Bitácora', icono: '🔧' },
+  maquinaria_repuestos_equipo:  { modulo: 'Maquinaria', icono: '🚜' },
+  deposito_mina_salidas:        { modulo: 'Depósito Mina', icono: '⛏' },
+  solicitudes_revision_almacen: { modulo: 'Revisión de Almacén', icono: '🔎' },
+  producto_presentaciones:      { modulo: 'Inventario', icono: '📦' },
+  delivery_pedidos:             { modulo: 'Delivery', icono: '🛵' },
+  delivery_pedidos_v1:          { modulo: 'Delivery', icono: '🛵' },
+  delivery_rechazos:            { modulo: 'Delivery', icono: '🛵' },
+  cocina_categorias:            { modulo: 'Cocina', icono: '🍽' },
+  choferes_clasificaciones_viaje:{ modulo: 'Choferes', icono: '🚛' },
+  choferes_conductores:         { modulo: 'Choferes', icono: '🚛' },
+  choferes_descansos_config:    { modulo: 'Choferes', icono: '🚛' },
+  choferes_documentos:          { modulo: 'Choferes', icono: '🚛' },
+  choferes_guias:               { modulo: 'Choferes', icono: '🚛' },
+  choferes_pagos:               { modulo: 'Choferes', icono: '🚛' },
+  choferes_viajes:              { modulo: 'Choferes', icono: '🚛' },
+  choferes_viaticos:            { modulo: 'Choferes', icono: '🚛' },
+  rrhh_empresas:                { modulo: 'RRHH', icono: '👥' },
+  rrhh_tabulador:               { modulo: 'RRHH', icono: '👥' },
+  rrhh_transferencias_empresa:  { modulo: 'RRHH', icono: '👥' },
+  ventas:                       { modulo: 'Ventas', icono: '🧾' },
+  ventas_recibidos:             { modulo: 'Ventas', icono: '🧾' },
+  ventas_renglones:             { modulo: 'Ventas', icono: '🧾' },
+  geodesta_informes:            { modulo: 'Geodesta', icono: '🗺' },
+  geodesta_planificacion:       { modulo: 'Geodesta', icono: '🗺' },
+  documentos_empresa:           { modulo: 'Administración', icono: '🗂' },
+  envios_documentacion:         { modulo: 'Administración', icono: '🗂' },
+  destinatarios_envio:          { modulo: 'Administración', icono: '🗂' },
+  actividades_economicas:       { modulo: 'Administración', icono: '🗂' },
+  asignaciones_actas:           { modulo: 'Asignaciones', icono: '📝' },
+  asignaciones_firmantes:       { modulo: 'Asignaciones', icono: '📝' },
+  minutas:                      { modulo: 'Minutas', icono: '🗒' },
+  sistema_interruptores:        { modulo: 'Configuración', icono: '⚙' },
+  usuarios_nombres_historial:   { modulo: 'Usuarios', icono: '👥' },
+  vehiculos_catalogo:           { modulo: 'Vehículos', icono: '🚗' },
+  transferencias_material_inter:{ modulo: 'Inventario · MGG', icono: '🌐' },
+};
+
+/** Tablas nuevas sin nombre propio: se agrupan por su prefijo (si no, la tabla legible). */
+const MODULO_PREFIJO: Array<[string, { modulo: string; icono: string }]> = [
+  ['retencion', { modulo: 'Retenciones', icono: '🧾' }],
+  ['maquinaria_', { modulo: 'Maquinaria', icono: '🚜' }],
+  ['choferes_', { modulo: 'Choferes', icono: '🚛' }],
+  ['delivery_', { modulo: 'Delivery', icono: '🛵' }],
+  ['rrhh_', { modulo: 'RRHH', icono: '👥' }],
+  ['nomina_', { modulo: 'RRHH / Nómina', icono: '👛' }],
+  ['ventas', { modulo: 'Ventas', icono: '🧾' }],
+  ['cocina_', { modulo: 'Cocina', icono: '🍽' }],
+  ['combustible_', { modulo: 'Combustible', icono: '⛽' }],
+  ['acopio_', { modulo: 'Caja Peramanal', icono: '🏭' }],
+  ['geodesta_', { modulo: 'Geodesta', icono: '🗺' }],
+];
+
+export function moduloDe(tabla: string): { modulo: string; icono: string } {
+  const fijo = MODULO_TABLA[tabla];
+  if (fijo) return fijo;
+  const pref = MODULO_PREFIJO.find(([p]) => tabla.startsWith(p));
+  if (pref) return pref[1];
+  const legible = tabla.replace(/_/g, ' ').trim();
+  return { modulo: legible ? legible[0].toUpperCase() + legible.slice(1) : tabla, icono: '•' };
 }
 
-/** Agrega las sesiones por usuario (email) con su tiempo total conectado. */
-export function resumenPorUsuario(sesiones: UserSession[]): ResumenUsuario[] {
-  const m = new Map<string, ResumenUsuario>();
-  for (const s of sesiones) {
-    const email = (s.email ?? '—').toLowerCase();
-    const r = m.get(email) ?? { email, nombre: s.nombre ?? null, msConectado: 0, nSesiones: 0, ultima: null };
-    r.msConectado += duracionSesionMs(s);
-    r.nSesiones += 1;
-    if (!r.nombre && s.nombre) r.nombre = s.nombre;
-    if (!r.ultima || new Date(s.last_seen_at) > new Date(r.ultima)) r.ultima = s.last_seen_at;
-    m.set(email, r);
+const ACCION_LABEL: Record<AuditoriaEvento['accion'], string> = {
+  insert: 'Creó', update: 'Editó', delete: 'Eliminó',
+};
+
+/** Nombre de campo legible (los más comunes). */
+const CAMPO_LABEL: Record<string, string> = {
+  estado: 'estado', monto: 'monto', saldo: 'saldo', stock: 'stock', precio: 'precio',
+  cantidad: 'cantidad', platos: 'platos', kg: 'Kg', litros: 'litros', gastos: 'gasto',
+  nominas: 'nómina', tipo: 'tipo', nombre: 'nombre', role: 'rol', motivo: 'motivo',
+  pagada_at: 'fecha de pago', costo_promedio: 'costo (PMP)', tasa_usd_litro: 'tasa $/L',
+  comision_usd: 'comisión ($)', comision_monto: 'comisión', comision_moneda: 'moneda de comisión',
+  factura_nombre: 'factura adjunta', retencion_pagada: 'retención pagada',
+  retencion_pagada_en: 'fecha pago retención', pagada_por: 'pagada por',
+  tasa_usada: 'tasa BCV', moneda_pago: 'moneda de pago', metodo_pago: 'método de pago',
+  numero_comprobante: 'N° comprobante', observaciones: 'observaciones', descripcion: 'descripción',
+};
+const campoLabel = (k: string) => CAMPO_LABEL[k] ?? k.replace(/_/g, ' ');
+
+const ESTADO_LEGIBLE: Record<string, string> = {
+  revision_almacen: 'Revisión de almacén',
+  pendiente: 'Pendiente',
+  aprobada: 'Aprobada',
+  oc_creada: 'OC creada',
+  confirmada_metodo: 'Método confirmado',
+  oc_aprobada: 'OC aprobada',
+  pagada: 'Pagada',
+  recibida: 'Recibida',
+  finalizada: 'Finalizada',
+  cancelada: 'Cancelada',
+  desistida_proveedor: 'Proveedor desistió',
+  cuenta_abierta: 'Crédito / cuenta abierta',
+  en_revision: 'En revisión',
+  retenida: 'Retenida',
+  descartada: 'Descartada',
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ISO_TS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** Campos internos/ruidosos que NO aportan a un detalle legible (arreglos, JSON, marcas
+ *  de tiempo técnicas, rutas de storage e IDs internos). */
+const CAMPOS_OMITIR = new Set([
+  'items', 'historial', 'datos', 'meta', 'pago_legs', 'seriales_billetes', 'renglones',
+  'created_at', 'updated_at', 'oc_creada', 'oc_creada_en', 'aprobada_en', 'ejecutada_en',
+  'pagada_en', 'pagada_at', 'recepcionada_en', 'confirmada_en', 'finalizada_en',
+  'factura_path', 'adjuntos', 'fotos', 'orden_id', 'proveedor_id', 'empresa_id', 'user_id',
+]);
+
+function esCampoTecnico(k: string, par: [unknown, unknown]): boolean {
+  if (CAMPOS_OMITIR.has(k)) return true;
+  if (k.endsWith('_id') || k.endsWith('_path') || k.endsWith('_uuid')) return true;
+  if (typeof par[0] === 'string' && UUID_RE.test(par[0].trim())) return true;
+  if (typeof par[1] === 'string' && UUID_RE.test(par[1].trim())) return true;
+  return false;
+}
+
+/** Valor legible corto para un cambio. Objetos/arreglos NO se muestran como "[object
+ *  Object]": se resumen (cantidad de elementos o "datos"). */
+function valLegible(v: unknown, campo?: string): string {
+  if (v === null || v === undefined || v === '') return '(vacío)';
+  if (typeof v === 'boolean') return v ? 'sí' : 'no';
+  if (typeof v === 'number') return v.toLocaleString('es-VE', { maximumFractionDigits: 2 });
+  if (Array.isArray(v)) return v.length ? `(${v.length} ${v.length === 1 ? 'elemento' : 'elementos'})` : '(vacío)';
+  if (typeof v === 'object') return '(datos)';
+  const s = String(v).trim();
+  if (campo === 'estado' && ESTADO_LEGIBLE[s]) return ESTADO_LEGIBLE[s];
+  if (ISO_TS_RE.test(s)) {
+    const dt = new Date(s);
+    if (!Number.isNaN(dt.getTime())) {
+      return dt.toLocaleString('es-VE', {
+        timeZone: 'America/Caracas',
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    }
   }
-  return Array.from(m.values()).sort((a, b) => b.msConectado - a.msConectado);
+  if (s.length > 48) return s.slice(0, 48) + '…';
+  return s;
 }
 
-/** Formatea milisegundos como "Xh Ym" (o "Ym" si <1h, o "—"). */
-export function fmtDuracion(ms: number): string {
-  if (!ms || ms <= 0) return '0m';
-  const min = Math.round(ms / 60000);
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+/** ¿El par de valores es puramente estructural (objeto/arreglo en ambos lados)? No
+ *  aporta como texto, así que se omite del detalle. */
+function cambioEstructural(par: [unknown, unknown]): boolean {
+  const esObj = (x: unknown) => x !== null && typeof x === 'object';
+  return esObj(par[0]) && esObj(par[1]);
 }
 
-/** Clave de día local (YYYY-MM-DD) de un ISO. */
-export function diaLocal(iso: string): string {
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+export interface EventoDescrito {
+  icono: string;
+  modulo: string;
+  titulo: string;
+  detalle: string[];
+  /** Identificador interno, solo cuando la cosa no tiene un número propio. */
+  referencia: string | null;
+}
+
+/** Describe un evento en lenguaje llano: título + líneas de detalle (para el timeline). */
+export function describirEvento(e: AuditoriaEvento): EventoDescrito {
+  const { modulo, icono } = moduloDe(e.tabla);
+  /* `etiqueta` es el número con el que la gente conoce la cosa («SP-2026-0538»):
+     ese sí va en el título. El `entidad_id` NO: «Creó en Inventario #bc3333be»
+     no le dice nada a nadie. Cuando no hay etiqueta, el título dice qué pasó y
+     el identificador queda aparte, como referencia para rastrear. */
+  const ref = e.etiqueta ? ` ${e.etiqueta}` : '';
+  const referencia = !e.etiqueta && e.entidad_id ? `#${e.entidad_id.slice(0, 8)}` : null;
+  let titulo = ref
+    ? `${ACCION_LABEL[e.accion]}${ref}`
+    : `${ACCION_LABEL[e.accion]} un registro`;
+  const detalle: string[] = [];
+
+  // Acciones semánticas frecuentes.
+  if (e.tabla === 'solicitudes_salida' && e.accion === 'update' && e.cambios?.estado) {
+    const nuevo = String(e.cambios.estado[1] ?? '');
+    if (nuevo === 'aprobada') titulo = `Aprobó la solicitud${ref}`;
+    else if (nuevo === 'ejecutada') titulo = `Ejecutó (descontó stock) la solicitud${ref}`;
+    else if (nuevo === 'cancelada') titulo = `Canceló la solicitud${ref}`;
+  }
+
+  if (e.accion === 'update' && e.cambios) {
+    for (const [k, par] of Object.entries(e.cambios)) {
+      if (k === 'estado' && e.tabla === 'solicitudes_salida') continue; // ya en el título
+      if (esCampoTecnico(k, par)) continue;        // ruido interno (IDs, rutas, timestamps técnicos…)
+      if (cambioEstructural(par)) continue;        // objeto→objeto: no aporta como texto
+      const antes = valLegible(par[0], k);
+      const despues = valLegible(par[1], k);
+      if (antes === '(vacío)' && despues !== '(vacío)') {
+        detalle.push(`${campoLabel(k)}: ${despues}`);
+      } else {
+        detalle.push(`${campoLabel(k)}: ${antes} → ${despues}`);
+      }
+    }
+  }
+  return { icono, modulo, titulo, detalle, referencia };
+}
+
+export interface AuditoriaFiltro { desde?: string | null; hasta?: string | null; userId?: string | null; tabla?: string | null; limit?: number }
+
+/** Lista eventos de auditoría (más recientes primero) con filtros. */
+export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEvento[]> {
+  // Sin `datos` (la fila entera en altas y bajas): la pantalla nunca la muestra y era la
+  // mitad del peso de cada carga (hasta 2000 eventos, con cada recarga en vivo).
+  let q = supabase.from('auditoria_eventos')
+    .select('id, at, user_id, email, nombre, tabla, accion, entidad_id, etiqueta, cambios')
+    .order('at', { ascending: false });
+  if (f.desde) q = q.gte('at', `${f.desde}T00:00:00`);
+  if (f.hasta) q = q.lte('at', `${f.hasta}T23:59:59.999`);
+  if (f.userId) q = q.eq('user_id', f.userId);
+  if (f.tabla) q = q.eq('tabla', f.tabla);
+  q = q.limit(f.limit ?? 2000);
+  const { data, error } = await q;
+  if (error) throw error;
+  return (data ?? []) as AuditoriaEvento[];
+}
+
+/* ─────────── Agregados (para los gráficos) ─────────── */
+
+export interface ConteoUsuario { user_id: string; nombre: string; email: string; eventos: number }
+export function eventosPorUsuario(evs: AuditoriaEvento[]): ConteoUsuario[] {
+  const m = new Map<string, ConteoUsuario>();
+  for (const e of evs) {
+    const key = e.user_id ?? '—sistema—';
+    const cur = m.get(key) ?? { user_id: key, nombre: e.nombre || e.email || 'Sistema', email: e.email || '', eventos: 0 };
+    cur.eventos += 1;
+    m.set(key, cur);
+  }
+  return Array.from(m.values()).sort((a, b) => b.eventos - a.eventos);
+}
+
+export interface ConteoDia { dia: string; eventos: number }
+/** Eventos por día (YYYY-MM-DD, zona Venezuela), orden cronológico. */
+export function eventosPorDia(evs: AuditoriaEvento[]): ConteoDia[] {
+  const m = new Map<string, number>();
+  for (const e of evs) {
+    const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(e.at));
+    m.set(dia, (m.get(dia) ?? 0) + 1);
+  }
+  return Array.from(m.entries()).map(([dia, eventos]) => ({ dia, eventos })).sort((a, b) => a.dia.localeCompare(b.dia));
+}
+
+export interface ConteoModulo { modulo: string; icono: string; eventos: number }
+export function eventosPorModulo(evs: AuditoriaEvento[]): ConteoModulo[] {
+  const m = new Map<string, ConteoModulo>();
+  for (const e of evs) {
+    const { modulo, icono } = moduloDe(e.tabla);
+    const cur = m.get(modulo) ?? { modulo, icono, eventos: 0 };
+    cur.eventos += 1;
+    m.set(modulo, cur);
+  }
+  return Array.from(m.values()).sort((a, b) => b.eventos - a.eventos);
+}
+
+/** Agrupa los eventos por día (YYYY-MM-DD) para el timeline del detalle. */
+export function agruparPorDia(evs: AuditoriaEvento[]): { dia: string; eventos: AuditoriaEvento[] }[] {
+  const m = new Map<string, AuditoriaEvento[]>();
+  for (const e of evs) {
+    const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(e.at));
+    (m.get(dia) ?? m.set(dia, []).get(dia)!).push(e);
+  }
+  return Array.from(m.entries()).map(([dia, eventos]) => ({ dia, eventos })).sort((a, b) => b.dia.localeCompare(a.dia));
 }
