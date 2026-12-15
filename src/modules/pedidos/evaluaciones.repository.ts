@@ -34,21 +34,31 @@ export async function getByOrden(orden_id: string): Promise<EvaluacionRecepcion 
 }
 
 export async function crearEvaluacion(input: CrearEvaluacionInput): Promise<EvaluacionRecepcion> {
+  const payload = {
+    orden_id: input.orden_id,
+    proveedor_id: input.proveedor_id,
+    calidad: input.calidad,
+    puntualidad_dias: input.puntualidad_dias,
+    comentario: input.comentario ?? null,
+    evaluado_por_email: input.evaluado_por_email,
+    evaluado_por_rol: input.evaluado_por_rol,
+  };
   const { data, error } = await supabase
     .from(TABLE)
-    .insert({
-      orden_id: input.orden_id,
-      proveedor_id: input.proveedor_id,
-      calidad: input.calidad,
-      puntualidad_dias: input.puntualidad_dias,
-      comentario: input.comentario ?? null,
-      evaluado_por_email: input.evaluado_por_email,
-      evaluado_por_rol: input.evaluado_por_rol,
-    })
+    .upsert(payload, { onConflict: 'orden_id' })
     .select('*')
     .single();
-  if (error) throw error;
-  return data as EvaluacionRecepcion;
+  if (!error) return data as EvaluacionRecepcion;
+
+  const code = String((error as { code?: string }).code ?? '');
+  const msg = String((error as { message?: string }).message ?? '');
+  if (code === '23505' || /duplicate key|evaluaciones_recepcion_orden_id_key/i.test(msg)) {
+    const existente = await getByOrden(input.orden_id).catch(() => null);
+    if (existente) {
+      return ajustarEvaluacion(existente.id, input.calidad, input.evaluado_por_email, input.comentario ?? null);
+    }
+  }
+  throw error;
 }
 
 /** El jefe ajusta una evaluación previa. Preserva el rating original. */

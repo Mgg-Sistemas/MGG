@@ -37,7 +37,8 @@ declare
 begin
   for obj in
     select * from pg_event_trigger_ddl_commands()
-    where command_tag in ('CREATE TABLE', 'CREATE TABLE AS')
+    where command_tag = 'CREATE TABLE'
+      and object_type = 'table'
   loop
     if obj.schema_name = 'public' then
       execute format('alter table %s enable row level security', obj.object_identity);
@@ -46,10 +47,16 @@ begin
 end;
 $$;
 
-drop event trigger if exists pgrst_enable_rls_on_create;
-create event trigger pgrst_enable_rls_on_create on ddl_command_end
-when tag in ('CREATE TABLE', 'CREATE TABLE AS')
-execute function public.pgrst_enable_rls_on_create();
+do $$
+begin
+  drop event trigger if exists pgrst_enable_rls_on_create;
+  create event trigger pgrst_enable_rls_on_create on ddl_command_end
+  when tag in ('CREATE TABLE')
+  execute function public.pgrst_enable_rls_on_create();
+exception
+  when others then
+    raise notice 'No se pudo instalar el event trigger: %', sqlerrm;
+end $$;
 
 -- 3. Aprobar OC / Salidas / Despachos: SOLO usuarios en `usuarios_autorizados`
 create or replace function public.puede_aprobar(p_que text)
