@@ -321,11 +321,19 @@ export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEve
   if (error) throw error;
   const rows = (data ?? []) as ActividadRpcRow[];
   const out: AuditoriaEvento[] = [];
+  const ES_ACTOR_INTERNO = (v: string | null | undefined) =>
+    /^(postgres|supabase_admin|service_role|authenticator|anon|sistema|system)$/i.test((v ?? '').trim());
+
   for (let i = 0; i < rows.length; i++) {
     const r = rows[i];
     if (f.tabla && r.tabla !== f.tabla) continue;
-    const email = r.actor?.trim() || null;
-    const claveUsuario = (email || r.actor_name?.trim() || '—sistema—').toLowerCase();
+    const rawActor = r.actor?.trim() || null;
+    const rawName = r.actor_name?.trim() || null;
+    const actorEsInterno = !rawActor || ES_ACTOR_INTERNO(rawActor);
+    const nameEsInterno = !rawName || ES_ACTOR_INTERNO(rawName);
+    const email = actorEsInterno ? null : rawActor;
+    const nombreLimpio = nameEsInterno ? null : rawName;
+    const claveUsuario = (email || nombreLimpio || '—sistema—').toLowerCase();
     const etiqueta = r.detalle?.trim() || null;
     const full = email ? nombres.porEmail.get(email.toLowerCase()) : undefined;
     out.push({
@@ -333,7 +341,7 @@ export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEve
       at: r.ts,
       user_id: claveUsuario,
       email,
-      nombre: full || r.actor_name?.trim() || email || 'Sistema',
+      nombre: full || nombreLimpio || email || 'Sistema',
       tabla: r.tabla,
       accion: accionDesdeMgg(r.accion),
       entidad_id: null,
