@@ -738,21 +738,49 @@ async function guardarSnapshotsThrottled(
   await supabase.from('tasa_snapshot').insert(snaps).select('id').then(() => {}, () => {});
 }
 
+let _binanceRefreshInFlight: Promise<boolean> | null = null;
+
 /**
- * Refresco "perezoso" de respaldo: si la última tasa de mercado tiene más de
- * `horas` (por defecto 11), dispara los Edge Functions de BCV/Binance/COP. El
- * cron del servidor (8:00 y 16:00) es la vía principal; esto cubre cuando el
- * cron no está activo y alguien abre Tesorería.
+ * Refresca la tasa Binance P2P (USDT/VES) automáticamente si el último snapshot
+ * tiene más de `minutos` (por defecto 15). Evita llamadas simultáneas duplicadas.
+ */
+export async function refrescarBinanceSiVencido(minutos = 15): Promise<boolean> {
+  if (_binanceRefreshInFlight) return _binanceRefreshInFlight;
+  _binanceRefreshInFlight = (async () => {
+    try {
+      const s = await ultimoSnapshot('USDT_VES');
+      const edadMin = s ? (Date.now() - new Date(s.at).getTime()) / 60000 : Infinity;
+      if (edadMin < minutos) return false;
+      await refrescarBinanceP2P();
+      bustTasasCache();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      _binanceRefreshInFlight = null;
+    }
+  })();
+  return _binanceRefreshInFlight;
+}
+
+/**
+ * Refresco "perezoso" de respaldo: evalúa de forma independiente Binance (USDT_VES)
+ * y COP (COP_USD) para que una moneda fresca no bloquee a la otra.
  */
 export async function refrescarTasasSiVencido(horas = 11): Promise<void> {
-  const anclas = ['USDT_VES', 'COP_USD'];
-  let masReciente = 0;
-  for (const s of await Promise.all(anclas.map((par) => ultimoSnapshot(par)))) {
-    if (s) masReciente = Math.max(masReciente, new Date(s.at).getTime());
-  }
-  const venc = masReciente === 0 || (Date.now() - masReciente) / 3600000 >= horas;
-  if (!venc) return;
-  await Promise.allSettled([refrescarTasa(), refrescarBinanceP2P(), refrescarCop()]);
+  const [usdtSnap, copSnap] = await Promise.all([
+    ultimoSnapshot('USDT_VES'),
+    ultimoSnapshot('COP_USD'),
+  ]);
+  const ahora = Date.now();
+  const vencido = (s: { at: string } | null) =>
+    !s || (ahora - new Date(s.at).getTime()) / 3600000 >= horas;
+
+  const tareas: Promise<unknown>[] = [];
+  if (vencido(usdtSnap)) tareas.push(refrescarTasa(), refrescarBinanceP2P());
+  if (vencido(copSnap)) tareas.push(refrescarCop());
+  if (tareas.length === 0) return;
+  await Promise.allSettled(tareas);
 }
 
 /** Serie histórica de un par para el gráfico (más reciente primero). */

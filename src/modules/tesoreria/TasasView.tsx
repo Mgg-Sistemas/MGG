@@ -5,7 +5,7 @@ import { usePermissions } from '@/modules/auth/PermissionsContext';
 import type { TasaHoy } from '@/shared/lib/types';
 import {
   getTasaHoy, getBinance3, getTasasMercado, getCripto, getCriptoCache, getMetales, setMetalManual,
-  refrescarTasa, refrescarBinanceP2P, refrescarCop, refrescarMetales,
+  refrescarTasa, refrescarBinanceP2P, refrescarBinanceSiVencido, refrescarCop, refrescarMetales,
   type Binance3, type CriptoTasa, type MetalTasa, type TasasMercado,
 } from './tasas.repository';
 
@@ -73,7 +73,10 @@ export function TasasView() {
     }
   }, []);
 
-  useEffect(() => { void cargar(); }, [cargar]);
+  useEffect(() => {
+    void cargar();
+    void refrescarBinanceSiVencido(15).then((ok) => { if (ok) void cargar(); }).catch(() => {});
+  }, [cargar]);
 
   async function refrescar() {
     setBusy(true);

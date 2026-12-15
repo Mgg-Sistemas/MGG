@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TasaHoy } from '@/shared/lib/types';
-import { getTasaHoy, getTasasMercado, refrescarTasasSiVencido, type TasasMercado } from './tasas.repository';
+import { bustTasasCache, getTasaHoy, getTasasMercado, refrescarBinanceSiVencido, refrescarTasasSiVencido, type TasasMercado } from './tasas.repository';
 import { HistorialTasasModal } from './HistorialTasasModal';
 
 /** Tasa (Bs por unidad) con 2 decimales, es-VE. */
@@ -30,21 +30,31 @@ export function TasaChip() {
 
   useEffect(() => {
     cargar();
-    // Si las tasas están vencidas (>11 h), dispara el refresco perezoso y re-lee.
-    refrescarTasasSiVencido().then(cargar).catch(() => { /* sin red / función */ });
-    // Re-sincroniza cuando algo refresca las tasas (modal "Actualizar ahora"),
-    // al volver a la pestaña y cada 5 min, para que el navbar no quede desfasado.
+    // Si las tasas están vencidas (>4 h) o Binance (>15 min), refresca al abrir y re-lee.
+    refrescarTasasSiVencido(4).then(() => { bustTasasCache(); cargar(); }).catch(() => { /* sin red / función */ });
+    const revisarBinance = () => {
+      void refrescarBinanceSiVencido(15)
+        .then((ok) => { if (ok) { bustTasasCache(); cargar(); } })
+        .catch(() => { /* sin red / función */ });
+    };
+    revisarBinance();
+
     const onTasas = () => cargar();
+    const onFocus = () => { cargar(); revisarBinance(); };
     window.addEventListener('mgg:tasas', onTasas);
-    window.addEventListener('focus', onTasas);
+    window.addEventListener('focus', onFocus);
     const id = window.setInterval(cargar, 5 * 60_000);
-    // Cada hora: fuerza el refresco de las tasas desde la fuente (BCV/Binance/COP) si el
-    // último dato tiene ≥1 h, y re-lee. Así el navbar se actualiza cada hora.
-    const idHora = window.setInterval(() => { refrescarTasasSiVencido(1).then(cargar).catch(() => { /* sin red / función */ }); }, 60 * 60_000);
+    // Cada 15 min: actualiza Binance P2P si pasaron >=15 min e invalida caché.
+    const idBinance = window.setInterval(revisarBinance, 15 * 60_000);
+    // Cada hora: fuerza el refresco general (BCV/Binance/COP) si venció (>=1 h).
+    const idHora = window.setInterval(() => {
+      refrescarTasasSiVencido(1).then(() => { bustTasasCache(); cargar(); }).catch(() => { /* sin red / función */ });
+    }, 60 * 60_000);
     return () => {
       window.removeEventListener('mgg:tasas', onTasas);
-      window.removeEventListener('focus', onTasas);
+      window.removeEventListener('focus', onFocus);
       window.clearInterval(id);
+      window.clearInterval(idBinance);
       window.clearInterval(idHora);
     };
   }, [cargar]);
