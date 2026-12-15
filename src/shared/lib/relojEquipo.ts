@@ -39,7 +39,7 @@ export function medirDesfaseReloj(): Promise<number | null> {
     try {
       const base = (import.meta.env.BASE_URL ?? '/').replace(/\/?$/, '/');
       const enviado = Date.now();
-      const r = await fetch(`${base}version.json?reloj=${enviado}`, { cache: 'no-store' });
+      const r = await fetch(`${base}?reloj=${enviado}`, { method: 'HEAD', cache: 'no-store' });
       const recibido = Date.now();
       return desfaseDesdeEncabezado(r.headers.get('date'), enviado, recibido);
     } catch { return null; }

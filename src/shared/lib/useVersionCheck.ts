@@ -1,47 +1,52 @@
 import { useEffect, useRef, useState } from 'react';
 
 /* ============================================================
-   Detección de despliegue REAL (cambió el bundle que corre el
-   navegador), no de cualquier commit.
-   El build emite `version.json` con una HUELLA del contenido
-   servido (nombres hasheados de los .js/.css). El cliente lee
-   esa huella al cargar (línea base = lo que corre esta pestaña)
-   y la consulta cada minuto; si difiere de la línea base, se
-   publicó una versión nueva del front → se avisa. Un commit que
-   solo toca manual/SQL/docs NO cambia la huella → no se avisa.
+   Detección de despliegue real sin exponer `version.json` público.
+   Compara el hash del script principal (`assets/index-*.js`) en el
+   HTML servido contra el script cargado en la pestaña actual.
    ============================================================ */
 
 const POLL_MS = 60_000; // un chequeo por minuto
 
+function extraerBundleDeHtml(html: string): string | null {
+  const m = html.match(/src=["']([^"']*\/assets\/index-[^"']+\.js)["']/i);
+  return m?.[1] ?? null;
+}
+
+function bundleActualEnDom(): string | null {
+  const el = document.querySelector<HTMLScriptElement>('script[type="module"][src*="assets/index-"]');
+  return el?.getAttribute('src') ?? null;
+}
+
 export function useVersionCheck(): { hayActualizacion: boolean } {
   const [hayActualizacion, setHay] = useState(false);
-  const baseline = useRef<string | null>(null); // huella que corre esta pestaña
+  const baseline = useRef<string | null>(null);
   const detectado = useRef(false);
 
   useEffect(() => {
-    // En dev no hay version.json ni despliegues: no tiene sentido chequear.
     if (!import.meta.env.PROD) return;
+    baseline.current = bundleActualEnDom();
     let timer: number | undefined;
 
     async function chequear() {
       if (detectado.current) return;
       try {
-        const url = `${import.meta.env.BASE_URL}version.json?ts=${Date.now()}`;
+        const url = `${import.meta.env.BASE_URL}?_vc=${Date.now()}`;
         const res = await fetch(url, { cache: 'no-store' });
         if (!res.ok) return;
-        const data = (await res.json()) as { version?: string };
-        const remota = (data?.version ?? '').trim();
-        if (!remota) return;
-        if (baseline.current === null) {
-          baseline.current = remota; // primera lectura = versión que corre esta pestaña
+        const html = await res.text();
+        const remoto = extraerBundleDeHtml(html);
+        if (!remoto) return;
+        if (!baseline.current) {
+          baseline.current = remoto;
           return;
         }
-        if (remota !== baseline.current) {
-          detectado.current = true; // ya lo sabemos; dejamos de consultar
+        if (remoto !== baseline.current) {
+          detectado.current = true;
           setHay(true);
         }
       } catch {
-        /* offline o version.json ausente: se reintenta en el próximo ciclo */
+        /* offline: se reintenta en el próximo ciclo */
       }
     }
 
@@ -50,7 +55,6 @@ export function useVersionCheck(): { hayActualizacion: boolean } {
       timer = window.setTimeout(loop, POLL_MS);
     }
 
-    // También al volver el foco a la pestaña (vuelve de estar minimizada).
     const onFocus = () => { if (!detectado.current) void chequear(); };
     window.addEventListener('focus', onFocus);
     loop();

@@ -2,7 +2,6 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 
 // Hash del commit desplegado. Se hornea (import.meta.env.VITE_APP_VERSION) y se
 // guarda en version.json solo como referencia de soporte ("¿en qué commit estoy?").
@@ -16,20 +15,8 @@ function appVersion(): string {
 }
 const APP_VERSION = appVersion();
 
-// Plugin que escribe dist/version.json al construir (lo sirve nginx).
-// La "versión" es una HUELLA del contenido servido: los nombres de los .js/.css,
-// que ya llevan hash de contenido de Vite. Si el bundle no cambió (p.ej. un commit
-// que solo toca el manual o el SQL), la huella es idéntica y NO se avisa nada.
-// Solo cuando cambia el JS/CSS que corre el navegador, la huella cambia → aviso.
-const versionJsonPlugin = {
-  name: 'mgg-version-json',
-  generateBundle(_options: unknown, bundle: Record<string, unknown>) {
-    const files = Object.keys(bundle).filter((f) => /\.(js|css)$/.test(f)).sort();
-    const fingerprint = createHash('sha256').update(files.join('\n')).digest('hex').slice(0, 12);
-    // @ts-expect-error this.emitFile existe en el contexto de Rollup
-    this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ version: fingerprint, commit: APP_VERSION }) });
-  },
-};
+// `version.json` dejó de emitirse públicamente por seguridad (15/12/2026):
+// la detección de despliegue compara la huella del bundle en index.html.
 
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? (process.env.VITE_BASE_PATH ?? '/proyecto/') : '/',
@@ -38,7 +25,6 @@ export default defineConfig(({ command }) => ({
   },
   plugins: [
     react(),
-    versionJsonPlugin,
     {
       name: 'mgg-html-transform',
       transformIndexHtml(html: string) {
