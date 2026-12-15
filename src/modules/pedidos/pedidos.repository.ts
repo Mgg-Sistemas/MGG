@@ -78,9 +78,6 @@ async function assertAdmin(accion: string): Promise<void> {
   const email = auth.user?.email?.trim().toLowerCase();
   if (!uid) throw new Error('Sesión no válida. Volvé a iniciar sesión.');
 
-  if (email && (email === 'mineralgroupguayanaca@gmail.com' || email === 'jhzgcontabilidad@gmail.com')) {
-    return;
-  }
   if (email && autorizadoPara(email, 'oc') === true) {
     return;
   }

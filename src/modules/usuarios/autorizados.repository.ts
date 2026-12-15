@@ -42,21 +42,17 @@ export function useAutorizados(): UsuarioAutorizado[] | null {
   return lista;
 }
 
-/** Hook reactivo para verificar si el usuario actual puede aprobar OC o Salidas. */
+/** Hook reactivo para verificar si el usuario actual puede aprobar OC o Salidas.
+ *  Solo cuentan los usuarios que figuran activos en la lista `usuarios_autorizados`
+ *  (el rol admin ya no aprueba por sí solo si no está en la lista). */
 export function useAutorizacionAprobar(
   emailOrId?: string | null,
-  role?: string | null,
+  _role?: string | null,
 ): { aprobarOc: boolean; aprobarSalidas: boolean; cargando: boolean } {
   const lista = useAutorizados();
   const { user } = useSession();
 
-  const r = (role ?? '').trim().toLowerCase();
-  if (r === 'admin' || r === 'administrador') {
-    return { aprobarOc: true, aprobarSalidas: true, cargando: false };
-  }
-
   let correo = (emailOrId ?? '').trim().toLowerCase();
-  // Si no parece un correo (no tiene '@') o viene vacío, usamos el email de la sesión
   if (!correo.includes('@') && user?.email) {
     correo = user.email.trim().toLowerCase();
   }
@@ -65,18 +61,16 @@ export function useAutorizacionAprobar(
     return { aprobarOc: false, aprobarSalidas: false, cargando: lista === null };
   }
 
+  if (lista === null) {
+    return { aprobarOc: false, aprobarSalidas: false, cargando: true };
+  }
+
   const oc = autorizadoPara(correo, 'oc', lista);
   const sal = autorizadoPara(correo, 'salidas', lista);
 
-  const defaultOc = correo === 'jhzgcontabilidad@gmail.com' || correo === 'mineralgroupguayanaca@gmail.com';
-  const defaultSal = correo === 'jhzgcontabilidad@gmail.com' || correo === 'mineralgroupguayanaca@gmail.com';
-
-  if (lista === null) {
-    return { aprobarOc: defaultOc, aprobarSalidas: defaultSal, cargando: true };
-  }
   return {
-    aprobarOc: oc === true || defaultOc,
-    aprobarSalidas: sal === true || defaultSal,
+    aprobarOc: oc === true,
+    aprobarSalidas: sal === true,
     cargando: false,
   };
 }
