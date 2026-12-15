@@ -53,7 +53,17 @@ type ModalState =
   | { kind: 'gestionar' }
   | { kind: 'eliminar'; role: CustomRole };
 
-export function RolesPermisosPanel({ readOnly = false, onRolesChanged }: { readOnly?: boolean; onRolesChanged?: () => void } = {}) {
+export function RolesPermisosPanel({
+  readOnly = false,
+  onRolesChanged,
+  initialRol = null,
+  onVolverRolInicial,
+}: {
+  readOnly?: boolean;
+  onRolesChanged?: () => void;
+  initialRol?: RoleKey | null;
+  onVolverRolInicial?: () => void;
+} = {}) {
   const { user } = useSession();
   const { isAdmin } = usePermissions();
   const [roles, setRoles] = useState<CustomRole[]>([]);
@@ -64,7 +74,7 @@ export function RolesPermisosPanel({ readOnly = false, onRolesChanged }: { readO
   const [autoEstado, setAutoEstado] = useState<'idle' | 'guardando' | 'guardado' | 'error'>('idle');
   const [modal, setModal] = useState<ModalState>({ kind: 'none' });
   const [buscarRol, setBuscarRol] = useState('');
-  const [rolAbierto, setRolAbierto] = useState<RoleKey | null>(null);
+  const [rolAbierto, setRolAbierto] = useState<RoleKey | null>(initialRol);
 
   const guardandoRef = useRef(0);
   const refrescarAlTerminar = useRef(false);
@@ -215,7 +225,13 @@ export function RolesPermisosPanel({ readOnly = false, onRolesChanged }: { readO
           readOnly={readOnly}
           bloqueado={rolSel.key === 'admin' && !isAdmin}
           autoEstado={autoEstado}
-          onVolver={() => setRolAbierto(null)}
+          onVolver={() => {
+            if (initialRol && onVolverRolInicial) {
+              onVolverRolInicial();
+            } else {
+              setRolAbierto(null);
+            }
+          }}
           onToggle={(mod, field) => togglePerm(rolSel.key, mod, field)}
           onToggleTelefono={(v) => cambiarVistaTelefono(rolSel.key, v)}
           onSoloTelefono={(val) => void cambiarSoloTelefono(rolSel.key, val)}

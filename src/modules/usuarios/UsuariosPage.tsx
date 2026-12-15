@@ -86,6 +86,7 @@ export function UsuariosPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
+  const [rolPermisosUsuario, setRolPermisosUsuario] = useState<Usuario | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -478,9 +479,31 @@ export function UsuariosPage() {
             })
           }
           onEdit={() => setModal({ kind: 'edit', usuario: modal.usuario })}
+          onEditarPermisosRol={() => setRolPermisosUsuario(modal.usuario)}
+          canEditPermisos={canFull}
           onArchivar={() => setModal({ kind: 'archivar-confirm', usuario: modal.usuario })}
           onRestaurar={() => setModal({ kind: 'restaurar-confirm', usuario: modal.usuario })}
         />
+      )}
+
+      {rolPermisosUsuario && (
+        <Modal
+          title={`Permisos del rol · ${labelRol(rolPermisosUsuario.role)}`}
+          size="xl"
+          onClose={() => setRolPermisosUsuario(null)}
+          footer={
+            <button type="button" className="btn btn-primary" onClick={() => setRolPermisosUsuario(null)}>
+              Listo
+            </button>
+          }
+        >
+          <RolesPermisosPanel
+            initialRol={rolPermisosUsuario.role}
+            onVolverRolInicial={() => setRolPermisosUsuario(null)}
+            readOnly={!canFull}
+            onRolesChanged={refresh}
+          />
+        </Modal>
       )}
 
       {modal.kind === 'archivar-confirm' && (
@@ -1303,10 +1326,12 @@ interface UsuarioDetailModalProps {
   onDesbloquear: () => void;
   onToggleEstado: () => void;
   onEdit: () => void;
+  onEditarPermisosRol: () => void;
+  canEditPermisos: boolean;
   onArchivar: () => void;
   onRestaurar: () => void;
 }
-function UsuarioDetailModal({ usuario, onClose, onResetClave, onDesbloquear, onToggleEstado, onEdit, onArchivar, onRestaurar }: UsuarioDetailModalProps) {
+function UsuarioDetailModal({ usuario, onClose, onResetClave, onDesbloquear, onToggleEstado, onEdit, onEditarPermisosRol, canEditPermisos, onArchivar, onRestaurar }: UsuarioDetailModalProps) {
   const isActive = usuario.estado === 'activo';
   const archivado = estaArchivado(usuario);
   return (
@@ -1374,7 +1399,17 @@ function UsuarioDetailModal({ usuario, onClose, onResetClave, onDesbloquear, onT
       </div>
       <div className="detail-row">
         <div className="k">Rol</div>
-        <div className="v">{labelRol(usuario.role)}</div>
+        <div className="v" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
+          <span>{labelRol(usuario.role)}</span>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={onEditarPermisosRol}
+            title="Ver o modificar los permisos de este rol sin salir de la ficha"
+          >
+            {canEditPermisos ? '🛡 Modificar permisos del rol' : '🛡 Ver permisos del rol'}
+          </button>
+        </div>
       </div>
       <div className="detail-row">
         <div className="k">Almacenes asignados</div>

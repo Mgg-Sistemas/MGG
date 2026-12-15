@@ -12,8 +12,9 @@
    Es presentación: cada casilla sigue llamando exactamente al
    mismo manejador de antes, con la misma clave de módulo.
    ============================================================ */
-import { useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 import { VISTAS_TELEFONO } from '@/modules/auth/vistasTelefono';
+import { norm } from '@/shared/lib/texto';
 import type { CustomRole } from './roles.repository';
 import {
   MODULES,
@@ -71,8 +72,31 @@ export function RolFicha({
 }: Props) {
   const [tema, setTema] = useState<Tema>('modulos');
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set(['mineral']));
+  const [buscarModulo, setBuscarModulo] = useState('');
   const grupos = gruposConTodos();
   const noEditable = readOnly || bloqueado;
+
+  const qMod = norm(buscarModulo);
+  const gruposVisibles = useMemo(() => {
+    if (!qMod) return grupos;
+    return grupos
+      .map((g) => {
+        const coincideGrupo = norm(g.label).includes(qMod) || norm(g.resumen).includes(qMod);
+        const modulosFiltrados = coincideGrupo
+          ? g.modulos
+          : g.modulos.filter((k) => {
+              const info = INFO_MODULO.get(k);
+              return norm(info?.label ?? k).includes(qMod) || norm(k).includes(qMod);
+            });
+        return { ...g, modulos: modulosFiltrados };
+      })
+      .filter((g) => g.modulos.length > 0);
+  }, [grupos, qMod]);
+
+  const totalCoincidencias = useMemo(
+    () => gruposVisibles.reduce((acc, g) => acc + g.modulos.length, 0),
+    [gruposVisibles],
+  );
 
   const alternarGrupo = (key: string) => {
     setAbiertos((prev) => {
@@ -154,15 +178,61 @@ export function RolFicha({
 
       {tema === 'modulos' && (
         <div>
-          <div className="perm-barra">
-            <span className="muted" style={{ fontSize: '.75rem' }}>{MODULES.length} módulos en {grupos.length} grupos</span>
+          <div className="perm-barra" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.65rem' }}>
+            <div style={{ display: 'flex', gap: '.45rem', alignItems: 'center', flex: '1 1 260px', flexWrap: 'wrap' }}>
+              <input
+                type="search"
+                className="input"
+                style={{ maxWidth: 340, flex: '1 1 220px' }}
+                value={buscarModulo}
+                onChange={(e) => setBuscarModulo(e.target.value)}
+                placeholder="🔍 Buscar módulo específico (ej. retenciones, compras, rrhh)…"
+                aria-label="Buscar módulo en el rol"
+              />
+              {buscarModulo && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setBuscarModulo('')}>
+                  ✕ Limpiar
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <span className="muted" style={{ fontSize: '.76rem' }}>
+                {qMod
+                  ? `${totalCoincidencias} módulo(s) encontrado(s)`
+                  : `${MODULES.length} módulos en ${grupos.length} grupos`}
+              </span>
+              {!qMod && (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ fontSize: '.74rem', padding: '.2rem .5rem' }}
+                    onClick={() => setAbiertos(new Set(grupos.map((g) => g.key)))}
+                  >
+                    Expandir todo
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-ghost"
+                    style={{ fontSize: '.74rem', padding: '.2rem .5rem' }}
+                    onClick={() => setAbiertos(new Set())}
+                  >
+                    Contraer todo
+                  </button>
+                </>
+              )}
+            </div>
           </div>
           <p className="perm-nota" style={{ margin: '0 0 .75rem' }}>
             Full control incluye lectura y escritura: al marcarlo se marcan las dos.
           </p>
 
-          {grupos.map((g) => {
-            const abierto = abiertos.has(g.key);
+          {gruposVisibles.length === 0 ? (
+            <div className="card muted" style={{ padding: '1rem', fontSize: '.86rem' }}>
+              Ningún módulo coincide con «{buscarModulo}».
+            </div>
+          ) : gruposVisibles.map((g) => {
+            const abierto = qMod ? true : abiertos.has(g.key);
             const conAcceso = alcanceDeGrupo(permisos, g.modulos);
             return (
               <div className="perm-grupo" key={g.key}>
