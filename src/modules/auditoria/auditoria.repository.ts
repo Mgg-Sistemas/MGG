@@ -284,7 +284,7 @@ export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEve
     if (f.tabla && r.tabla !== f.tabla) continue;
     const email = r.actor?.trim() || null;
     const claveUsuario = (email || r.actor_name?.trim() || '—sistema—').toLowerCase();
-    const etiqueta = [r.accion?.trim(), r.detalle?.trim()].filter(Boolean).join(' · ') || null;
+    const etiqueta = r.detalle?.trim() || null;
     out.push({
       id: i + 1,
       at: r.ts,
@@ -309,6 +309,9 @@ export function eventosPorUsuario(evs: AuditoriaEvento[]): ConteoUsuario[] {
   for (const e of evs) {
     const key = e.user_id ?? '—sistema—';
     const cur = m.get(key) ?? { user_id: key, nombre: e.nombre || e.email || 'Sistema', email: e.email || '', eventos: 0 };
+    if (e.nombre && !e.nombre.includes('@') && (!cur.nombre || cur.nombre.includes('@'))) {
+      cur.nombre = e.nombre;
+    }
     cur.eventos += 1;
     m.set(key, cur);
   }

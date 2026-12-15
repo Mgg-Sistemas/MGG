@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import { supabase } from '@/shared/lib/supabase';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { toast } from '@/shared/ui/Toast';
@@ -79,12 +80,34 @@ export function AuditoriaPage() {
   const cargar = useCallback(async (silencioso = false) => {
     if (!silencioso) setLoading(true);
     try {
-      const [ses, con, evs] = await Promise.all([
+      const [ses, con, evs, usRes] = await Promise.all([
         listSesiones(d, h).catch(() => [] as SesionRow[]),
         usuariosConectados().catch(() => [] as SesionRow[]),
         listEventos({ desde: d, hasta: h, limit: 4000 }).catch(() => [] as AuditoriaEvento[]),
+        supabase.from('usuarios').select('email, nombre, apellido').then((r) => r.data ?? [], () => []),
       ]);
-      setSesiones(ses); setConectados(con); setEventos(evs);
+      const nombresPorEmail = new Map<string, string>();
+      for (const u of usRes as { email?: string | null; nombre?: string | null; apellido?: string | null }[]) {
+        const em = (u.email ?? '').trim().toLowerCase();
+        const nom = [u.nombre, u.apellido].map((x) => (x ?? '').trim()).filter(Boolean).join(' ');
+        if (em && nom) nombresPorEmail.set(em, nom);
+      }
+      for (const s of [...ses, ...con]) {
+        const em = (s.email ?? '').trim().toLowerCase();
+        const nom = (s.nombre ?? '').trim();
+        if (em && nom && !nom.includes('@') && !nombresPorEmail.has(em)) {
+          nombresPorEmail.set(em, nom);
+        }
+      }
+      const resolverNombre = (email?: string | null, actual?: string | null) => {
+        const em = (email ?? '').trim().toLowerCase();
+        const nom = (actual ?? '').trim();
+        if (nom && !nom.includes('@') && nom !== '—') return nom;
+        return (em ? nombresPorEmail.get(em) : undefined) || nom || email || 'Sistema';
+      };
+      setSesiones(ses.map((s) => ({ ...s, nombre: resolverNombre(s.email, s.nombre) })));
+      setConectados(con.map((s) => ({ ...s, nombre: resolverNombre(s.email, s.nombre) })));
+      setEventos(evs.map((e) => ({ ...e, nombre: resolverNombre(e.email, e.nombre) })));
     } catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cargar la auditoría', 'error'); }
     finally { setLoading(false); }
   }, [d, h]);
@@ -115,32 +138,55 @@ export function AuditoriaPage() {
   useEffect(() => () => { if (temporizador.current) clearTimeout(temporizador.current); }, []);
 
   const { opcionesUsuarios, labelPorUsuario, usuarioPorLabel } = useMemo(() => {
-    const map = new Map<string, string>();
+    const todos = new Map<string, string>();
     for (const s of sesiones) {
       const lbl = s.email ? `${s.nombre || s.email} (${s.email})` : (s.nombre || 'Usuario');
-      map.set(s.user_id, lbl);
+      todos.set(s.user_id, lbl);
     }
     for (const e of eventos) {
       const k = e.user_id ?? '—sistema—';
-      if (!map.has(k)) {
+      if (!todos.has(k)) {
         const nom = e.nombre || e.email || 'Sistema';
-        map.set(k, e.email && e.nombre ? `${nom} (${e.email})` : nom);
+        todos.set(k, e.email && e.nombre ? `${nom} (${e.email})` : nom);
+      }
+    }
+    const hayOtroFiltro = modulosFiltro.length > 0 || accionesFiltro.length > 0 || textoFiltro.trim().length > 0;
+    const disponibles = new Map<string, string>();
+    if (!hayOtroFiltro) {
+      for (const [k, lbl] of todos.entries()) disponibles.set(k, lbl);
+    } else {
+      const evs = filtrarEventosAuditoria(eventos, {
+        modulos: modulosFiltro,
+        acciones: accionesFiltro,
+        texto: textoFiltro,
+      });
+      for (const e of evs) {
+        const k = e.user_id ?? '—sistema—';
+        if (todos.has(k)) disponibles.set(k, todos.get(k)!);
+      }
+      for (const k of usuariosFiltro) {
+        if (todos.has(k)) disponibles.set(k, todos.get(k)!);
       }
     }
     const rev = new Map<string, string>();
-    for (const [k, lbl] of map.entries()) rev.set(lbl, k);
+    for (const [k, lbl] of todos.entries()) rev.set(lbl, k);
     return {
-      opcionesUsuarios: Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'es')),
-      labelPorUsuario: map,
+      opcionesUsuarios: Array.from(disponibles.values()).sort((a, b) => a.localeCompare(b, 'es')),
+      labelPorUsuario: todos,
       usuarioPorLabel: rev,
     };
-  }, [sesiones, eventos]);
+  }, [sesiones, eventos, modulosFiltro, accionesFiltro, textoFiltro, usuariosFiltro]);
 
   const opcionesModulos = useMemo<string[]>(() => {
-    const set = new Set<string>();
-    for (const e of eventos) set.add(moduloDe(e.tabla).modulo);
+    const evs = filtrarEventosAuditoria(eventos, {
+      usuarios: usuariosFiltro,
+      acciones: accionesFiltro,
+      texto: textoFiltro,
+    });
+    const set = new Set<string>(modulosFiltro);
+    for (const e of evs) set.add(moduloDe(e.tabla).modulo);
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [eventos]);
+  }, [eventos, usuariosFiltro, accionesFiltro, textoFiltro, modulosFiltro]);
 
   const hayFiltrosActivos = usuariosFiltro.length > 0 || modulosFiltro.length > 0 || accionesFiltro.length > 0 || textoFiltro.trim().length > 0;
 

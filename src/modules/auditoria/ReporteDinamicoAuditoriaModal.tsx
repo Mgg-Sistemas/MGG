@@ -3,8 +3,17 @@ import { Modal } from '@/shared/ui/Modal';
 import { SearchMultiSelect } from '@/shared/ui/SearchMultiSelect';
 import { toast } from '@/shared/ui/Toast';
 import { fmtDuracion, type SesionRow } from '@/modules/usuarios/actividadUsuarios';
-import { moduloDe, type AuditoriaEvento } from './auditoria.repository';
-import { descargarAuditoriaDinamicaPdf } from './auditoriaPdf';
+import {
+  eventosPorModulo,
+  eventosPorUsuario,
+  moduloDe,
+  type AuditoriaEvento,
+} from './auditoria.repository';
+import {
+  descargarAuditoriaDinamicaPdf,
+  type PresentacionReporteAuditoria,
+} from './auditoriaPdf';
+import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
 import {
   COLUMNAS_DEFECTO_POR_MODO,
   COLUMNAS_POR_MODO,
@@ -43,6 +52,7 @@ export function ReporteDinamicoAuditoriaModal({
   onClose,
 }: Props) {
   const [modo, setModo] = useState<ModoReporteAuditoria>('detallado');
+  const [presentacion, setPresentacion] = useState<PresentacionReporteAuditoria>('combinado');
   const [usuariosSel, setUsuariosSel] = useState<string[]>(usuariosIniciales);
   const [modulosSel, setModulosSel] = useState<string[]>(modulosIniciales);
   const [accionesSel, setAccionesSel] = useState<AccionAuditoria[]>(accionesIniciales);
@@ -54,38 +64,69 @@ export function ReporteDinamicoAuditoriaModal({
   const [exportando, setExportando] = useState(false);
 
   const { opcionesUsuarios, labelPorUsuario, usuarioPorLabel } = useMemo(() => {
-    const map = new Map<string, string>();
+    const todos = new Map<string, string>();
     for (const s of sesiones) {
       const lbl = s.email ? `${s.nombre || s.email} (${s.email})` : (s.nombre || 'Usuario');
-      map.set(s.user_id, lbl);
+      todos.set(s.user_id, lbl);
     }
     for (const e of eventos) {
       const k = e.user_id ?? '—sistema—';
-      if (!map.has(k)) {
+      if (!todos.has(k)) {
         const nom = e.nombre || e.email || 'Sistema';
-        map.set(k, e.email && e.nombre ? `${nom} (${e.email})` : nom);
+        todos.set(k, e.email && e.nombre ? `${nom} (${e.email})` : nom);
+      }
+    }
+    const hayOtroFiltro = modulosSel.length > 0 || tablasSel.length > 0 || accionesSel.length > 0 || texto.trim().length > 0;
+    const disponibles = new Map<string, string>();
+    if (!hayOtroFiltro) {
+      for (const [k, lbl] of todos.entries()) disponibles.set(k, lbl);
+    } else {
+      const evs = filtrarEventosAuditoria(eventos, {
+        modulos: modulosSel,
+        tablas: tablasSel,
+        acciones: accionesSel,
+        texto,
+      });
+      for (const e of evs) {
+        const k = e.user_id ?? '—sistema—';
+        if (todos.has(k)) disponibles.set(k, todos.get(k)!);
+      }
+      for (const k of usuariosSel) {
+        if (todos.has(k)) disponibles.set(k, todos.get(k)!);
       }
     }
     const rev = new Map<string, string>();
-    for (const [k, lbl] of map.entries()) rev.set(lbl, k);
+    for (const [k, lbl] of todos.entries()) rev.set(lbl, k);
     return {
-      opcionesUsuarios: Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'es')),
-      labelPorUsuario: map,
+      opcionesUsuarios: Array.from(disponibles.values()).sort((a, b) => a.localeCompare(b, 'es')),
+      labelPorUsuario: todos,
       usuarioPorLabel: rev,
     };
-  }, [eventos, sesiones]);
+  }, [eventos, sesiones, modulosSel, tablasSel, accionesSel, texto, usuariosSel]);
 
   const opcionesModulos = useMemo<string[]>(() => {
-    const set = new Set<string>();
-    for (const e of eventos) set.add(moduloDe(e.tabla).modulo);
+    const evs = filtrarEventosAuditoria(eventos, {
+      usuarios: usuariosSel,
+      tablas: tablasSel,
+      acciones: accionesSel,
+      texto,
+    });
+    const set = new Set<string>(modulosSel);
+    for (const e of evs) set.add(moduloDe(e.tabla).modulo);
     return Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
-  }, [eventos]);
+  }, [eventos, usuariosSel, tablasSel, accionesSel, texto, modulosSel]);
 
   const opcionesTablas = useMemo<string[]>(() => {
-    const set = new Set<string>();
-    for (const e of eventos) set.add(e.tabla);
+    const evs = filtrarEventosAuditoria(eventos, {
+      usuarios: usuariosSel,
+      modulos: modulosSel,
+      acciones: accionesSel,
+      texto,
+    });
+    const set = new Set<string>(tablasSel);
+    for (const e of evs) set.add(e.tabla);
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [eventos]);
+  }, [eventos, usuariosSel, modulosSel, accionesSel, texto, tablasSel]);
 
   const eventosFiltrados = useMemo(
     () =>
@@ -105,6 +146,14 @@ export function ReporteDinamicoAuditoriaModal({
   );
 
   const resumen = useMemo(() => resumirAcciones(eventosFiltrados), [eventosFiltrados]);
+  const topUsuariosBarra = useMemo(
+    () => eventosPorUsuario(eventosFiltrados).slice(0, 5).map((u) => ({ label: u.nombre, valor: u.eventos })),
+    [eventosFiltrados],
+  );
+  const topModulosBarra = useMemo(
+    () => eventosPorModulo(eventosFiltrados).slice(0, 5).map((m) => ({ label: m.modulo, valor: m.eventos })),
+    [eventosFiltrados],
+  );
   const tiempoFiltradoMin = useMemo(
     () => sesionesFiltradas.reduce((a, s) => a + s.duracionMin, 0),
     [sesionesFiltradas],
@@ -174,7 +223,7 @@ export function ReporteDinamicoAuditoriaModal({
     try {
       await exportarAuditoriaExcel({
         titulo: `AUDITORÍA DEL SISTEMA · ${modoObj.label.toUpperCase()}`,
-        subtitulo: `GOLDEN TOUCH 1127 C.A. · ${rangoLabel}`,
+        subtitulo: `${EMPRESA_NOMBRE} · RIF ${EMPRESA_RIF} · ${rangoLabel}`,
         filtrosResumen,
         columnas: columnasVisibles,
         filas,
@@ -206,7 +255,18 @@ export function ReporteDinamicoAuditoriaModal({
         titulo: `REPORTE DE AUDITORÍA · ${modoObj.label.toUpperCase()}`,
         rango: rangoLabel,
         filtrosResumen,
+        presentacion,
         kpisTexto: `Registros: ${filas.length}  ·  Acciones: ${resumen.total} (Creó ${resumen.creaciones} / Editó ${resumen.ediciones} / Eliminó ${resumen.eliminaciones})  ·  Usuarios: ${resumen.usuariosDistintos}  ·  ${resumen.usuariosDistintos > 1 ? `Tiempo acumulado (${resumen.usuariosDistintos} usuarios)` : 'Tiempo conectado'}: ${fmtDuracion(tiempoFiltradoMin)}`,
+        kpisTarjetas: [
+          { label: 'Acciones / Registros', valor: `${resumen.total}`, detalle: `${filas.length} fila(s) en el reporte` },
+          { label: 'Distribución', valor: `${resumen.creaciones}C · ${resumen.ediciones}E · ${resumen.eliminaciones}B`, detalle: 'Creó · Editó · Eliminó' },
+          { label: 'Usuarios / Módulos', valor: `${resumen.usuariosDistintos} u. · ${resumen.modulosDistintos} m.`, detalle: 'Con actividad filtrada' },
+          { label: 'Tiempo conectado', valor: fmtDuracion(tiempoFiltradoMin), detalle: `${sesionesFiltradas.length} sesión(es)` },
+        ],
+        resumenBarras: [
+          { titulo: 'Top Usuarios', items: topUsuariosBarra },
+          { titulo: 'Top Módulos', items: topModulosBarra },
+        ],
         columnas: columnasVisibles,
         filas,
         nombreArchivo: `${nombreBase}.pdf`,
@@ -224,8 +284,6 @@ export function ReporteDinamicoAuditoriaModal({
     <Modal
       title="📊 Reporte dinámico de Auditoría"
       size="xl"
-      compact
-      style={{ width: 'min(1080px, 95vw)', maxWidth: 'min(1080px, 95vw)' }}
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: '.5rem' }}>
@@ -344,42 +402,126 @@ export function ReporteDinamicoAuditoriaModal({
           </div>
         </div>
 
-        {/* Selector de columnas */}
-        <div>
-          <div className="aud-periodo-label" style={{ marginBottom: '.3rem' }}>Columnas del reporte</div>
-          <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
-            {columnasDisponibles.map((c) => {
-              const checked = columnasActivasKeys.includes(c.key);
-              return (
-                <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.28rem', fontSize: '.78rem', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={checked} onChange={() => toggleColumna(c.key)} />
-                  <span>{c.label}</span>
-                </label>
-              );
-            })}
+        {/* Selector de presentación y columnas */}
+        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+          <div>
+            <div className="aud-periodo-label" style={{ marginBottom: '.3rem' }}>Presentación</div>
+            <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap' }}>
+              {([
+                ['combinado', '📑 Combinado'],
+                ['fichas', '🗂️ Fichas'],
+                ['tabla', '📊 Tabla'],
+              ] as const).map(([k, lbl]) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`btn btn-sm ${presentacion === k ? 'btn-primary' : ''}`}
+                  aria-pressed={presentacion === k}
+                  onClick={() => setPresentacion(k)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div style={{ flex: '1 1 360px' }}>
+            <div className="aud-periodo-label" style={{ marginBottom: '.3rem' }}>Columnas del reporte</div>
+            <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
+              {columnasDisponibles.map((c) => {
+                const checked = columnasActivasKeys.includes(c.key);
+                return (
+                  <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.28rem', fontSize: '.78rem', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={checked} onChange={() => toggleColumna(c.key)} />
+                    <span>{c.label}</span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
         </div>
 
-        {/* Resumen rápido */}
-        <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', fontSize: '.8rem' }}>
-          <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span className="badge">{resumen.total} acciones</span>
-            <span className="badge success">Creó: {resumen.creaciones}</span>
-            <span className="badge warning">Editó: {resumen.ediciones}</span>
-            <span className="badge danger">Eliminó: {resumen.eliminaciones}</span>
-            <span className="badge">{resumen.usuariosDistintos} usuario(s)</span>
-            <span className="badge">{resumen.modulosDistintos} módulo(s)</span>
-            <span className="badge">{resumen.usuariosDistintos > 1 ? `Tiempo acumulado (${resumen.usuariosDistintos} u.):` : 'Tiempo conectado:'} {fmtDuracion(tiempoFiltradoMin)}</span>
+        {/* Resumen visual inicial con membrete */}
+        <div className="card" style={{ background: 'var(--bg-2)', borderTop: '3px solid var(--primary)', padding: '.75rem', display: 'grid', gap: '.65rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.4rem' }}>
+            <div>
+              <strong style={{ fontSize: '.86rem' }}>{EMPRESA_NOMBRE}</strong>{' '}
+              <span className="muted mono" style={{ fontSize: '.75rem' }}>· RIF {EMPRESA_RIF}</span>
+            </div>
+            <span className="muted" style={{ fontSize: '.75rem' }}>
+              {modoObj.label} · {rangoLabel}
+            </span>
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.5rem' }}>
+            <div className="card" style={{ padding: '.5rem .65rem', background: 'var(--surface)' }}>
+              <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase' }}>Acciones</div>
+              <strong style={{ fontSize: '1.05rem' }}>{resumen.total}</strong>
+              <div className="muted" style={{ fontSize: '.72rem' }}>Creó {resumen.creaciones} · Editó {resumen.ediciones} · Elim. {resumen.eliminaciones}</div>
+            </div>
+            <div className="card" style={{ padding: '.5rem .65rem', background: 'var(--surface)' }}>
+              <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase' }}>Usuarios / Módulos</div>
+              <strong style={{ fontSize: '1.05rem' }}>{resumen.usuariosDistintos} u. · {resumen.modulosDistintos} m.</strong>
+              <div className="muted" style={{ fontSize: '.72rem' }}>{filas.length} fila(s) en detalle</div>
+            </div>
+            <div className="card" style={{ padding: '.5rem .65rem', background: 'var(--surface)' }}>
+              <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase' }}>Tiempo conectado</div>
+              <strong style={{ fontSize: '1.05rem' }}>{fmtDuracion(tiempoFiltradoMin)}</strong>
+              <div className="muted" style={{ fontSize: '.72rem' }}>{sesionesFiltradas.length} sesión(es)</div>
+            </div>
+          </div>
+          {(topUsuariosBarra.length > 0 || topModulosBarra.length > 0) && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '.75rem', fontSize: '.76rem' }}>
+              {[
+                { titulo: 'Top Usuarios', items: topUsuariosBarra },
+                { titulo: 'Top Módulos', items: topModulosBarra },
+              ].map((b) => {
+                const maxVal = Math.max(1, ...b.items.map((i) => i.valor));
+                return (
+                  <div key={b.titulo}>
+                    <div className="muted" style={{ fontWeight: 700, marginBottom: '.25rem', textTransform: 'uppercase', fontSize: '.7rem' }}>{b.titulo}</div>
+                    <div style={{ display: 'grid', gap: '.22rem' }}>
+                      {b.items.map((it) => (
+                        <div key={it.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(90px, 1fr) 90px 36px', gap: '.4rem', alignItems: 'center' }}>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{it.label}</span>
+                          <div style={{ height: 6, borderRadius: 4, background: 'var(--bg-1)', overflow: 'hidden' }}>
+                            <div style={{ width: `${Math.round((it.valor / maxVal) * 100)}%`, height: '100%', background: 'var(--primary)' }} />
+                          </div>
+                          <strong style={{ textAlign: 'right' }}>{it.valor}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           {modo !== 'detallado' && resumen.total > 0 && (
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setModo('detallado')}>
-              📋 Ver qué hizo cada usuario y hora ({resumen.total})
-            </button>
+            <div>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setModo('detallado')}>
+                📋 Ver qué hizo cada usuario y hora ({resumen.total})
+              </button>
+            </div>
           )}
         </div>
 
-        {/* Tabla vista previa */}
-        <div className="table-wrap" style={{ maxHeight: '360px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--r-md)' }}>
+        {/* Vista previa: Fichas (en 'fichas' o 'combinado') */}
+        {(presentacion === 'fichas' || presentacion === 'combinado') && previewFilas.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '.5rem', maxHeight: presentacion === 'fichas' ? '360px' : '220px', overflowY: 'auto' }}>
+            {(presentacion === 'fichas' ? previewFilas : previewFilas.slice(0, 6)).map((f, idx) => (
+              <div key={idx} className="card" style={{ padding: '.6rem .75rem', borderLeft: '3px solid var(--primary)', background: 'var(--surface)', fontSize: '.78rem', display: 'grid', gap: '.2rem' }}>
+                {columnasVisibles.slice(0, 6).map((c, ci) => (
+                  <div key={c.key} style={ci === 0 ? { fontWeight: 700 } : undefined}>
+                    <span className="muted">{c.label}: </span>
+                    <span>{String(f[c.key] ?? '—')}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Vista previa: Tabla (en 'tabla' o 'combinado') */}
+        {(presentacion === 'tabla' || presentacion === 'combinado') && (
+        <div className="table-wrap" style={{ maxHeight: '320px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: 'var(--r-md)' }}>
           <table className="table" style={{ fontSize: '.8rem', width: '100%' }}>
             <thead style={{ position: 'sticky', top: 0, background: 'var(--surface-2)', zIndex: 1 }}>
               <tr>
@@ -409,6 +551,7 @@ export function ReporteDinamicoAuditoriaModal({
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </Modal>
   );

@@ -416,6 +416,19 @@ input[type="week"]::-webkit-calendar-picker-indicator:hover {
   max-height: 88dvh;
 }
 body.dock-activo .modal { max-height: calc(100dvh - 6rem); }
+body .modal.modal-expandido,
+body .modal.modal-lg.modal-expandido,
+body .modal.modal-xl.modal-expandido,
+body .modal.modal-en-ventana.modal-expandido {
+  width: 96vw;
+  max-width: calc(100vw - .75rem);
+  height: 94dvh;
+  max-height: 94dvh;
+}
+body.dock-activo .modal.modal-expandido {
+  height: calc(100dvh - 5.5rem);
+  max-height: calc(100dvh - 5.5rem);
+}
 .modal > .modal-body { flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; min-height: 0; min-width: 0; box-sizing: border-box; }
 .modal > .modal-header, .modal > .modal-footer { flex: 0 0 auto; box-sizing: border-box; }
 .modal .table-wrap { overflow-x: auto; max-width: 100%; }

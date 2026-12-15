@@ -10,6 +10,7 @@
 import { previewPdf } from '@/shared/lib/reportePreview';
 import { pdfSafe } from '@/shared/lib/pdfSafe';
 import { dibujarLogoPdf } from '@/shared/lib/pdfLogo';
+import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
 
 export interface AuditoriaResumenPdfInput {
   rango: string;
@@ -47,11 +48,14 @@ async function nuevoDoc(orientacion: 'portrait' | 'landscape', titulo: string, s
   let y = MARGIN;
   if (logo) { dibujarLogoPdf(doc, logo, MARGIN, y, 44); }
   doc.setTextColor(255, 138, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(14);
-  doc.text(titulo, W / 2 + 28, y + 20, { align: 'center' });
-  doc.setTextColor(120, 120, 120); doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
-  doc.text(subtitulo, W / 2 + 28, y + 36, { align: 'center' });
+  doc.text(titulo, W / 2 + 24, y + 18, { align: 'center' });
+  doc.setTextColor(90, 90, 90); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+  doc.text(subtitulo, W / 2 + 24, y + 34, { align: 'center' });
+  doc.setDrawColor(255, 138, 0);
+  doc.setLineWidth(1.2);
+  doc.line(MARGIN, y + 48, W - MARGIN, y + 48);
   doc.setTextColor(0, 0, 0);
-  y += 52;
+  y += 58;
   return { doc, autoTable, W, MARGIN, y };
 }
 
@@ -64,7 +68,7 @@ export async function descargarAuditoriaResumenPdf(input: AuditoriaResumenPdfInp
   const { doc, autoTable, MARGIN, y } = await nuevoDoc(
     'landscape',
     'AUDITORÍA DE USUARIOS',
-    `GOLDEN TOUCH 1127 C.A. · ${input.rango} · Generado ${fecha}`,
+    `${EMPRESA_NOMBRE} · RIF ${EMPRESA_RIF} · ${input.rango} · Generado ${fecha}`,
   );
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
@@ -163,11 +167,16 @@ export async function descargarAuditoriaUsuarioPdf(input: AuditoriaUsuarioPdfInp
   previewPdf(doc, `auditoria-${slug}-${fecha}.pdf`);
 }
 
+export type PresentacionReporteAuditoria = 'combinado' | 'fichas' | 'tabla';
+
 export interface AuditoriaDinamicaPdfInput {
   titulo: string;
   rango: string;
   filtrosResumen: string;
   kpisTexto: string;
+  presentacion?: PresentacionReporteAuditoria;
+  kpisTarjetas?: { label: string; valor: string; detalle?: string }[];
+  resumenBarras?: { titulo: string; items: { label: string; valor: number }[] }[];
   columnas: { key: string; label: string; align?: 'left' | 'right' | 'center' }[];
   filas: Record<string, string | number>[];
   nombreArchivo: string;
@@ -175,35 +184,149 @@ export interface AuditoriaDinamicaPdfInput {
 
 export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfInput): Promise<void> {
   const fecha = new Date().toISOString().slice(0, 10);
-  const { doc, autoTable, MARGIN, y } = await nuevoDoc(
+  const { doc, autoTable, W, MARGIN, y } = await nuevoDoc(
     'landscape',
     pdfSafe(input.titulo),
-    `GOLDEN TOUCH 1127 C.A. · ${pdfSafe(input.rango)} · Generado ${fecha}`,
+    `${EMPRESA_NOMBRE} · RIF ${EMPRESA_RIF} · ${pdfSafe(input.rango)} · Generado ${fecha}`,
   );
 
-  doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
-  doc.text(pdfSafe(input.kpisTexto), MARGIN, y + 6);
+  const usableW = W - MARGIN * 2;
+  let curY = y;
+
+  // Resumen visual inicial (tarjetas KPI + barras comparativas)
+  if (input.kpisTarjetas?.length) {
+    const gap = 8;
+    const cardW = (usableW - gap * (input.kpisTarjetas.length - 1)) / input.kpisTarjetas.length;
+    const cardH = 42;
+    input.kpisTarjetas.forEach((k, idx) => {
+      const x = MARGIN + idx * (cardW + gap);
+      doc.setFillColor(248, 249, 251);
+      doc.setDrawColor(225, 228, 232);
+      doc.roundedRect(x, curY, cardW, cardH, 4, 4, 'FD');
+      doc.setFillColor(255, 138, 0);
+      doc.rect(x, curY, cardW, 3, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor(100, 105, 115);
+      doc.text(pdfSafe(k.label.toUpperCase()), x + 8, curY + 13);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); doc.setTextColor(25, 28, 35);
+      doc.text(pdfSafe(k.valor), x + 8, curY + 27);
+      if (k.detalle) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(115, 120, 130);
+        doc.text(pdfSafe(k.detalle), x + 8, curY + 37, { maxWidth: cardW - 14 });
+      }
+    });
+    doc.setTextColor(0, 0, 0);
+    curY += cardH + 10;
+  } else {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+    doc.text(pdfSafe(input.kpisTexto), MARGIN, curY + 6);
+    curY += 16;
+  }
+
   doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
   doc.setTextColor(95, 95, 95);
-  doc.text(pdfSafe(`Filtros: ${input.filtrosResumen}`), MARGIN, y + 19, { maxWidth: 680 });
+  doc.text(pdfSafe(`Filtros: ${input.filtrosResumen}`), MARGIN, curY + 4, { maxWidth: usableW });
   doc.setTextColor(0, 0, 0);
+  curY += 14;
 
-  const columnStyles: Record<number, { halign?: 'left' | 'right' | 'center' }> = {};
-  input.columnas.forEach((c, idx) => {
-    if (c.align) columnStyles[idx] = { halign: c.align };
-  });
+  // Mini barras visuales (Top usuarios / Top módulos)
+  const bloquesBarras = (input.resumenBarras ?? []).filter((b) => b.items.length > 0);
+  if (bloquesBarras.length > 0) {
+    const colsB = bloquesBarras.length;
+    const gapB = 14;
+    const colW = (usableW - gapB * (colsB - 1)) / colsB;
+    let maxBarBottom = curY;
+    bloquesBarras.forEach((b, bi) => {
+      const x0 = MARGIN + bi * (colW + gapB);
+      let by = curY + 8;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(50, 55, 65);
+      doc.text(pdfSafe(b.titulo.toUpperCase()), x0, by);
+      by += 10;
+      const top = b.items.slice(0, 5);
+      const maxVal = Math.max(1, ...top.map((i) => i.valor));
+      for (const it of top) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(40, 40, 40);
+        doc.text(pdfSafe(it.label).slice(0, 28), x0, by);
+        doc.setFont('helvetica', 'bold');
+        doc.text(String(it.valor), x0 + colW, by, { align: 'right' });
+        const barX = x0 + colW * 0.44;
+        const barMaxW = colW * 0.46;
+        doc.setFillColor(235, 238, 242);
+        doc.roundedRect(barX, by - 5.5, barMaxW, 5, 2, 2, 'F');
+        doc.setFillColor(255, 138, 0);
+        doc.roundedRect(barX, by - 5.5, Math.max(4, (it.valor / maxVal) * barMaxW), 5, 2, 2, 'F');
+        by += 12;
+      }
+      if (by > maxBarBottom) maxBarBottom = by;
+    });
+    doc.setTextColor(0, 0, 0);
+    curY = maxBarBottom + 4;
+  }
 
-  autoTable(doc, {
-    startY: y + 32,
-    head: [input.columnas.map((c) => pdfSafe(c.label.toUpperCase()))],
-    body: input.filas.length
-      ? input.filas.map((f) => input.columnas.map((c) => pdfSafe(String(f[c.key] ?? '—'))))
-      : [['Sin registros que coincidan con los filtros aplicados']],
-    styles: { fontSize: 7.5, cellPadding: 3.5, valign: 'top', overflow: 'linebreak' },
-    headStyles: HEAD_STYLE,
-    columnStyles,
-    margin: MARGIN,
-  });
+  const pres = input.presentacion ?? 'combinado';
+  const pageH = doc.internal.pageSize.getHeight();
+
+  // Fichas ejecutivas (en modo 'fichas' o como bloque visual en 'combinado')
+  if ((pres === 'fichas' || pres === 'combinado') && input.filas.length > 0) {
+    const limiteFichas = pres === 'fichas' ? input.filas.length : Math.min(6, input.filas.length);
+    const colF = 2;
+    const gapF = 10;
+    const fichaW = (usableW - gapF) / colF;
+    const colsFicha = input.columnas.slice(0, 5);
+    const fichaH = 18 + colsFicha.length * 10;
+    if (pres === 'combinado') {
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(60, 65, 75);
+      doc.text(`FICHAS DESTACADAS (${limiteFichas} de ${input.filas.length})`, MARGIN, curY + 6);
+      curY += 12;
+    }
+    for (let i = 0; i < limiteFichas; i += colF) {
+      if (curY + fichaH > pageH - 44) {
+        doc.addPage();
+        curY = 48;
+      }
+      for (let j = 0; j < colF && i + j < limiteFichas; j++) {
+        const f = input.filas[i + j];
+        const fx = MARGIN + j * (fichaW + gapF);
+        doc.setFillColor(252, 252, 253);
+        doc.setDrawColor(220, 224, 230);
+        doc.roundedRect(fx, curY, fichaW, fichaH, 4, 4, 'FD');
+        doc.setFillColor(255, 138, 0);
+        doc.rect(fx, curY, 3, fichaH, 'F');
+        let fy = curY + 12;
+        colsFicha.forEach((c, ci) => {
+          const val = pdfSafe(String(f[c.key] ?? '—')).slice(0, 56);
+          if (ci === 0) {
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(25, 28, 35);
+            doc.text(`${pdfSafe(c.label)}: ${val}`, fx + 8, fy, { maxWidth: fichaW - 14 });
+          } else {
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(7.2); doc.setTextColor(75, 80, 90);
+            doc.text(`${pdfSafe(c.label)}: ${val}`, fx + 8, fy, { maxWidth: fichaW - 14 });
+          }
+          fy += 10;
+        });
+      }
+      curY += fichaH + 8;
+    }
+    doc.setTextColor(0, 0, 0);
+  }
+
+  // Tabla tabular (en modo 'tabla' o 'combinado')
+  if (pres === 'tabla' || pres === 'combinado') {
+    const columnStyles: Record<number, { halign?: 'left' | 'right' | 'center' }> = {};
+    input.columnas.forEach((c, idx) => {
+      if (c.align) columnStyles[idx] = { halign: c.align };
+    });
+    autoTable(doc, {
+      startY: curY + 4,
+      head: [input.columnas.map((c) => pdfSafe(c.label.toUpperCase()))],
+      body: input.filas.length
+        ? input.filas.map((f) => input.columnas.map((c) => pdfSafe(String(f[c.key] ?? '—'))))
+        : [['Sin registros que coincidan con los filtros aplicados']],
+      styles: { fontSize: 7.5, cellPadding: 3.5, valign: 'top', overflow: 'linebreak' },
+      headStyles: HEAD_STYLE,
+      columnStyles,
+      margin: MARGIN,
+    });
+  }
 
   previewPdf(doc, input.nombreArchivo.endsWith('.pdf') ? input.nombreArchivo : `${input.nombreArchivo}.pdf`);
 }

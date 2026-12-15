@@ -253,18 +253,21 @@ export function construirFilasReporteAuditoria(
   const enr = eventos.map(enriquecerEvento);
 
   if (modo === 'detallado') {
-    return enr.map((x) => ({
-      fecha: fechaLegibleAuditoria(x.fecha),
-      hora: x.hora,
-      usuario: x.usuarioNombre,
-      correo: x.usuarioEmail || '—',
-      accion: x.accionLabel,
-      modulo: `${x.icono} ${x.modulo}`,
-      titulo: x.titulo,
-      referencia: x.referencia || '—',
-      detalle: x.detalleTexto || '—',
-      tabla: x.tabla,
-    }));
+    return enr.map((x) => {
+      const refLimpia = x.referencia && x.referencia !== x.titulo ? x.referencia : '—';
+      return {
+        fecha: fechaLegibleAuditoria(x.fecha),
+        hora: x.hora,
+        usuario: x.usuarioNombre,
+        correo: x.usuarioEmail || '—',
+        accion: x.accionLabel,
+        modulo: `${x.icono} ${x.modulo}`,
+        titulo: x.titulo,
+        referencia: refLimpia,
+        detalle: x.detalleTexto || '—',
+        tabla: x.tabla,
+      };
+    });
   }
 
   if (modo === 'usuario') {
@@ -289,6 +292,9 @@ export function construirFilasReporteAuditoria(
         sesiones: 0, min: 0, acciones: 0, creaciones: 0, ediciones: 0, eliminaciones: 0,
         modulos: new Set<string>(), ultimaAt: '',
       };
+      if (x.usuarioNombre && !x.usuarioNombre.includes('@') && (!cur.usuario || cur.usuario.includes('@'))) {
+        cur.usuario = x.usuarioNombre;
+      }
       cur.acciones += 1;
       if (x.accion === 'insert') cur.creaciones += 1;
       else if (x.accion === 'update') cur.ediciones += 1;

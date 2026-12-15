@@ -15,12 +15,15 @@ describe('ventanas de Retenciones', () => {
     expect(html).toContain('modal-en-ventana');
     expect(html).toContain('modal-lg');
     expect(html).toContain('aria-label="Minimizar"');
+    expect(html).toContain('aria-label="Pantalla completa"');
   });
   it('no cambia las ventanas de otros módulos ni las confirmaciones compactas', () => {
     vi.stubGlobal('document', { body: {} });
     const otros = renderToStaticMarkup(<Modal onClose={() => {}}>Otro módulo</Modal>);
     const confirmacion = renderToStaticMarkup(<ModalesEnVentana><Modal compact onClose={() => {}}>Confirmar</Modal></ModalesEnVentana>);
     expect(otros).not.toContain('modal-en-ventana');
+    expect(otros).toContain('aria-label="Pantalla completa"');
     expect(confirmacion).not.toContain('modal-en-ventana');
+    expect(confirmacion).not.toContain('aria-label="Pantalla completa"');
   });
 });

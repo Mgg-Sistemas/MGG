@@ -46,6 +46,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
   const id = useId();
   const padreOculto = useContext(PadreOculto);
   const [min, setMin] = useState(false);
+  const [expandido, setExpandido] = useState(false);
   const oculto = min || padreOculto;
   const titulo = title?.trim() || 'Ventana';
   const tituloAlMinimizar = useRef(titulo);
@@ -89,12 +90,23 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
   return createPortal(
     <PadreOculto.Provider value={oculto}>
       <div className={`modal-backdrop${className ? ` ${className}-backdrop` : ''}`} style={oculto ? { display: 'none' } : undefined}>
-        <div className={`modal ${compact ? 'modal-compact' : enVentana ? 'modal-en-ventana' : ''} ${sizeClass}${className ? ` ${className}` : ''}`.trim()} style={style}>
+        <div className={`modal ${compact ? 'modal-compact' : enVentana ? 'modal-en-ventana' : ''} ${sizeClass}${expandido && tam !== 'sm' ? ' modal-expandido' : ''}${className ? ` ${className}` : ''}`.trim()} style={style}>
           <div className="modal-header">
             <h3 style={{ margin: 0 }}>{title ?? ''}</h3>
             <div style={{ display: 'flex', gap: '.35rem' }}>
               {puedeMinimizar && (
                 <button type="button" className="btn btn-icon btn-ghost" onClick={onMinimizar ?? minimizarEstaVentana} title="Minimizar (queda en la barra de abajo)" aria-label="Minimizar">—</button>
+              )}
+              {tam !== 'sm' && (
+                <button
+                  type="button"
+                  className="btn btn-icon btn-ghost"
+                  onClick={() => setExpandido((v) => !v)}
+                  title={expandido ? 'Restaurar tamaño normal' : 'Ampliar a pantalla completa'}
+                  aria-label={expandido ? 'Restaurar tamaño' : 'Pantalla completa'}
+                >
+                  {expandido ? '❐' : '⛶'}
+                </button>
               )}
               <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} title="Cerrar" aria-label="Cerrar">✕</button>
             </div>
