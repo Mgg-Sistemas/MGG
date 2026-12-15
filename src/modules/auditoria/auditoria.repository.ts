@@ -266,16 +266,58 @@ function accionDesdeMgg(accion: string | null | undefined): 'insert' | 'update' 
   return 'update';
 }
 
+let _nombresCache: { at: number; porId: Map<string, string>; porEmail: Map<string, string> } | null = null;
+
+/** Mapa de nombre completo (nombre + apellido) desde `usuarios` y respaldo en `personal`. */
+export async function cargarMapaNombresCompletos(): Promise<{ porId: Map<string, string>; porEmail: Map<string, string> }> {
+  if (_nombresCache && Date.now() - _nombresCache.at < 60_000) {
+    return { porId: _nombresCache.porId, porEmail: _nombresCache.porEmail };
+  }
+  const porId = new Map<string, string>();
+  const porEmail = new Map<string, string>();
+  try {
+    const [{ data: us }, { data: pe }] = await Promise.all([
+      supabase.from('usuarios').select('id, email, nombre, apellido'),
+      supabase.from('personal').select('correo, nombre, apellido'),
+    ]);
+    const personalPorEmail = new Map<string, string>();
+    for (const p of (pe ?? []) as Array<{ correo?: string | null; nombre?: string | null; apellido?: string | null }>) {
+      const c = (p.correo ?? '').trim().toLowerCase();
+      const full = `${p.nombre ?? ''} ${p.apellido ?? ''}`.replace(/\s+/g, ' ').trim();
+      if (c && full) personalPorEmail.set(c, full);
+    }
+    for (const u of (us ?? []) as Array<{ id: string; email?: string | null; nombre?: string | null; apellido?: string | null }>) {
+      const em = (u.email ?? '').trim().toLowerCase();
+      const uFull = `${u.nombre ?? ''} ${u.apellido ?? ''}`.replace(/\s+/g, ' ').trim();
+      const tieneApellido = Boolean((u.apellido ?? '').trim());
+      const pFull = em ? personalPorEmail.get(em) : undefined;
+      const elegido = tieneApellido ? uFull : (pFull && pFull.length > uFull.length ? pFull : uFull);
+      if (elegido) {
+        porId.set(u.id, elegido);
+        if (em) porEmail.set(em, elegido);
+      }
+    }
+    for (const [em, full] of personalPorEmail.entries()) {
+      if (!porEmail.has(em)) porEmail.set(em, full);
+    }
+  } catch { /* sin permiso o sin red */ }
+  _nombresCache = { at: Date.now(), porId, porEmail };
+  return { porId, porEmail };
+}
+
 /** Lista eventos de auditoría desde la RPC `auditoria_actividad` de MGG (más recientes primero). */
 export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEvento[]> {
   const desde = f.desde ? `${f.desde}T00:00:00` : '2020-01-01T00:00:00';
   const hasta = f.hasta ? `${f.hasta}T23:59:59.999` : `${new Date().toLocaleDateString('en-CA')}T23:59:59.999`;
-  const { data, error } = await supabase.rpc('auditoria_actividad', {
-    p_desde: desde,
-    p_hasta: hasta,
-    p_actor: f.userId?.trim() || null,
-    p_limit: f.limit ?? 8000,
-  });
+  const [{ data, error }, nombres] = await Promise.all([
+    supabase.rpc('auditoria_actividad', {
+      p_desde: desde,
+      p_hasta: hasta,
+      p_actor: f.userId?.trim() || null,
+      p_limit: f.limit ?? 8000,
+    }),
+    cargarMapaNombresCompletos(),
+  ]);
   if (error) throw error;
   const rows = (data ?? []) as ActividadRpcRow[];
   const out: AuditoriaEvento[] = [];
@@ -285,12 +327,13 @@ export async function listEventos(f: AuditoriaFiltro = {}): Promise<AuditoriaEve
     const email = r.actor?.trim() || null;
     const claveUsuario = (email || r.actor_name?.trim() || '—sistema—').toLowerCase();
     const etiqueta = r.detalle?.trim() || null;
+    const full = email ? nombres.porEmail.get(email.toLowerCase()) : undefined;
     out.push({
       id: i + 1,
       at: r.ts,
       user_id: claveUsuario,
       email,
-      nombre: r.actor_name?.trim() || email || 'Sistema',
+      nombre: full || r.actor_name?.trim() || email || 'Sistema',
       tabla: r.tabla,
       accion: accionDesdeMgg(r.accion),
       entidad_id: null,
