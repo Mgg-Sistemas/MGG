@@ -584,14 +584,26 @@ export function ReporteDinamicoAuditoriaModal({
                         <span className="badge danger">Eliminó: {t.eliminaciones}</span>
                         <span className="badge">{t.sesiones} ses. · {t.tiempo}</span>
                       </div>
-                      <div style={{ fontSize: '.74rem' }}>
-                        <span className="muted" style={{ fontWeight: 600 }}>Módulos: </span>
-                        <span>{t.modulosResumen}</span>
-                      </div>
-                      {t.accionesRecientes.length > 0 && (
-                        <ul style={{ margin: 0, paddingLeft: '1rem', display: 'grid', gap: '.2rem', fontSize: '.74rem' }}>
-                          {t.accionesRecientes.map((a, idx) => <li key={idx}>{a}</li>)}
-                        </ul>
+                      {t.modulosDetalle.length > 0 ? (
+                        <div style={{ display: 'grid', gap: '.3rem', marginTop: '.15rem' }}>
+                          {t.modulosDetalle.slice(0, 8).map((m) => {
+                            const maxMod = t.modulosDetalle[0]?.total || 1;
+                            const pct = Math.max(8, Math.round((m.total / maxMod) * 100));
+                            return (
+                              <div key={m.modulo} style={{ display: 'grid', gridTemplateColumns: 'minmax(110px, 1.2fr) 2fr auto', alignItems: 'center', gap: '.5rem', fontSize: '.74rem' }}>
+                                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={m.modulo}>
+                                  {m.icono} {m.modulo}
+                                </span>
+                                <div style={{ height: '9px', borderRadius: '999px', background: 'rgba(148,163,184,0.16)', overflow: 'hidden', border: '1px solid rgba(148,163,184,0.2)' }}>
+                                  <div style={{ width: `${pct}%`, height: '100%', borderRadius: '999px', background: 'linear-gradient(90deg, #f59e0b, #fde047)' }} />
+                                </div>
+                                <span className="mono" style={{ fontWeight: 700, minWidth: '24px', textAlign: 'right' }}>{m.total}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div className="muted" style={{ fontSize: '.74rem' }}>Sin acciones registradas en módulos.</div>
                       )}
                     </div>
                   ))

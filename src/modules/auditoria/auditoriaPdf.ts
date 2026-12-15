@@ -286,9 +286,9 @@ export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfI
       let rowMaxH = 0;
 
       for (const t of tarjetas) {
-        const lineasMod = doc.splitTextToSize(pdfSafe(`Modulos: ${t.modulosResumen}`), fichaW - 18) as string[];
-        const lineasAct = t.accionesRecientes.flatMap((a) => doc.splitTextToSize(pdfSafe(`• ${a}`), fichaW - 18) as string[]);
-        const h = Math.max(64, 42 + lineasMod.length * 9 + Math.max(1, lineasAct.length) * 8.8);
+        const mods = t.modulosDetalle.slice(0, 7);
+        const maxMod = mods[0]?.total || 1;
+        const h = Math.max(58, 38 + Math.max(1, mods.length) * 12);
         if (colIdx === 0 && curY + h > pageH - 44) {
           doc.addPage();
           curY = 48;
@@ -313,15 +313,26 @@ export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfI
           { maxWidth: fichaW - 16 },
         );
 
-        let fy = curY + 34;
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(6.8); doc.setTextColor(51, 65, 85);
-        doc.text(lineasMod, fx + 9, fy);
-        fy += lineasMod.length * 9 + 2;
-
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(30, 41, 59);
-        if (lineasAct.length > 0) {
-          doc.text(lineasAct, fx + 9, fy);
+        let fy = curY + 35;
+        if (mods.length > 0) {
+          const labelW = 105;
+          const numW = 24;
+          const barX = fx + 9 + labelW;
+          const barMaxW = Math.max(40, fichaW - 18 - labelW - numW);
+          for (const m of mods) {
+            doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(30, 41, 59);
+            doc.text(pdfSafe(m.modulo).slice(0, 22), fx + 9, fy);
+            doc.setFillColor(232, 236, 242);
+            doc.roundedRect(barX, fy - 5.5, barMaxW, 6, 3, 3, 'F');
+            doc.setFillColor(245, 158, 11);
+            const wBar = Math.max(6, (m.total / maxMod) * barMaxW);
+            doc.roundedRect(barX, fy - 5.5, wBar, 6, 3, 3, 'F');
+            doc.setFont('helvetica', 'bold'); doc.setTextColor(25, 28, 35);
+            doc.text(String(m.total), fx + fichaW - 8, fy, { align: 'right' });
+            fy += 12;
+          }
         } else {
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(100, 116, 139);
           doc.text('Sin acciones registradas en el rango.', fx + 9, fy);
         }
 

@@ -475,6 +475,7 @@ export interface TarjetaUsuarioAuditoria {
   ediciones: number;
   eliminaciones: number;
   modulosResumen: string;
+  modulosDetalle: Array<{ modulo: string; icono: string; total: number }>;
   accionesRecientes: string[];
 }
 
@@ -493,7 +494,7 @@ export function construirTarjetasUsuariosAuditoria(
     creaciones: number;
     ediciones: number;
     eliminaciones: number;
-    modulos: Map<string, number>;
+    modulos: Map<string, { icono: string; total: number }>;
     recientes: string[];
   }>();
 
@@ -508,7 +509,7 @@ export function construirTarjetasUsuariosAuditoria(
       creaciones: 0,
       ediciones: 0,
       eliminaciones: 0,
-      modulos: new Map<string, number>(),
+      modulos: new Map<string, { icono: string; total: number }>(),
       recientes: [],
     };
     cur.sesiones += 1;
@@ -527,17 +528,18 @@ export function construirTarjetasUsuariosAuditoria(
       creaciones: 0,
       ediciones: 0,
       eliminaciones: 0,
-      modulos: new Map<string, number>(),
+      modulos: new Map<string, { icono: string; total: number }>(),
       recientes: [],
     };
     cur.acciones += 1;
     if (x.accion === 'insert') cur.creaciones += 1;
     else if (x.accion === 'update') cur.ediciones += 1;
     else if (x.accion === 'delete') cur.eliminaciones += 1;
-    cur.modulos.set(x.modulo, (cur.modulos.get(x.modulo) ?? 0) + 1);
-    if (cur.recientes.length < 5) {
+    const prevMod = cur.modulos.get(x.modulo);
+    cur.modulos.set(x.modulo, { icono: x.icono, total: (prevMod?.total ?? 0) + 1 });
+    if (cur.recientes.length < 3) {
       const ref = x.referencia ? ` (${x.referencia})` : '';
-      const det = x.detalleTexto ? ` — ${x.detalleTexto.slice(0, 75)}` : '';
+      const det = x.detalleTexto ? ` — ${x.detalleTexto.slice(0, 65)}` : '';
       cur.recientes.push(`${fechaLegibleAuditoria(x.fecha)} ${x.hora} · ${x.accionLabel} ${x.modulo}${ref}${det}`);
     }
     map.set(x.userKey, cur);
@@ -546,10 +548,12 @@ export function construirTarjetasUsuariosAuditoria(
   return Array.from(map.values())
     .sort((a, b) => b.acciones - a.acciones || b.min - a.min || a.usuario.localeCompare(b.usuario, 'es'))
     .map((u) => {
-      const modulosResumen = Array.from(u.modulos.entries())
-        .sort((a, b) => b[1] - a[1])
+      const modulosDetalle = Array.from(u.modulos.entries())
+        .map(([modulo, info]) => ({ modulo, icono: info.icono, total: info.total }))
+        .sort((a, b) => b.total - a.total);
+      const modulosResumen = modulosDetalle
         .slice(0, 6)
-        .map(([m, n]) => `${m} (${n})`)
+        .map((m) => `${m.modulo} (${m.total})`)
         .join(', ') || 'Sin acciones en módulos';
       return {
         userKey: u.userKey,
@@ -562,6 +566,7 @@ export function construirTarjetasUsuariosAuditoria(
         ediciones: u.ediciones,
         eliminaciones: u.eliminaciones,
         modulosResumen,
+        modulosDetalle,
         accionesRecientes: u.recientes,
       };
     });
