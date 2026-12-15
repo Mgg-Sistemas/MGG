@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Personal } from '@/shared/lib/types';
 import { toast } from '@/shared/ui/Toast';
+import { Modal } from '@/shared/ui/Modal';
 import { listDepartamentos } from './catalogos';
 import { listPersonal } from './personal.repository';
 import {
@@ -117,6 +118,13 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
   const [esNuevoNodo, setEsNuevoNodo] = useState(false);
   const [verHistorial, setVerHistorial] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [confirmacion, setConfirmacion] = useState<{
+    titulo: string;
+    mensaje: string;
+    labelConfirmar: string;
+    peligro?: boolean;
+    onConfirm: () => void;
+  } | null>(null);
 
   const lienzoRef = useRef<HTMLDivElement | null>(null);
 
@@ -175,20 +183,24 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
 
   const handleRestablecerDesdeNomina = () => {
     if (!data) return;
-    if (!window.confirm('¿Reconstruir el organigrama desde cero usando la nómina activa (con Jesús Lozada como Director General)? Podrás revisar antes de guardar.')) {
-      return;
-    }
-    const auto = construirOrganigramaDesdeNomina(empresa, personalActivo, departamentos);
-    setData({
-      ...auto,
-      estiloPreferido: estilo,
-      historial: data.historial,
-      updatedAt: data.updatedAt,
-      updatedBy: data.updatedBy,
-      updatedByName: data.updatedByName,
+    setConfirmacion({
+      titulo: '↺ Restablecer desde nómina',
+      mensaje: '¿Reconstruir el organigrama desde cero usando la nómina activa (con Jesús Lozada como Director General)? Podrás revisar antes de guardar.',
+      labelConfirmar: 'Sí, reconstruir',
+      onConfirm: () => {
+        const auto = construirOrganigramaDesdeNomina(empresa, personalActivo, departamentos);
+        setData({
+          ...auto,
+          estiloPreferido: estilo,
+          historial: data.historial,
+          updatedAt: data.updatedAt,
+          updatedBy: data.updatedBy,
+          updatedByName: data.updatedByName,
+        });
+        setSinGuardar(true);
+        toast('Organigrama reconstruido desde la nómina. Pulsa "Guardar modificación" para confirmar.', 'info');
+      },
     });
-    setSinGuardar(true);
-    toast('Organigrama reconstruido desde la nómina. Pulsa "Guardar cambios" para confirmar.', 'info');
   };
 
   const handleGuardar = async () => {
@@ -272,11 +284,18 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
       toast('El nodo raíz (Dirección General) no se puede eliminar; puedes editarlo.', 'error');
       return;
     }
-    if (!window.confirm(`¿Eliminar "${nodo.departamento}" y sus sub-áreas del organigrama?`)) return;
-    actualizarData((prev) => ({
-      ...prev,
-      nodos: eliminarNodoYSubarbol(prev.nodos, nodo.id),
-    }));
+    setConfirmacion({
+      titulo: '🗑 Eliminar área',
+      mensaje: `¿Eliminar "${nodo.departamento}" y sus sub-áreas del organigrama?`,
+      labelConfirmar: 'Eliminar',
+      peligro: true,
+      onConfirm: () => {
+        actualizarData((prev) => ({
+          ...prev,
+          nodos: eliminarNodoYSubarbol(prev.nodos, nodo.id),
+        }));
+      },
+    });
   };
 
   const capturarParaExportar = async (fn: (el: HTMLElement) => Promise<void>, tipo: 'png' | 'pdf' | 'preview') => {
@@ -284,9 +303,9 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
     setExportando(tipo);
     const zoomPrevio = zoom;
     try {
-      // Capturar siempre al 100% para máxima nitidez
+      // Capturar siempre al 100% para máxima nitidez sin recortes por transform
       if (zoom !== 1) setZoom(1);
-      await new Promise((r) => setTimeout(r, 60));
+      await new Promise((r) => setTimeout(r, 120));
       await fn(lienzoRef.current);
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo exportar el organigrama', 'error');
@@ -414,6 +433,7 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
             <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center', flex: '1 1 280px', justifyContent: 'flex-end' }}>
               <input
                 type="text"
+                className="input"
                 value={notaCambio}
                 onChange={(e) => setNotaCambio(e.target.value)}
                 placeholder="Detalle opcional del cambio (para el registro)…"
@@ -554,70 +574,93 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
 
       {/* Modal: Registro de modificaciones */}
       {verHistorial && (
-        <div className="modal-backdrop" onClick={() => setVerHistorial(false)}>
-          <div className="modal" style={{ maxWidth: '720px', width: '95vw' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <h3 style={{ margin: 0 }}>📜 Registro de modificaciones del organigrama</h3>
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setVerHistorial(false)}>✕</button>
-            </div>
-            <div style={{ padding: '1rem 1.25rem', maxHeight: '68vh', overflowY: 'auto' }}>
-              {data.historial.length === 0 ? (
-                <p className="muted">
-                  Todavía no se han guardado modificaciones manuales. El organigrama actual fue generado automáticamente desde la nómina.
-                </p>
-              ) : (
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '.88rem' }}>
-                  <thead>
-                    <tr style={{ borderBottom: '1px solid var(--border)', textAlign: 'left' }}>
-                      <th style={{ padding: '.5rem .4rem' }}>Fecha y hora</th>
-                      <th style={{ padding: '.5rem .4rem' }}>Modificado por</th>
-                      <th style={{ padding: '.5rem .4rem' }}>Detalle</th>
+        <Modal
+          title="📜 Registro de modificaciones del organigrama"
+          size="lg"
+          onClose={() => setVerHistorial(false)}
+          footer={<button type="button" className="btn btn-sm btn-ghost" onClick={() => setVerHistorial(false)}>Cerrar</button>}
+        >
+          {data.historial.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              Todavía no se han guardado modificaciones manuales. El organigrama actual fue generado automáticamente desde la nómina.
+            </p>
+          ) : (
+            <div className="table-wrap">
+              <table className="table" style={{ fontSize: '.88rem' }}>
+                <thead>
+                  <tr>
+                    <th>Fecha y hora</th>
+                    <th>Modificado por</th>
+                    <th>Detalle</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.historial.map((h) => (
+                    <tr key={h.id}>
+                      <td style={{ whiteSpace: 'nowrap' }}>{formatearFechaHora(h.fecha)}</td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{h.usuario}</div>
+                        {h.correo && h.correo !== h.usuario && <div className="muted" style={{ fontSize: '.76rem' }}>{h.correo}</div>}
+                      </td>
+                      <td>{h.resumen}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {data.historial.map((h) => (
-                      <tr key={h.id} style={{ borderBottom: '1px solid rgba(148,163,184,0.14)' }}>
-                        <td style={{ padding: '.55rem .4rem', whiteSpace: 'nowrap' }}>{formatearFechaHora(h.fecha)}</td>
-                        <td style={{ padding: '.55rem .4rem' }}>
-                          <div style={{ fontWeight: 600 }}>{h.usuario}</div>
-                          {h.correo && h.correo !== h.usuario && <div className="muted" style={{ fontSize: '.76rem' }}>{h.correo}</div>}
-                        </td>
-                        <td style={{ padding: '.55rem .4rem' }}>{h.resumen}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-        </div>
+          )}
+        </Modal>
       )}
 
       {/* Modal: Vista previa antes de descargar */}
       {previewUrl && (
-        <div className="modal-backdrop" onClick={() => setPreviewUrl(null)}>
-          <div className="modal" style={{ maxWidth: '94vw', width: '1120px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem', flexWrap: 'wrap' }}>
-              <h3 style={{ margin: 0 }}>👁 Vista previa · Organigrama de Departamentos ({empresa})</h3>
-              <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
-                <a href={previewUrl} download={`${baseArchivo}.png`} className="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
-                  ⬇ Descargar Imagen (PNG)
-                </a>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setPreviewUrl(null); void handleDescargarPdf(); }}>
-                  📄 Descargar / Imprimir PDF
-                </button>
-                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPreviewUrl(null)}>✕</button>
-              </div>
-            </div>
-            <div style={{ padding: '1rem', maxHeight: '78vh', overflow: 'auto', background: '#070b14', textAlign: 'center' }}>
-              <img
-                src={previewUrl}
-                alt={`Vista previa organigrama ${empresa}`}
-                style={{ maxWidth: '100%', height: 'auto', borderRadius: '8px', border: '1px solid var(--border)' }}
-              />
-            </div>
+        <Modal
+          title={`👁 Vista previa · Organigrama de Departamentos (${empresa})`}
+          size="xl"
+          onClose={() => setPreviewUrl(null)}
+          footer={
+            <>
+              <a href={previewUrl} download={`${baseArchivo}.png`} className="btn btn-sm btn-primary" style={{ textDecoration: 'none' }}>
+                ⬇ Descargar Imagen (PNG)
+              </a>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setPreviewUrl(null); void handleDescargarPdf(); }}>
+                📄 Descargar / Imprimir PDF
+              </button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPreviewUrl(null)}>Cerrar</button>
+            </>
+          }
+        >
+          <div style={{ background: '#070b14', textAlign: 'center', padding: '.75rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
+            <img
+              src={previewUrl}
+              alt={`Vista previa organigrama ${empresa}`}
+              style={{ maxWidth: '100%', height: 'auto', borderRadius: '6px' }}
+            />
           </div>
-        </div>
+        </Modal>
+      )}
+
+      {/* Modal compacto de confirmación (estilo del sistema) */}
+      {confirmacion && (
+        <Modal
+          compact
+          title={confirmacion.titulo}
+          onClose={() => setConfirmacion(null)}
+          footer={
+            <>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setConfirmacion(null)}>Cancelar</button>
+              <button
+                type="button"
+                className={`btn btn-sm ${confirmacion.peligro ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => { confirmacion.onConfirm(); setConfirmacion(null); }}
+              >
+                {confirmacion.labelConfirmar}
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: 0, fontSize: '.92rem', lineHeight: 1.45 }}>{confirmacion.mensaje}</p>
+        </Modal>
       )}
     </div>
   );
@@ -780,6 +823,15 @@ function RamaJerarquica({
   const hijos = hijosDe(todos, nodo.id);
   const colorLinea = 'rgba(148, 163, 184, 0.45)';
 
+  // Si hay muchos departamentos hijos (>5), agrupar en filas de 5 para que
+  // el organigrama no se estire miles de píxeles a lo ancho y quepa bien en
+  // pantalla, vista previa, imagen y PDF.
+  const filas: NodoOrganigrama[][] = [];
+  const porFila = 5;
+  for (let i = 0; i < hijos.length; i += porFila) {
+    filas.push(hijos.slice(i, i + porFila));
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <TarjetaNodo
@@ -793,16 +845,17 @@ function RamaJerarquica({
         onEliminar={onEliminar}
       />
 
-      {hijos.length > 0 && (
-        <>
-          {/* Tallo vertical desde el padre */}
-          <div style={{ width: '2px', height: '22px', background: colorLinea }} />
+      {filas.map((fila, fIdx) => (
+        <div key={fIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+          {/* Tallo vertical desde el padre o fila anterior */}
+          <div style={{ width: '2px', height: fIdx === 0 ? '22px' : '18px', background: colorLinea }} />
 
           <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-            {hijos.map((hijo, idx) => {
-              const primero = idx === 0;
-              const ultimo = idx === hijos.length - 1;
-              const unico = hijos.length === 1;
+            {fila.map((hijo, idx) => {
+              const globalIdx = fIdx * porFila + idx;
+              const primeroEnFila = idx === 0;
+              const ultimoEnFila = idx === fila.length - 1;
+              const unicoEnFila = fila.length === 1;
               return (
                 <div
                   key={hijo.id}
@@ -811,31 +864,31 @@ function RamaJerarquica({
                     flexDirection: 'column',
                     alignItems: 'center',
                     position: 'relative',
-                    padding: '0 10px',
+                    padding: '0 8px',
                   }}
                 >
                   {/* Barra horizontal superior entre hermanos */}
-                  {!unico && (
+                  {!unicoEnFila && (
                     <div
                       style={{
                         position: 'absolute',
                         top: 0,
-                        left: primero ? '50%' : 0,
-                        right: ultimo ? '50%' : 0,
+                        left: primeroEnFila ? '50%' : 0,
+                        right: ultimoEnFila ? '50%' : 0,
                         height: '2px',
                         background: colorLinea,
                       }}
                     />
                   )}
                   {/* Tallo vertical al hijo */}
-                  <div style={{ width: '2px', height: '20px', background: colorLinea }} />
+                  <div style={{ width: '2px', height: '18px', background: colorLinea }} />
 
                   <RamaJerarquica
                     nodo={hijo}
                     todos={todos}
                     modoEdicion={modoEdicion}
-                    esPrimero={primero}
-                    esUltimo={ultimo}
+                    esPrimero={globalIdx === 0}
+                    esUltimo={globalIdx === hijos.length - 1}
                     onEditar={onEditar}
                     onAgregarHijo={onAgregarHijo}
                     onMover={onMover}
@@ -845,8 +898,8 @@ function RamaJerarquica({
               );
             })}
           </div>
-        </>
-      )}
+        </div>
+      ))}
     </div>
   );
 }
@@ -997,19 +1050,26 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
   };
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: '680px', width: '95vw' }} onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>{esNuevo ? '➕ Agregar departamento / área' : `✏ Editar · ${form.departamento}`}</h3>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>✕</button>
-        </div>
-
-        <div style={{ padding: '1rem 1.25rem', maxHeight: '76vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '.85rem' }}>
+    <Modal
+      title={esNuevo ? '➕ Agregar departamento / área' : `✏ Editar · ${form.departamento}`}
+      size="lg"
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Cancelar</button>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onSave(form)}>
+            {esNuevo ? 'Agregar área' : 'Aplicar cambios'}
+          </button>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '.85rem' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '.75rem' }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.84rem' }}>
               <span>Departamento / Área *</span>
               <input
                 type="text"
+                className="input"
                 list="org-deptos-sugeridos"
                 value={form.departamento}
                 onChange={(e) => setForm((p) => ({ ...p, departamento: e.target.value }))}
@@ -1023,6 +1083,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.84rem' }}>
               <span>Nivel</span>
               <select
+                className="select"
                 value={form.nivel}
                 onChange={(e) => setForm((p) => ({ ...p, nivel: e.target.value as NivelOrganigrama }))}
               >
@@ -1037,6 +1098,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
               <label style={{ display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.84rem' }}>
                 <span>Depende de (Superior)</span>
                 <select
+                  className="select"
                   value={form.parentId ?? ''}
                   onChange={(e) => setForm((p) => ({ ...p, parentId: e.target.value || null }))}
                 >
@@ -1052,6 +1114,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.84rem' }}>
               <span>Color de tarjeta</span>
               <select
+                className="select"
                 value={form.color}
                 onChange={(e) => setForm((p) => ({ ...p, color: e.target.value as ColorNodoOrganigrama }))}
               >
@@ -1069,6 +1132,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
             <label style={{ display: 'flex', flexDirection: 'column', gap: '.25rem', fontSize: '.84rem' }}>
               <span>Seleccionar responsable de nómina (opcional)</span>
               <select
+                className="select"
                 value={form.responsablePersonalId ?? ''}
                 onChange={(e) => elegirResponsableDeNomina(e.target.value)}
               >
@@ -1085,6 +1149,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
               <span>Nombre del responsable</span>
               <input
                 type="text"
+                className="input"
                 value={form.responsable}
                 onChange={(e) => setForm((p) => ({ ...p, responsable: e.target.value, responsablePersonalId: null }))}
                 placeholder="Ej. JESÚS LOZADA"
@@ -1095,6 +1160,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
               <span>Cargo del responsable</span>
               <input
                 type="text"
+                className="input"
                 value={form.tituloCargo}
                 onChange={(e) => setForm((p) => ({ ...p, tituloCargo: e.target.value }))}
                 placeholder="Ej. DIRECTOR GENERAL"
@@ -1105,6 +1171,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
               <span>Nota breve (opcional)</span>
               <input
                 type="text"
+                className="input"
                 value={form.nota ?? ''}
                 onChange={(e) => setForm((p) => ({ ...p, nota: e.target.value }))}
                 placeholder="Ej. Turno administrativo / Operaciones"
@@ -1118,6 +1185,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
 
             <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
               <select
+                className="select"
                 value={personaAgregarId}
                 onChange={(e) => setPersonaAgregarId(e.target.value)}
                 style={{ flex: '1 1 240px', fontSize: '.84rem' }}
@@ -1137,6 +1205,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
             <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
               <input
                 type="text"
+                className="input"
                 value={nuevoNombre}
                 onChange={(e) => setNuevoNombre(e.target.value)}
                 placeholder="Nombre manual…"
@@ -1144,6 +1213,7 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
               />
               <input
                 type="text"
+                className="input"
                 value={nuevoCargo}
                 onChange={(e) => setNuevoCargo(e.target.value)}
                 placeholder="Cargo…"
@@ -1182,14 +1252,6 @@ function EditorNodoModal({ nodo, todos, personalActivo, departamentos, esNuevo, 
             )}
           </div>
         </div>
-
-        <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '.5rem', padding: '.85rem 1.25rem', borderTop: '1px solid var(--border)' }}>
-          <button type="button" className="btn btn-sm btn-ghost" onClick={onClose}>Cancelar</button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onSave(form)}>
-            {esNuevo ? 'Agregar área' : 'Aplicar cambios'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

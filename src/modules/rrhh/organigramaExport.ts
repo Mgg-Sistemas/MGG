@@ -11,9 +11,11 @@ async function capturarLienzo(elemento: HTMLElement): Promise<HTMLCanvasElement>
   const html2canvas = (await import('html2canvas')).default;
   const ancho = Math.max(elemento.scrollWidth, elemento.offsetWidth, 800);
   const alto = Math.max(elemento.scrollHeight, elemento.offsetHeight, 480);
+  const maxDim = Math.max(ancho, alto);
+  const scale = maxDim > 5000 ? 1 : maxDim > 2800 ? 1.5 : 2;
   return html2canvas(elemento, {
     backgroundColor: FONDO_EXPORT,
-    scale: 2,
+    scale,
     useCORS: true,
     logging: false,
     width: ancho,
