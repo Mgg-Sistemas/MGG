@@ -191,7 +191,20 @@ export function datosDeCuenta(c: CuentaPago): { etiqueta: string; valor: string 
 }
 
 /** Todo el bloque en texto, para pegarlo en un chat o en el banco. */
-export function textoCuenta(c: CuentaPago): string {
+export function textoCuenta(c: CuentaPago, todasCuentas?: CuentaPago[]): string {
   const i = infoTipo(c.tipo);
+  if (c.tipo === 'binance' && todasCuentas?.length) {
+    const propio = leerDatosBinanceCuenta(c);
+    const consol = extraerDatosBinance({ cuentas: todasCuentas });
+    const merged: CuentaPago = {
+      ...c,
+      binance_nombre: propio.nombre || consol.nombre || null,
+      binance_correo: propio.correo || consol.correo || null,
+      binance_alias: propio.alias || consol.alias || null,
+      binance_id: propio.id || consol.id || null,
+      trc20: propio.trc20 || consol.trc20 || null,
+    };
+    return [`${i.label} (${i.moneda})`, ...datosDeCuenta(merged).map((d) => `${d.etiqueta}: ${d.valor}`)].join('\n');
+  }
   return [`${i.label} (${i.moneda})`, ...datosDeCuenta(c).map((d) => `${d.etiqueta}: ${d.valor}`)].join('\n');
 }

@@ -111,7 +111,7 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
                 </div>
               ))}
               <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', marginTop: '.45rem' }}>
-                <button type="button" className="btn btn-ghost btn-xs" onClick={() => void copiar(textoCuenta(c))}>📋 Copiar todo</button>
+                <button type="button" className="btn btn-ghost btn-xs" onClick={() => void copiar(textoCuenta(c, cuentas))}>📋 Copiar todo</button>
                 {canWrite && <>
                   <button type="button" className="btn btn-ghost btn-xs" disabled={ocupado} onClick={() => {
                     if (c.tipo === 'binance') {
