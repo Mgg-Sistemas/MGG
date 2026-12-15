@@ -11,7 +11,7 @@
 import type { jsPDF } from 'jspdf';
 import { isoAVe } from '@/shared/lib/fechaVe';
 import { textoPdf } from '@/shared/lib/textoPdf';
-import { loadLogoDataUrl } from '@/shared/lib/pdfLogo';
+import { anchoLogoPdf, dibujarLogoPdf, loadLogoPdfEmpresa } from '@/shared/lib/pdfLogo';
 import { MARGEN_PDF, MARGENES_TABLA_PDF, anchoUtilPdf, limiteInferiorPdf } from '@/shared/lib/pdfMargen';
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
 import { definicionEmpresa, type DefinicionEmpresa } from './empresa';
@@ -42,7 +42,7 @@ export async function construirSolicitudPermisoPdf(
   const [{ jsPDF: Pdf }, { default: autoTable }, logo] = await Promise.all([
     import('jspdf'),
     import('jspdf-autotable'),
-    loadLogoDataUrl().catch(() => null),
+    loadLogoPdfEmpresa(typeof empresa === 'string' ? empresa : 'MGG').catch(() => null),
   ]);
   const def = typeof empresa === 'string' ? definicionEmpresa(empresa) : empresa;
 
@@ -85,9 +85,9 @@ export async function construirSolicitudPermisoPdf(
   // ── Membrete corporativo ──
   const LOGO_SIZE = 48;
   if (logo) {
-    try { doc.addImage(logo, 'JPEG', M, y - 2, LOGO_SIZE, LOGO_SIZE); } catch { /* logo opcional */ }
+    dibujarLogoPdf(doc, logo, M, y - 2, LOGO_SIZE);
   }
-  const tx = logo ? M + LOGO_SIZE + 14 : M;
+  const tx = logo ? M + anchoLogoPdf(LOGO_SIZE) + 14 : M;
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
