@@ -2369,8 +2369,9 @@ export async function finalizarPedido(o: Orden, actorEmail: string, factura?: Fi
   const contraEntregaPagada = o.estado === 'pagada' && o.condiciones_pago === 'contra_entrega' && !!o.recibida_en;
   // Crédito recibido ANTES de saldar: cuando termina de pagarse queda listo para
   // finalizar directamente (ya entró al inventario, ya está saldado).
-  const creditoRecibidoSaldado = o.estado === 'cuenta_abierta' && o.condiciones_pago === 'credito' && !!o.recibida_en && creditoSaldado(o);
-  if (o.estado !== 'recibida' && !contraEntregaPagada && !creditoRecibidoSaldado)
+  const pagadaYRecibida = o.estado === 'pagada' && !!o.recibida_en;
+  const creditoRecibidoSaldado = o.estado === 'cuenta_abierta' && o.condiciones_pago === 'credito' && !!o.recibida_en && (creditoSaldado(o) || !!o.pagada_en);
+  if (o.estado !== 'recibida' && !contraEntregaPagada && !creditoRecibidoSaldado && !pagadaYRecibida)
     throw new Error('Solo se finaliza una orden ya recibida');
   // Al finalizar se puede adjuntar la factura (opcional, sea cual sea el soporte de la OC).
   let facturaPatch: Record<string, string | null> = {};
