@@ -42,9 +42,10 @@ function conexionPorDia(sesiones: SesionRow[]): { dia: string; min: number }[] {
 }
 
 export function AuditoriaPage() {
-  const { can } = usePermissions();
+  const { can, isAdmin } = usePermissions();
   // 11/11/2026: la entrada la decide el permiso «Auditoría» de la matriz (el admin pasa siempre por can()).
   const puedeVer = can('auditoria');
+  const puedeVerVersion = isAdmin || can('auditoria', 'full');
 
   const [rango, setRango] = useState<Rango>('7');
   const [desde, setDesde] = useState(restarDias(hoyISO(), 6));
@@ -388,6 +389,48 @@ export function AuditoriaPage() {
           <button className="btn btn-ghost" onClick={() => void pdfResumen()} disabled={loading}>🖨 Vista previa PDF</button>
         </div>
       </div>
+
+      {/* Versión y commit desplegado (solo administradores o full control en Auditoría) */}
+      {puedeVerVersion && (
+        <div
+          className="card"
+          style={{
+            padding: '.55rem .9rem',
+            marginBottom: '.85rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '.75rem',
+            flexWrap: 'wrap',
+            fontSize: '.82rem',
+            background: 'rgba(245, 158, 11, 0.06)',
+            borderColor: 'rgba(245, 158, 11, 0.28)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', flexWrap: 'wrap' }}>
+            <span style={{ fontWeight: 700, color: '#fbbf24' }}>🔖 Versión desplegada</span>
+            <code className="mono" style={{ padding: '.1rem .4rem', borderRadius: '5px', background: 'rgba(148,163,184,0.14)', fontWeight: 700 }}>
+              {import.meta.env.VITE_APP_VERSION || '—'}
+            </code>
+            <span className="muted">·</span>
+            <span>
+              <span className="muted">Autor:</span>{' '}
+              <strong>{import.meta.env.VITE_APP_COMMIT_AUTHOR || '—'}</strong>
+            </span>
+            <span className="muted">·</span>
+            <span>
+              <span className="muted">Commit:</span>{' '}
+              <span>{import.meta.env.VITE_APP_COMMIT_TITLE || '—'}</span>
+            </span>
+            {import.meta.env.VITE_APP_COMMIT_DATE && (
+              <>
+                <span className="muted">·</span>
+                <span className="muted">{dateTime(import.meta.env.VITE_APP_COMMIT_DATE)}</span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <RangoSelector rango={rango} setRango={setRango} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} />
 

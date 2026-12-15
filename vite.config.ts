@@ -6,14 +6,21 @@ import { execSync } from 'node:child_process';
 // Hash del commit desplegado. Se hornea (import.meta.env.VITE_APP_VERSION) y se
 // guarda en version.json solo como referencia de soporte ("¿en qué commit estoy?").
 // NO se usa para avisar de actualización: eso lo decide la huella del bundle.
-function appVersion(): string {
+function gitInfo(cmd: string, fallback = ''): string {
   try {
-    return execSync('git rev-parse --short HEAD').toString().trim();
+    return execSync(cmd).toString().trim() || fallback;
   } catch {
-    return `b${Date.now()}`; // fallback si no hay git disponible en el build
+    return fallback;
   }
 }
+
+function appVersion(): string {
+  return gitInfo('git rev-parse --short HEAD', `b${Date.now()}`);
+}
 const APP_VERSION = appVersion();
+const APP_COMMIT_AUTHOR = gitInfo('git log -1 --format=%an', 'Desconocido');
+const APP_COMMIT_TITLE = gitInfo('git log -1 --format=%s', 'Sin título');
+const APP_COMMIT_DATE = gitInfo('git log -1 --format=%cI', '');
 
 // `version.json` dejó de emitirse públicamente por seguridad (15/12/2026):
 // la detección de despliegue compara la huella del bundle en index.html.
@@ -22,6 +29,9 @@ export default defineConfig(({ command }) => ({
   base: command === 'build' ? (process.env.VITE_BASE_PATH ?? '/proyecto/') : '/',
   define: {
     'import.meta.env.VITE_APP_VERSION': JSON.stringify(APP_VERSION),
+    'import.meta.env.VITE_APP_COMMIT_AUTHOR': JSON.stringify(APP_COMMIT_AUTHOR),
+    'import.meta.env.VITE_APP_COMMIT_TITLE': JSON.stringify(APP_COMMIT_TITLE),
+    'import.meta.env.VITE_APP_COMMIT_DATE': JSON.stringify(APP_COMMIT_DATE),
   },
   plugins: [
     react(),
