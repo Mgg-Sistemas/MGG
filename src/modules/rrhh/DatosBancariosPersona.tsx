@@ -81,11 +81,11 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
   }
 
   const set = (cambio: Partial<CuentaPago>) => setForm((f) => (f ? { ...f, ...cambio } : f));
-  const campo = (label: string, valor: string | null | undefined, onChange: (v: string) => void, extra?: { placeholder?: string; mono?: boolean; inputMode?: 'numeric' | 'tel' | 'text' }) => (
+  const campo = (label: string, valor: string | null | undefined, onChange: (v: string) => void, extra?: { placeholder?: string; mono?: boolean; inputMode?: 'numeric' | 'tel' | 'text'; noUpper?: boolean }) => (
     <div className="form-row" style={{ marginBottom: 0 }}>
       <label>{label}</label>
       <input className={`input${extra?.mono ? ' mono' : ''}`} value={valor ?? ''} placeholder={extra?.placeholder}
-        inputMode={extra?.inputMode} onChange={(e) => onChange(e.target.value)} autoComplete="off"
+        inputMode={extra?.inputMode} data-no-upper={extra?.noUpper ? '' : undefined} onChange={(e) => onChange(e.target.value)} autoComplete="off"
         // Va dentro del formulario de la ficha: Enter no debe guardar la ficha entera.
         onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />
     </div>
@@ -180,9 +180,9 @@ export function DatosBancariosPersona({ personalId, canWrite }: { personalId: st
               {campo('Correo', form.binance_correo, (v) => set({ binance_correo: v }), { placeholder: 'correo@ejemplo.com' })}
               {campo('Alias', form.binance_alias, (v) => set({ binance_alias: v }), { placeholder: 'Alias / usuario' })}
               {campo('ID', form.binance_id, (v) => set({ binance_id: v.trim() }), { placeholder: 'Binance ID (ej. 123456789)', mono: true })}
-              {campo('TRC20', form.trc20, (v) => set({ trc20: v.trim() }), { placeholder: 'T… (dirección red TRON, 34 caracteres)', mono: true })}
+              {campo('TRC20', form.trc20, (v) => set({ trc20: v.trim() }), { placeholder: 'T… (dirección red TRON, 34 caracteres)', mono: true, noUpper: true })}
             </>}
-            {form.tipo === 'trc20' && campo('Dirección de billetera TRC20 (TRON)', form.direccion, (v) => set({ direccion: v.trim() }), { placeholder: 'T…', mono: true })}
+            {form.tipo === 'trc20' && campo('Dirección de billetera TRC20 (TRON)', form.direccion, (v) => set({ direccion: v.trim() }), { placeholder: 'T…', mono: true, noUpper: true })}
           </div>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', marginTop: '.5rem', cursor: 'pointer' }}>
             <input type="checkbox" checked={!!form.principal} onChange={(e) => set({ principal: e.target.checked })} /> Forma de pago principal

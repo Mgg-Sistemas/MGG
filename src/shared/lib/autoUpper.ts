@@ -29,7 +29,7 @@ const TIPOS_EXCLUIDOS = new Set([
 ]);
 
 // Pistas (placeholder/name/autocomplete) que indican un campo a excluir.
-const PISTA_EXCLUIR = /buscar|search|correo|e-?mail|contrase|password/i;
+const PISTA_EXCLUIR = /buscar|search|correo|e-?mail|contrase|password|trc20|tron|billetera|wallet/i;
 
 function debeExcluir(el: HTMLInputElement | HTMLTextAreaElement): boolean {
   if (el instanceof HTMLInputElement && TIPOS_EXCLUIDOS.has(el.type)) return true;
