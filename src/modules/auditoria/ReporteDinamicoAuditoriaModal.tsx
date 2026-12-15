@@ -53,6 +53,8 @@ export function ReporteDinamicoAuditoriaModal({
 }: Props) {
   const [modo, setModo] = useState<ModoReporteAuditoria>('detallado');
   const [presentacion, setPresentacion] = useState<PresentacionReporteAuditoria>('combinado');
+  const [orientacion, setOrientacion] = useState<'landscape' | 'portrait'>('landscape');
+  const [incluirResumen, setIncluirResumen] = useState(true);
   const [usuariosSel, setUsuariosSel] = useState<string[]>(usuariosIniciales);
   const [modulosSel, setModulosSel] = useState<string[]>(modulosIniciales);
   const [accionesSel, setAccionesSel] = useState<AccionAuditoria[]>(accionesIniciales);
@@ -256,6 +258,8 @@ export function ReporteDinamicoAuditoriaModal({
         rango: rangoLabel,
         filtrosResumen,
         presentacion,
+        orientacion,
+        incluirResumen,
         kpisTexto: `Registros: ${filas.length}  ·  Acciones: ${resumen.total} (Creó ${resumen.creaciones} / Editó ${resumen.ediciones} / Eliminó ${resumen.eliminaciones})  ·  Usuarios: ${resumen.usuariosDistintos}  ·  ${resumen.usuariosDistintos > 1 ? `Tiempo acumulado (${resumen.usuariosDistintos} usuarios)` : 'Tiempo conectado'}: ${fmtDuracion(tiempoFiltradoMin)}`,
         kpisTarjetas: [
           { label: 'Acciones / Registros', valor: `${resumen.total}`, detalle: `${filas.length} fila(s) en el reporte` },
@@ -402,20 +406,57 @@ export function ReporteDinamicoAuditoriaModal({
           </div>
         </div>
 
-        {/* Selector de presentación y columnas */}
-        <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-          <div>
-            <div className="aud-periodo-label" style={{ marginBottom: '.3rem' }}>Presentación</div>
-            <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap' }}>
+        {/* Selector de columnas */}
+        <div className="card" style={{ background: 'var(--bg-2)', padding: '.75rem', display: 'grid', gap: '.5rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.4rem' }}>
+            <span className="aud-periodo-label" style={{ margin: 0 }}>
+              ☑️ Columnas del reporte ({columnasActivasKeys.length})
+            </span>
+            <div style={{ display: 'flex', gap: '.3rem' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => setColumnasPorModo((p) => ({ ...p, [modo]: COLUMNAS_DEFECTO_POR_MODO[modo] }))}
+              >
+                Principales
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => setColumnasPorModo((p) => ({ ...p, [modo]: columnasDisponibles.map((c) => c.key) }))}
+              >
+                Todas
+              </button>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '.45rem .85rem', flexWrap: 'wrap' }}>
+            {columnasDisponibles.map((c) => {
+              const checked = columnasActivasKeys.includes(c.key);
+              return (
+                <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.28rem', fontSize: '.78rem', cursor: 'pointer' }}>
+                  <input type="checkbox" checked={checked} onChange={() => toggleColumna(c.key)} />
+                  <span>{c.label}</span>
+                </label>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Presentación, orientación y resumen (estándar Tesorería / Maquinaria) */}
+        <div className="card" style={{ background: 'var(--bg-2)', padding: '.75rem', display: 'flex', flexDirection: 'column', gap: '.6rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '.6rem', borderBottom: '1px solid var(--border)', paddingBottom: '.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap' }}>
+              <span className="aud-periodo-label" style={{ margin: 0, fontSize: '.8rem' }}>🎨 Presentación:</span>
               {([
                 ['combinado', '📑 Combinado'],
-                ['fichas', '🗂️ Fichas'],
-                ['tabla', '📊 Tabla'],
+                ['fichas', '🗂️ Fichas Ejecutivas'],
+                ['tabla', '📊 Tabla Tabular'],
               ] as const).map(([k, lbl]) => (
                 <button
                   key={k}
                   type="button"
-                  className={`btn btn-sm ${presentacion === k ? 'btn-primary' : ''}`}
+                  className={`btn btn-xs ${presentacion === k ? 'btn-primary' : 'btn-ghost'}`}
+                  style={{ borderRadius: '999px', padding: '.25rem .75rem' }}
                   aria-pressed={presentacion === k}
                   onClick={() => setPresentacion(k)}
                 >
@@ -423,21 +464,30 @@ export function ReporteDinamicoAuditoriaModal({
                 </button>
               ))}
             </div>
-          </div>
-          <div style={{ flex: '1 1 360px' }}>
-            <div className="aud-periodo-label" style={{ marginBottom: '.3rem' }}>Columnas del reporte</div>
-            <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
-              {columnasDisponibles.map((c) => {
-                const checked = columnasActivasKeys.includes(c.key);
-                return (
-                  <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.28rem', fontSize: '.78rem', cursor: 'pointer' }}>
-                    <input type="checkbox" checked={checked} onChange={() => toggleColumna(c.key)} />
-                    <span>{c.label}</span>
-                  </label>
-                );
-              })}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap' }}>
+              <span className="aud-periodo-label" style={{ margin: 0, fontSize: '.8rem' }}>📐 Orientación:</span>
+              <button
+                type="button"
+                className={`btn btn-xs ${orientacion === 'landscape' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ borderRadius: '999px', padding: '.25rem .75rem' }}
+                onClick={() => setOrientacion('landscape')}
+              >
+                Horizontal
+              </button>
+              <button
+                type="button"
+                className={`btn btn-xs ${orientacion === 'portrait' ? 'btn-primary' : 'btn-ghost'}`}
+                style={{ borderRadius: '999px', padding: '.25rem .75rem' }}
+                onClick={() => setOrientacion('portrait')}
+              >
+                Vertical
+              </button>
             </div>
           </div>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem', cursor: 'pointer', fontSize: '.8rem' }}>
+            <input type="checkbox" checked={incluirResumen} onChange={(e) => setIncluirResumen(e.target.checked)} />
+            <span><strong>Incluir resumen visual (KPIs y gráficos)</strong> en el reporte</span>
+          </label>
         </div>
 
         {/* Resumen visual inicial con membrete */}

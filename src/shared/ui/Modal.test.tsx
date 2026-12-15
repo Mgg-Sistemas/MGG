@@ -24,6 +24,6 @@ describe('ventanas de Retenciones', () => {
     expect(otros).not.toContain('modal-en-ventana');
     expect(otros).toContain('aria-label="Pantalla completa"');
     expect(confirmacion).not.toContain('modal-en-ventana');
-    expect(confirmacion).not.toContain('aria-label="Pantalla completa"');
+    expect(confirmacion).toContain('aria-label="Pantalla completa"');
   });
 });

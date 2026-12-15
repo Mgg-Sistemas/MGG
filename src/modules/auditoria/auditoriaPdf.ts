@@ -175,6 +175,8 @@ export interface AuditoriaDinamicaPdfInput {
   filtrosResumen: string;
   kpisTexto: string;
   presentacion?: PresentacionReporteAuditoria;
+  orientacion?: 'landscape' | 'portrait';
+  incluirResumen?: boolean;
   kpisTarjetas?: { label: string; valor: string; detalle?: string }[];
   resumenBarras?: { titulo: string; items: { label: string; valor: number }[] }[];
   columnas: { key: string; label: string; align?: 'left' | 'right' | 'center' }[];
@@ -185,7 +187,7 @@ export interface AuditoriaDinamicaPdfInput {
 export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfInput): Promise<void> {
   const fecha = new Date().toISOString().slice(0, 10);
   const { doc, autoTable, W, MARGIN, y } = await nuevoDoc(
-    'landscape',
+    input.orientacion ?? 'landscape',
     pdfSafe(input.titulo),
     `${EMPRESA_NOMBRE} · RIF ${EMPRESA_RIF} · ${pdfSafe(input.rango)} · Generado ${fecha}`,
   );
@@ -194,7 +196,7 @@ export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfI
   let curY = y;
 
   // Resumen visual inicial (tarjetas KPI + barras comparativas)
-  if (input.kpisTarjetas?.length) {
+  if (input.incluirResumen !== false && input.kpisTarjetas?.length) {
     const gap = 8;
     const cardW = (usableW - gap * (input.kpisTarjetas.length - 1)) / input.kpisTarjetas.length;
     const cardH = 42;
@@ -229,7 +231,9 @@ export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfI
   curY += 14;
 
   // Mini barras visuales (Top usuarios / Top módulos)
-  const bloquesBarras = (input.resumenBarras ?? []).filter((b) => b.items.length > 0);
+  const bloquesBarras = input.incluirResumen !== false
+    ? (input.resumenBarras ?? []).filter((b) => b.items.length > 0)
+    : [];
   if (bloquesBarras.length > 0) {
     const colsB = bloquesBarras.length;
     const gapB = 14;

@@ -417,6 +417,7 @@ input[type="week"]::-webkit-calendar-picker-indicator:hover {
 }
 body.dock-activo .modal { max-height: calc(100dvh - 6rem); }
 body .modal.modal-expandido,
+body .modal.modal-sm.modal-expandido,
 body .modal.modal-lg.modal-expandido,
 body .modal.modal-xl.modal-expandido,
 body .modal.modal-en-ventana.modal-expandido {
