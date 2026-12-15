@@ -19,6 +19,7 @@ import {
   COLUMNAS_POR_MODO,
   MODOS_REPORTE_AUDITORIA,
   construirFilasReporteAuditoria,
+  construirTarjetasUsuariosAuditoria,
   exportarAuditoriaCsv,
   exportarAuditoriaExcel,
   filtrarEventosAuditoria,
@@ -271,6 +272,7 @@ export function ReporteDinamicoAuditoriaModal({
           { titulo: 'Top Usuarios', items: topUsuariosBarra },
           { titulo: 'Top Módulos', items: topModulosBarra },
         ],
+        tarjetasUsuarios: construirTarjetasUsuariosAuditoria(eventosFiltrados, sesionesFiltradas),
         columnas: columnasVisibles,
         filas,
         nombreArchivo: `${nombreBase}.pdf`,
@@ -448,9 +450,9 @@ export function ReporteDinamicoAuditoriaModal({
             <div style={{ display: 'flex', alignItems: 'center', gap: '.45rem', flexWrap: 'wrap' }}>
               <span className="aud-periodo-label" style={{ margin: 0, fontSize: '.8rem' }}>🎨 Presentación:</span>
               {([
-                ['combinado', '📑 Combinado'],
-                ['fichas', '🗂️ Fichas Ejecutivas'],
-                ['tabla', '📊 Tabla Tabular'],
+                ['combinado', '🧩 Ambos'],
+                ['fichas', '🗂️ Tarjetas'],
+                ['tabla', '📊 Tabla'],
               ] as const).map(([k, lbl]) => (
                 <button
                   key={k}
@@ -553,21 +555,51 @@ export function ReporteDinamicoAuditoriaModal({
           )}
         </div>
 
-        {/* Vista previa: Fichas (en 'fichas' o 'combinado') */}
-        {(presentacion === 'fichas' || presentacion === 'combinado') && previewFilas.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '.5rem', maxHeight: presentacion === 'fichas' ? '360px' : '220px', overflowY: 'auto' }}>
-            {(presentacion === 'fichas' ? previewFilas : previewFilas.slice(0, 6)).map((f, idx) => (
-              <div key={idx} className="card" style={{ padding: '.6rem .75rem', borderLeft: '3px solid var(--primary)', background: 'var(--surface)', fontSize: '.78rem', display: 'grid', gap: '.2rem' }}>
-                {columnasVisibles.slice(0, 6).map((c, ci) => (
-                  <div key={c.key} style={ci === 0 ? { fontWeight: 700 } : undefined}>
-                    <span className="muted">{c.label}: </span>
-                    <span>{String(f[c.key] ?? '—')}</span>
-                  </div>
-                ))}
+        {/* Vista previa: Tarjetas resumen por usuario (en 'fichas' o 'combinado') */}
+        {(presentacion === 'fichas' || presentacion === 'combinado') && (() => {
+          const tarjetas = construirTarjetasUsuariosAuditoria(eventosFiltrados, sesionesFiltradas);
+          return (
+            <div style={{ display: 'grid', gap: '.45rem' }}>
+              <div className="aud-periodo-label">
+                🗂 Resumen por usuario ({tarjetas.length})
               </div>
-            ))}
-          </div>
-        )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '.6rem', maxHeight: presentacion === 'fichas' ? '360px' : '240px', overflowY: 'auto' }}>
+                {tarjetas.length === 0 ? (
+                  <div className="card muted" style={{ margin: 0, textAlign: 'center', padding: '1rem' }}>
+                    Ningún usuario coincide con los filtros actuales.
+                  </div>
+                ) : (
+                  tarjetas.map((t) => (
+                    <div key={t.userKey} className="card" style={{ margin: 0, padding: '.75rem .9rem', borderLeft: '3px solid var(--primary)', background: 'var(--surface)', fontSize: '.78rem', display: 'grid', gap: '.4rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem' }}>
+                        <div>
+                          <strong style={{ fontSize: '.86rem' }}>{t.usuario}</strong>
+                          {t.correo && <div className="muted" style={{ fontSize: '.72rem' }}>{t.correo}</div>}
+                        </div>
+                        <span className="badge">{t.acciones} acc.</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap' }}>
+                        <span className="badge success">Creó: {t.creaciones}</span>
+                        <span className="badge warning">Editó: {t.ediciones}</span>
+                        <span className="badge danger">Eliminó: {t.eliminaciones}</span>
+                        <span className="badge">{t.sesiones} ses. · {t.tiempo}</span>
+                      </div>
+                      <div style={{ fontSize: '.74rem' }}>
+                        <span className="muted" style={{ fontWeight: 600 }}>Módulos: </span>
+                        <span>{t.modulosResumen}</span>
+                      </div>
+                      {t.accionesRecientes.length > 0 && (
+                        <ul style={{ margin: 0, paddingLeft: '1rem', display: 'grid', gap: '.2rem', fontSize: '.74rem' }}>
+                          {t.accionesRecientes.map((a, idx) => <li key={idx}>{a}</li>)}
+                        </ul>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Vista previa: Tabla (en 'tabla' o 'combinado') */}
         {(presentacion === 'tabla' || presentacion === 'combinado') && (

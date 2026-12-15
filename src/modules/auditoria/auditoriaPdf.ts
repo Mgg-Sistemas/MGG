@@ -10,6 +10,7 @@
 import { previewPdf } from '@/shared/lib/reportePreview';
 import { pdfSafe } from '@/shared/lib/pdfSafe';
 import { dibujarLogoPdf } from '@/shared/lib/pdfLogo';
+import type { TarjetaUsuarioAuditoria } from './auditoriaReporte';
 import { EMPRESA_NOMBRE, EMPRESA_RIF } from '@/shared/lib/empresa';
 
 export interface AuditoriaResumenPdfInput {
@@ -179,6 +180,7 @@ export interface AuditoriaDinamicaPdfInput {
   incluirResumen?: boolean;
   kpisTarjetas?: { label: string; valor: string; detalle?: string }[];
   resumenBarras?: { titulo: string; items: { label: string; valor: number }[] }[];
+  tarjetasUsuarios?: TarjetaUsuarioAuditoria[];
   columnas: { key: string; label: string; align?: 'left' | 'right' | 'center' }[];
   filas: Record<string, string | number>[];
   nombreArchivo: string;
@@ -269,48 +271,71 @@ export async function descargarAuditoriaDinamicaPdf(input: AuditoriaDinamicaPdfI
   const pres = input.presentacion ?? 'combinado';
   const pageH = doc.internal.pageSize.getHeight();
 
-  // Fichas ejecutivas (en modo 'fichas' o como bloque visual en 'combinado')
-  if ((pres === 'fichas' || pres === 'combinado') && input.filas.length > 0) {
-    const limiteFichas = pres === 'fichas' ? input.filas.length : Math.min(6, input.filas.length);
-    const colF = 2;
-    const gapF = 10;
-    const fichaW = (usableW - gapF) / colF;
-    const colsFicha = input.columnas.slice(0, 5);
-    const fichaH = 18 + colsFicha.length * 10;
-    if (pres === 'combinado') {
+  // Tarjetas resumen por usuario (en modo 'fichas' o como bloque visual en 'combinado')
+  if (pres === 'fichas' || pres === 'combinado') {
+    const tarjetas = input.tarjetasUsuarios ?? [];
+    if (tarjetas.length > 0) {
       doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(60, 65, 75);
-      doc.text(`FICHAS DESTACADAS (${limiteFichas} de ${input.filas.length})`, MARGIN, curY + 6);
+      doc.text(pdfSafe(`RESUMEN POR USUARIO (${tarjetas.length})`), MARGIN, curY + 6);
       curY += 12;
-    }
-    for (let i = 0; i < limiteFichas; i += colF) {
-      if (curY + fichaH > pageH - 44) {
-        doc.addPage();
-        curY = 48;
-      }
-      for (let j = 0; j < colF && i + j < limiteFichas; j++) {
-        const f = input.filas[i + j];
-        const fx = MARGIN + j * (fichaW + gapF);
+
+      const colF = 2;
+      const gapF = 10;
+      const fichaW = (usableW - gapF) / colF;
+      let colIdx = 0;
+      let rowMaxH = 0;
+
+      for (const t of tarjetas) {
+        const lineasMod = doc.splitTextToSize(pdfSafe(`Modulos: ${t.modulosResumen}`), fichaW - 18) as string[];
+        const lineasAct = t.accionesRecientes.flatMap((a) => doc.splitTextToSize(pdfSafe(`• ${a}`), fichaW - 18) as string[]);
+        const h = Math.max(64, 42 + lineasMod.length * 9 + Math.max(1, lineasAct.length) * 8.8);
+        if (colIdx === 0 && curY + h > pageH - 44) {
+          doc.addPage();
+          curY = 48;
+        }
+        const fx = MARGIN + colIdx * (fichaW + gapF);
         doc.setFillColor(252, 252, 253);
         doc.setDrawColor(220, 224, 230);
-        doc.roundedRect(fx, curY, fichaW, fichaH, 4, 4, 'FD');
+        doc.roundedRect(fx, curY, fichaW, h, 4, 4, 'FD');
         doc.setFillColor(255, 138, 0);
-        doc.rect(fx, curY, 3, fichaH, 'F');
-        let fy = curY + 12;
-        colsFicha.forEach((c, ci) => {
-          const val = pdfSafe(String(f[c.key] ?? '—')).slice(0, 56);
-          if (ci === 0) {
-            doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(25, 28, 35);
-            doc.text(`${pdfSafe(c.label)}: ${val}`, fx + 8, fy, { maxWidth: fichaW - 14 });
-          } else {
-            doc.setFont('helvetica', 'normal'); doc.setFontSize(7.2); doc.setTextColor(75, 80, 90);
-            doc.text(`${pdfSafe(c.label)}: ${val}`, fx + 8, fy, { maxWidth: fichaW - 14 });
-          }
-          fy += 10;
-        });
+        doc.rect(fx, curY, 3, h, 'F');
+
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(25, 28, 35);
+        doc.text(pdfSafe(t.usuario), fx + 9, curY + 12, { maxWidth: fichaW - 80 });
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(7.5); doc.setTextColor(217, 119, 6);
+        doc.text(pdfSafe(`${t.acciones} acc.`), fx + fichaW - 8, curY + 12, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(75, 80, 90);
+        doc.text(
+          pdfSafe(`Creó: ${t.creaciones}  ·  Editó: ${t.ediciones}  ·  Eliminó: ${t.eliminaciones}  ·  Sesiones: ${t.sesiones} (${t.tiempo})`),
+          fx + 9,
+          curY + 23,
+          { maxWidth: fichaW - 16 },
+        );
+
+        let fy = curY + 34;
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(6.8); doc.setTextColor(51, 65, 85);
+        doc.text(lineasMod, fx + 9, fy);
+        fy += lineasMod.length * 9 + 2;
+
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(30, 41, 59);
+        if (lineasAct.length > 0) {
+          doc.text(lineasAct, fx + 9, fy);
+        } else {
+          doc.text('Sin acciones registradas en el rango.', fx + 9, fy);
+        }
+
+        rowMaxH = Math.max(rowMaxH, h);
+        colIdx += 1;
+        if (colIdx >= colF) {
+          colIdx = 0;
+          curY += rowMaxH + 8;
+          rowMaxH = 0;
+        }
       }
-      curY += fichaH + 8;
+      if (colIdx > 0) curY += rowMaxH + 10;
+      doc.setTextColor(0, 0, 0);
     }
-    doc.setTextColor(0, 0, 0);
   }
 
   // Tabla tabular (en modo 'tabla' o 'combinado')

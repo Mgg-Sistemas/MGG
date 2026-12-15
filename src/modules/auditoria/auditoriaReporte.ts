@@ -464,6 +464,109 @@ export function construirFilasReporteAuditoria(
     }));
 }
 
+export interface TarjetaUsuarioAuditoria {
+  userKey: string;
+  usuario: string;
+  correo: string;
+  sesiones: number;
+  tiempo: string;
+  acciones: number;
+  creaciones: number;
+  ediciones: number;
+  eliminaciones: number;
+  modulosResumen: string;
+  accionesRecientes: string[];
+}
+
+export function construirTarjetasUsuariosAuditoria(
+  eventos: readonly AuditoriaEvento[],
+  sesiones: readonly SesionRow[] = [],
+): TarjetaUsuarioAuditoria[] {
+  const enr = eventos.map(enriquecerEvento);
+  const map = new Map<string, {
+    userKey: string;
+    usuario: string;
+    correo: string;
+    sesiones: number;
+    min: number;
+    acciones: number;
+    creaciones: number;
+    ediciones: number;
+    eliminaciones: number;
+    modulos: Map<string, number>;
+    recientes: string[];
+  }>();
+
+  for (const s of sesiones) {
+    const cur = map.get(s.user_id) ?? {
+      userKey: s.user_id,
+      usuario: s.nombre || s.email || 'Usuario',
+      correo: s.email || '',
+      sesiones: 0,
+      min: 0,
+      acciones: 0,
+      creaciones: 0,
+      ediciones: 0,
+      eliminaciones: 0,
+      modulos: new Map<string, number>(),
+      recientes: [],
+    };
+    cur.sesiones += 1;
+    cur.min += s.duracionMin;
+    map.set(s.user_id, cur);
+  }
+
+  for (const x of enr) {
+    const cur = map.get(x.userKey) ?? {
+      userKey: x.userKey,
+      usuario: x.usuarioNombre,
+      correo: x.usuarioEmail || '',
+      sesiones: 0,
+      min: 0,
+      acciones: 0,
+      creaciones: 0,
+      ediciones: 0,
+      eliminaciones: 0,
+      modulos: new Map<string, number>(),
+      recientes: [],
+    };
+    cur.acciones += 1;
+    if (x.accion === 'insert') cur.creaciones += 1;
+    else if (x.accion === 'update') cur.ediciones += 1;
+    else if (x.accion === 'delete') cur.eliminaciones += 1;
+    cur.modulos.set(x.modulo, (cur.modulos.get(x.modulo) ?? 0) + 1);
+    if (cur.recientes.length < 5) {
+      const ref = x.referencia ? ` (${x.referencia})` : '';
+      const det = x.detalleTexto ? ` — ${x.detalleTexto.slice(0, 75)}` : '';
+      cur.recientes.push(`${fechaLegibleAuditoria(x.fecha)} ${x.hora} · ${x.accionLabel} ${x.modulo}${ref}${det}`);
+    }
+    map.set(x.userKey, cur);
+  }
+
+  return Array.from(map.values())
+    .sort((a, b) => b.acciones - a.acciones || b.min - a.min || a.usuario.localeCompare(b.usuario, 'es'))
+    .map((u) => {
+      const modulosResumen = Array.from(u.modulos.entries())
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([m, n]) => `${m} (${n})`)
+        .join(', ') || 'Sin acciones en módulos';
+      return {
+        userKey: u.userKey,
+        usuario: u.usuario,
+        correo: u.correo,
+        sesiones: u.sesiones,
+        tiempo: fmtDuracion(u.min),
+        acciones: u.acciones,
+        creaciones: u.creaciones,
+        ediciones: u.ediciones,
+        eliminaciones: u.eliminaciones,
+        modulosResumen,
+        accionesRecientes: u.recientes,
+      };
+    });
+}
+
 export async function exportarAuditoriaExcel(params: {
   titulo: string;
   subtitulo: string;
