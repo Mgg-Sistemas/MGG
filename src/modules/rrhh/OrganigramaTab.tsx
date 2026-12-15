@@ -15,10 +15,12 @@ import {
   contarIntegrantesOrganigrama,
   eliminarNodoYSubarbol,
   esDescendiente,
+  estructuraComparacionDepartamento,
   hijosDe,
   moverNodoOrden,
   nombreCompletoPersonal,
   resumirCambioOrganigrama,
+  rutaJerarquiaNodo,
   sincronizarOrganigramaConNomina,
   type ColorNodoOrganigrama,
   type EstiloOrganigrama,
@@ -112,6 +114,10 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
   const [exportando, setExportando] = useState<'png' | 'pdf' | 'preview' | null>(null);
   const [zoom, setZoom] = useState(1);
   const [notaCambio, setNotaCambio] = useState('');
+  const [focoNodoId, setFocoNodoId] = useState<string | null>(null);
+  const [mostrarEquipos, setMostrarEquipos] = useState(true);
+  const [modoComparar, setModoComparar] = useState(false);
+  const [compararIds, setCompararIds] = useState<string[]>([]);
 
   // Modales
   const [nodoEditando, setNodoEditando] = useState<NodoOrganigrama | null>(null);
@@ -334,6 +340,60 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
   const totalAreas = data?.nodos.length ?? 0;
   const totalColaboradores = useMemo(() => (data ? contarIntegrantesOrganigrama(data.nodos) : 0), [data]);
 
+  const rutaFoco = useMemo(
+    () => (data ? rutaJerarquiaNodo(data.nodos, focoNodoId) : rutaJerarquiaNodo([], null)),
+    [data, focoNodoId],
+  );
+
+  const nodosComparables = useMemo(() => {
+    if (!data) return [];
+    return data.nodos
+      .filter((n) => n.parentId !== null)
+      .sort((a, b) => a.orden - b.orden || a.departamento.localeCompare(b.departamento, 'es-VE'));
+  }, [data]);
+
+  const comparaciones = useMemo(() => {
+    if (!data || !modoComparar) return [];
+    return compararIds
+      .map((id) => estructuraComparacionDepartamento(data.nodos, id))
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [data, modoComparar, compararIds]);
+
+  useEffect(() => {
+    if (!focoNodoId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !nodoEditando && !verHistorial && !previewUrl) {
+        setFocoNodoId(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focoNodoId, nodoEditando, verHistorial, previewUrl]);
+
+  const toggleCompararModo = () => {
+    setModoComparar((prev) => {
+      const next = !prev;
+      if (next && compararIds.length === 0 && nodosComparables.length >= 2) {
+        setCompararIds([nodosComparables[0].id, nodosComparables[1].id]);
+      } else if (next && compararIds.length === 0 && nodosComparables.length === 1) {
+        setCompararIds([nodosComparables[0].id]);
+      }
+      return next;
+    });
+  };
+
+  const toggleNodoComparacion = (id: string) => {
+    setCompararIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  };
+
+  const toggleFocoNodo = (id: string) => {
+    setFocoNodoId((prev) => (prev === id ? null : id));
+  };
+
   if (cargando || !data) {
     return (
       <div className="card" style={{ padding: '1.5rem' }}>
@@ -389,6 +449,15 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setVerHistorial(true)}>
               📜 Registro ({data.historial.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${modoComparar ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={toggleCompararModo}
+              disabled={nodosComparables.length === 0}
+              title="Comparar estructura jerárquica y nómina de departamentos lado a lado"
+            >
+              ⚖️ Comparar
             </button>
 
             {canWrite && (
@@ -451,15 +520,23 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
           </div>
         )}
 
-        {/* Controles de zoom */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap', fontSize: '.82rem' }}>
+        {/* Controles de interacción, equipos y zoom */}
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap', fontSize: '.82rem' }}>
           <span className="muted">
             {estilo === 'jerarquico'
-              ? 'Vista jerárquica corporativa · Haz clic en Editar para reorganizar áreas, responsables o integrantes.'
-              : 'Vista escalar · Estructura descendente por niveles desde Dirección General.'}
+              ? 'Vista macro → micro · Haz clic en cualquier departamento para resaltar su ruta jerárquica y atenuar el resto.'
+              : 'Vista escalar · Haz clic en un área para resaltar su cadena de mando y sub-áreas.'}
           </span>
-          <div style={{ display: 'flex', gap: '.35rem', alignItems: 'center' }}>
-            <span className="muted">Zoom:</span>
+          <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-ghost"
+              onClick={() => setMostrarEquipos((v) => !v)}
+              title="Mostrar u ocultar listas de integrantes dentro de las tarjetas"
+            >
+              {mostrarEquipos ? '👥 Ocultar equipos' : '👥 Ver equipos'}
+            </button>
+            <span className="muted" style={{ marginLeft: '.2rem' }}>Zoom:</span>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.1).toFixed(2)))}>−</button>
             <span className="mono" style={{ minWidth: '44px', textAlign: 'center' }}>{Math.round(zoom * 100)}%</span>
             <button type="button" className="btn btn-sm btn-ghost" onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(2)))}>+</button>
@@ -468,9 +545,227 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
             )}
           </div>
         </div>
+
+        {/* Barra de ruta jerárquica activa al hacer clic en un departamento */}
+        {rutaFoco.activo && rutaFoco.nodoSeleccionado && (
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: '.65rem',
+              flexWrap: 'wrap',
+              padding: '.6rem .85rem',
+              borderRadius: '10px',
+              background: 'rgba(245, 158, 11, 0.12)',
+              border: '1px solid rgba(245, 158, 11, 0.45)',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem', flexWrap: 'wrap', fontSize: '.84rem' }}>
+              <span style={{ fontWeight: 700, color: '#fbbf24' }}>🎯 Ruta jerárquica:</span>
+              {rutaFoco.breadcrumb.map((b, idx) => (
+                <span key={b.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '.35rem' }}>
+                  {idx > 0 && <span className="muted">›</span>}
+                  <button
+                    type="button"
+                    onClick={() => setFocoNodoId(b.id)}
+                    style={{
+                      background: b.id === rutaFoco.nodoSeleccionado?.id ? 'rgba(245, 158, 11, 0.28)' : 'rgba(148, 163, 184, 0.14)',
+                      color: b.id === rutaFoco.nodoSeleccionado?.id ? '#fde68a' : '#e2e8f0',
+                      border: `1px solid ${b.id === rutaFoco.nodoSeleccionado?.id ? 'rgba(245, 158, 11, 0.65)' : 'rgba(148, 163, 184, 0.25)'}`,
+                      borderRadius: '999px',
+                      padding: '.15rem .55rem',
+                      fontSize: '.78rem',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {b.departamento}
+                  </button>
+                </span>
+              ))}
+              {rutaFoco.descendientesIds.size > 0 && (
+                <span className="muted" style={{ fontSize: '.78rem', marginLeft: '.25rem' }}>
+                  (+{rutaFoco.descendientesIds.size} sub-área{rutaFoco.descendientesIds.size === 1 ? '' : 's'})
+                </span>
+              )}
+            </div>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setFocoNodoId(null)}>
+              ✕ Mostrar todo
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Contenedor scrollable del lienzo */}
+      {/* Panel de comparación de estructuras departamentales */}
+      {modoComparar && (
+        <div className="card" style={{ padding: '1rem 1.15rem', display: 'flex', flexDirection: 'column', gap: '.85rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.75rem', flexWrap: 'wrap' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 700 }}>
+                ⚖️ Comparador de Estructura por Departamento
+              </h3>
+              <div className="muted" style={{ fontSize: '.82rem', marginTop: '.15rem' }}>
+                Selecciona hasta 3 departamentos o áreas para comparar su cadena de mando, liderazgo, sub-áreas y nómina.
+              </div>
+            </div>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setModoComparar(false)}>
+              ✕ Cerrar comparador
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
+            {nodosComparables.map((n) => {
+              const activo = compararIds.includes(n.id);
+              const pal = PALETA_NODOS[n.color] ?? PALETA_NODOS.blue;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  onClick={() => toggleNodoComparacion(n.id)}
+                  style={{
+                    padding: '.28rem .65rem',
+                    borderRadius: '999px',
+                    fontSize: '.78rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    border: `1px solid ${activo ? pal.border : 'var(--border)'}`,
+                    background: activo ? pal.badgeBg : 'rgba(148, 163, 184, 0.08)',
+                    color: activo ? pal.text : '#cbd5e1',
+                  }}
+                >
+                  {activo ? '✓ ' : ''}{n.departamento}
+                </button>
+              );
+            })}
+          </div>
+
+          {comparaciones.length === 0 ? (
+            <div className="muted" style={{ fontSize: '.85rem' }}>
+              Elige al menos un departamento arriba para ver su estructura comparativa.
+            </div>
+          ) : (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+                gap: '.85rem',
+              }}
+            >
+              {comparaciones.map((comp) => {
+                const pal = PALETA_NODOS[comp.nodo.color] ?? PALETA_NODOS.blue;
+                return (
+                  <div
+                    key={comp.nodo.id}
+                    style={{
+                      background: '#0f172a',
+                      border: `1.5px solid ${pal.border}`,
+                      borderRadius: '10px',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                    }}
+                  >
+                    <div style={{ padding: '.65rem .85rem', background: pal.headerBg, borderBottom: `1px solid ${pal.border}` }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.4rem' }}>
+                        <span style={{ fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', color: pal.text }}>
+                          {LABEL_NIVEL[comp.nodo.nivel]}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ padding: '.15rem .45rem', fontSize: '.72rem' }}
+                          onClick={() => setFocoNodoId(comp.nodo.id)}
+                        >
+                          🎯 Enfocar
+                        </button>
+                      </div>
+                      <div style={{ fontWeight: 800, fontSize: '1rem', color: '#f8fafc', marginTop: '.15rem' }}>
+                        {comp.nodo.departamento}
+                      </div>
+                      <div style={{ fontSize: '.72rem', color: '#cbd5e1', marginTop: '.2rem' }}>
+                        Ruta: {comp.ruta.map((r) => r.departamento).join(' › ')}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '.75rem .85rem', display: 'flex', flexDirection: 'column', gap: '.65rem', fontSize: '.82rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '.4rem', textAlign: 'center' }}>
+                        <div style={{ background: 'rgba(148,163,184,0.08)', borderRadius: '8px', padding: '.4rem .3rem' }}>
+                          <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#f8fafc' }}>{comp.totalColaboradores}</div>
+                          <div className="muted" style={{ fontSize: '.7rem' }}>Colaboradores</div>
+                        </div>
+                        <div style={{ background: 'rgba(148,163,184,0.08)', borderRadius: '8px', padding: '.4rem .3rem' }}>
+                          <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#f8fafc' }}>{comp.nivelesProfundidad}</div>
+                          <div className="muted" style={{ fontSize: '.7rem' }}>Niveles</div>
+                        </div>
+                        <div style={{ background: 'rgba(148,163,184,0.08)', borderRadius: '8px', padding: '.4rem .3rem' }}>
+                          <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#f8fafc' }}>{comp.subareas.length}</div>
+                          <div className="muted" style={{ fontSize: '.7rem' }}>Sub-áreas</div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase' }}>Liderazgo principal</div>
+                        <div style={{ fontWeight: 700, color: '#f8fafc' }}>{comp.nodo.responsable}</div>
+                        <div style={{ fontSize: '.75rem', color: '#94a3b8' }}>{comp.nodo.tituloCargo}</div>
+                      </div>
+
+                      <div>
+                        <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase', marginBottom: '.25rem' }}>
+                          Jerarquía interna ({comp.totalNodos} {comp.totalNodos === 1 ? 'nodo' : 'nodos'})
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '.25rem' }}>
+                          <div style={{ fontSize: '.76rem', fontWeight: 700, color: pal.text }}>
+                            • {comp.nodo.departamento} ({comp.nodo.integrantes.length + (comp.nodo.responsable !== 'POR ASIGNAR' ? 1 : 0)} pers.)
+                          </div>
+                          {comp.subareas.map((s) => (
+                            <div
+                              key={s.nodo.id}
+                              style={{
+                                paddingLeft: `${s.profundidad * 12}px`,
+                                fontSize: '.75rem',
+                                color: '#cbd5e1',
+                              }}
+                            >
+                              ↳ <strong>{s.nodo.departamento}</strong> · {s.nodo.responsable} ({s.totalPersonas} pers.)
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {comp.cargosResumen.length > 0 && (
+                        <div>
+                          <div className="muted" style={{ fontSize: '.7rem', textTransform: 'uppercase', marginBottom: '.25rem' }}>
+                            Cargos en nómina
+                          </div>
+                          <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
+                            {comp.cargosResumen.map((c) => (
+                              <span
+                                key={c.cargo}
+                                style={{
+                                  fontSize: '.72rem',
+                                  padding: '.15rem .45rem',
+                                  borderRadius: '6px',
+                                  background: 'rgba(148, 163, 184, 0.12)',
+                                  color: '#e2e8f0',
+                                }}
+                              >
+                                {c.cargo} <strong>×{c.cantidad}</strong>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Contenedor del lienzo (fluido sin desbordamiento horizontal excesivo) */}
       <div
         className="card"
         style={{
@@ -485,7 +780,7 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
           style={{
             transform: `scale(${zoom})`,
             transformOrigin: 'top left',
-            width: zoom < 1 ? `${(100 / zoom).toFixed(2)}%` : 'max-content',
+            width: zoom < 1 ? `${(100 / zoom).toFixed(2)}%` : '100%',
             minWidth: '100%',
             padding: '1.4rem 1.6rem',
             background: '#0b1220',
@@ -525,13 +820,17 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
           </div>
 
           {estilo === 'jerarquico' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0', minWidth: 'max-content' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', gap: '1rem', width: '100%' }}>
               {raices.map((raiz) => (
                 <RamaJerarquica
                   key={raiz.id}
                   nodo={raiz}
                   todos={data.nodos}
                   modoEdicion={modoEdicion}
+                  mostrarEquipos={mostrarEquipos}
+                  focoNodoId={focoNodoId}
+                  cadenaFocoIds={rutaFoco.activo ? rutaFoco.cadenaIds : null}
+                  onToggleFoco={toggleFocoNodo}
                   onEditar={abrirEditarNodo}
                   onAgregarHijo={(pId) => abrirNuevoNodo(pId, 'subarea')}
                   onMover={(id, dir) => actualizarData((prev) => ({ ...prev, nodos: moverNodoOrden(prev.nodos, id, dir) }))}
@@ -548,6 +847,10 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
                   todos={data.nodos}
                   profundidad={0}
                   modoEdicion={modoEdicion}
+                  mostrarEquipos={mostrarEquipos}
+                  focoNodoId={focoNodoId}
+                  cadenaFocoIds={rutaFoco.activo ? rutaFoco.cadenaIds : null}
+                  onToggleFoco={toggleFocoNodo}
                   onEditar={abrirEditarNodo}
                   onAgregarHijo={(pId) => abrirNuevoNodo(pId, 'subarea')}
                   onMover={(id, dir) => actualizarData((prev) => ({ ...prev, nodos: moverNodoOrden(prev.nodos, id, dir) }))}
@@ -668,12 +971,30 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
 
 /* ───────── Tarjeta de nodo reutilizable ───────── */
 
+type FocoEstado = 'normal' | 'seleccionado' | 'en_ruta' | 'atenuado';
+
+function calcularFocoEstado(
+  nodoId: string,
+  focoNodoId: string | null,
+  cadenaFocoIds: Set<string> | null,
+): FocoEstado {
+  if (!focoNodoId || !cadenaFocoIds) return 'normal';
+  if (nodoId === focoNodoId) return 'seleccionado';
+  if (cadenaFocoIds.has(nodoId)) return 'en_ruta';
+  return 'atenuado';
+}
+
 interface TarjetaProps {
   nodo: NodoOrganigrama;
   modoEdicion: boolean;
   esPrimero: boolean;
   esUltimo: boolean;
   anchoMinimo?: number;
+  anchoCompleto?: boolean;
+  mostrarEquipos: boolean;
+  focoEstado: FocoEstado;
+  cantidadSubareas?: number;
+  onToggleFoco: (id: string) => void;
   onEditar: (n: NodoOrganigrama) => void;
   onAgregarHijo: (parentId: string) => void;
   onMover: (id: string, dir: -1 | 1) => void;
@@ -686,44 +1007,94 @@ function TarjetaNodo({
   esPrimero,
   esUltimo,
   anchoMinimo = 240,
+  anchoCompleto = false,
+  mostrarEquipos,
+  focoEstado,
+  cantidadSubareas = 0,
+  onToggleFoco,
   onEditar,
   onAgregarHijo,
   onMover,
   onEliminar,
 }: TarjetaProps) {
+  const [equipoOverride, setEquipoOverride] = useState<boolean | null>(null);
   const pal = PALETA_NODOS[nodo.color] ?? PALETA_NODOS.blue;
   const esRaiz = nodo.parentId === null;
 
+  const verIntegrantes =
+    equipoOverride !== null
+      ? equipoOverride
+      : mostrarEquipos || focoEstado === 'seleccionado' || focoEstado === 'en_ruta';
+
+  const boxShadowPorEstado =
+    focoEstado === 'seleccionado'
+      ? '0 0 0 2px #f59e0b, 0 12px 28px rgba(245, 158, 11, 0.28)'
+      : focoEstado === 'en_ruta'
+        ? '0 0 0 1.5px rgba(245, 158, 11, 0.55), 0 6px 18px rgba(0, 0, 0, 0.35)'
+        : esRaiz
+          ? '0 8px 24px rgba(245, 158, 11, 0.14)'
+          : '0 4px 14px rgba(0, 0, 0, 0.28)';
+
   const boxStyle: CSSProperties = {
-    minWidth: `${anchoMinimo}px`,
-    maxWidth: esRaiz ? '340px' : '270px',
+    minWidth: anchoCompleto ? 0 : `${anchoMinimo}px`,
+    width: anchoCompleto ? '100%' : undefined,
+    maxWidth: anchoCompleto ? '100%' : esRaiz ? '380px' : '320px',
     background: '#111827',
-    border: `1.5px solid ${pal.border}`,
+    border: `1.5px solid ${focoEstado === 'seleccionado' ? '#f59e0b' : pal.border}`,
     borderRadius: '10px',
     overflow: 'hidden',
-    boxShadow: esRaiz ? '0 8px 24px rgba(245, 158, 11, 0.14)' : '0 4px 14px rgba(0, 0, 0, 0.28)',
+    boxShadow: boxShadowPorEstado,
     textAlign: 'left',
+    cursor: 'pointer',
+    opacity: focoEstado === 'atenuado' ? 0.2 : 1,
+    filter: focoEstado === 'atenuado' ? 'grayscale(0.55)' : 'none',
+    transform: focoEstado === 'atenuado' ? 'scale(0.985)' : 'none',
+    transition: 'opacity .22s ease, filter .22s ease, transform .2s ease, box-shadow .2s ease',
   };
 
   return (
-    <div style={boxStyle}>
+    <div
+      style={boxStyle}
+      onClick={() => onToggleFoco(nodo.id)}
+      title={
+        focoEstado === 'seleccionado'
+          ? 'Clic para mostrar todo el organigrama'
+          : 'Clic para resaltar la ruta jerárquica de este departamento'
+      }
+    >
       <div style={{ padding: '.55rem .75rem', background: pal.headerBg, borderBottom: `1px solid ${pal.border}` }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.4rem' }}>
           <span style={{ fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.06em', color: pal.text }}>
             {LABEL_NIVEL[nodo.nivel]}
           </span>
-          <span
-            style={{
-              fontSize: '.68rem',
-              padding: '.1rem .4rem',
-              borderRadius: '999px',
-              background: pal.badgeBg,
-              color: pal.text,
-              fontWeight: 600,
-            }}
-          >
-            {nodo.integrantes.length + (nodo.responsable && nodo.responsable !== 'POR ASIGNAR' ? 1 : 0)} pers.
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '.3rem' }}>
+            {cantidadSubareas > 0 && (
+              <span
+                style={{
+                  fontSize: '.66rem',
+                  padding: '.1rem .38rem',
+                  borderRadius: '999px',
+                  background: 'rgba(148, 163, 184, 0.16)',
+                  color: '#e2e8f0',
+                  fontWeight: 600,
+                }}
+              >
+                {cantidadSubareas} sub
+              </span>
+            )}
+            <span
+              style={{
+                fontSize: '.68rem',
+                padding: '.1rem .4rem',
+                borderRadius: '999px',
+                background: pal.badgeBg,
+                color: pal.text,
+                fontWeight: 600,
+              }}
+            >
+              {nodo.integrantes.length + (nodo.responsable && nodo.responsable !== 'POR ASIGNAR' ? 1 : 0)} pers.
+            </span>
+          </div>
         </div>
         <div style={{ fontWeight: 800, fontSize: esRaiz ? '1rem' : '.92rem', color: '#f8fafc', marginTop: '.15rem', lineHeight: 1.2 }}>
           {nodo.departamento}
@@ -731,7 +1102,7 @@ function TarjetaNodo({
       </div>
 
       <div style={{ padding: '.6rem .75rem', display: 'flex', flexDirection: 'column', gap: '.4rem' }}>
-        <div style={{ paddingBottom: nodo.integrantes.length > 0 ? '.4rem' : 0, borderBottom: nodo.integrantes.length > 0 ? '1px solid rgba(148,163,184,0.16)' : 'none' }}>
+        <div style={{ paddingBottom: nodo.integrantes.length > 0 ? '.35rem' : 0, borderBottom: nodo.integrantes.length > 0 ? '1px solid rgba(148,163,184,0.16)' : 'none' }}>
           <div style={{ fontSize: '.7rem', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '.04em' }}>
             {nodo.tituloCargo}
           </div>
@@ -741,24 +1112,52 @@ function TarjetaNodo({
         </div>
 
         {nodo.integrantes.length > 0 && (
-          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '.28rem' }}>
-            {nodo.integrantes.map((i) => (
-              <li
-                key={i.id}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  padding: '.25rem .4rem',
-                  borderRadius: '6px',
-                  background: 'rgba(148, 163, 184, 0.07)',
-                  fontSize: '.76rem',
-                }}
-              >
-                <span style={{ fontWeight: 600, color: '#e2e8f0', lineHeight: 1.2 }}>{i.nombre}</span>
-                <span style={{ fontSize: '.68rem', color: '#94a3b8' }}>{i.cargo}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEquipoOverride((prev) => (prev === null ? !verIntegrantes : !prev));
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                padding: 0,
+                color: '#94a3b8',
+                fontSize: '.73rem',
+                fontWeight: 600,
+                textAlign: 'left',
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '.3rem',
+              }}
+            >
+              <span>{verIntegrantes ? '▾' : '▸'}</span>
+              <span>Equipo en nómina ({nodo.integrantes.length})</span>
+            </button>
+
+            {verIntegrantes && (
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: '.28rem' }}>
+                {nodo.integrantes.map((i) => (
+                  <li
+                    key={i.id}
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      padding: '.25rem .4rem',
+                      borderRadius: '6px',
+                      background: 'rgba(148, 163, 184, 0.07)',
+                      fontSize: '.76rem',
+                    }}
+                  >
+                    <span style={{ fontWeight: 600, color: '#e2e8f0', lineHeight: 1.2 }}>{i.nombre}</span>
+                    <span style={{ fontSize: '.68rem', color: '#94a3b8' }}>{i.cargo}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
 
         {nodo.nota && (
@@ -766,7 +1165,10 @@ function TarjetaNodo({
         )}
 
         {modoEdicion && (
-          <div style={{ display: 'flex', gap: '.25rem', flexWrap: 'wrap', paddingTop: '.35rem', borderTop: '1px dashed rgba(148,163,184,0.22)' }}>
+          <div
+            style={{ display: 'flex', gap: '.25rem', flexWrap: 'wrap', paddingTop: '.35rem', borderTop: '1px dashed rgba(148,163,184,0.22)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <button type="button" className="btn btn-sm btn-ghost" style={{ padding: '.2rem .45rem', fontSize: '.74rem' }} onClick={() => onEditar(nodo)}>
               ✏ Editar
             </button>
@@ -795,14 +1197,18 @@ function TarjetaNodo({
   );
 }
 
-/* ───────── Vista Jerárquica (estilo árbol clásico) ───────── */
+/* ───────── Vista Jerárquica Macro → Micro (fluida sin scroll horizontal excesivo) ───────── */
 
 interface RamaProps {
   nodo: NodoOrganigrama;
   todos: NodoOrganigrama[];
   modoEdicion: boolean;
+  mostrarEquipos: boolean;
+  focoNodoId: string | null;
+  cadenaFocoIds: Set<string> | null;
   esPrimero?: boolean;
   esUltimo?: boolean;
+  onToggleFoco: (id: string) => void;
   onEditar: (n: NodoOrganigrama) => void;
   onAgregarHijo: (parentId: string) => void;
   onMover: (id: string, dir: -1 | 1) => void;
@@ -813,15 +1219,80 @@ function RamaJerarquica({
   nodo,
   todos,
   modoEdicion,
+  mostrarEquipos,
+  focoNodoId,
+  cadenaFocoIds,
   esPrimero = true,
   esUltimo = true,
+  onToggleFoco,
   onEditar,
   onAgregarHijo,
   onMover,
   onEliminar,
 }: RamaProps) {
   const hijos = hijosDe(todos, nodo.id);
-  const colorLinea = 'rgba(148, 163, 184, 0.45)';
+  const focoEstado = calcularFocoEstado(nodo.id, focoNodoId, cadenaFocoIds);
+  const esNivelMacro = nodo.nivel === 'direccion' || nodo.nivel === 'gerencia';
+  const colorLinea = focoEstado === 'atenuado' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.4)';
+
+  if (esNivelMacro) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: '100%' }}>
+        <TarjetaNodo
+          nodo={nodo}
+          modoEdicion={modoEdicion}
+          esPrimero={esPrimero}
+          esUltimo={esUltimo}
+          anchoMinimo={270}
+          mostrarEquipos={mostrarEquipos}
+          focoEstado={focoEstado}
+          cantidadSubareas={hijos.length}
+          onToggleFoco={onToggleFoco}
+          onEditar={onEditar}
+          onAgregarHijo={onAgregarHijo}
+          onMover={onMover}
+          onEliminar={onEliminar}
+        />
+
+        {hijos.length > 0 && (
+          <>
+            <div style={{ width: '2px', height: '20px', background: colorLinea }} />
+            <div
+              style={{
+                width: '100%',
+                borderTop: `2px solid ${colorLinea}`,
+                paddingTop: '1rem',
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(295px, 1fr))',
+                gap: '1rem',
+                alignItems: 'start',
+              }}
+            >
+              {hijos.map((hijo, idx) => (
+                <div key={hijo.id} style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
+                  <RamaJerarquica
+                    nodo={hijo}
+                    todos={todos}
+                    modoEdicion={modoEdicion}
+                    mostrarEquipos={mostrarEquipos}
+                    focoNodoId={focoNodoId}
+                    cadenaFocoIds={cadenaFocoIds}
+                    esPrimero={idx === 0}
+                    esUltimo={idx === hijos.length - 1}
+                    onToggleFoco={onToggleFoco}
+                    onEditar={onEditar}
+                    onAgregarHijo={onAgregarHijo}
+                    onMover={onMover}
+                    onEliminar={onEliminar}
+                  />
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
 
   // Si hay muchos departamentos hijos (>5), agrupar en filas de 5 para que
   // el organigrama no se estire miles de píxeles a lo ancho y quepa bien en
@@ -833,73 +1304,55 @@ function RamaJerarquica({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', width: '100%' }}>
       <TarjetaNodo
         nodo={nodo}
         modoEdicion={modoEdicion}
         esPrimero={esPrimero}
         esUltimo={esUltimo}
+        anchoCompleto
+        mostrarEquipos={mostrarEquipos}
+        focoEstado={focoEstado}
+        cantidadSubareas={hijos.length}
+        onToggleFoco={onToggleFoco}
         onEditar={onEditar}
         onAgregarHijo={onAgregarHijo}
         onMover={onMover}
         onEliminar={onEliminar}
       />
 
-      {filas.map((fila, fIdx) => (
-        <div key={fIdx} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-          {/* Tallo vertical desde el padre o fila anterior */}
-          <div style={{ width: '2px', height: fIdx === 0 ? '22px' : '18px', background: colorLinea }} />
-
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'center' }}>
-            {fila.map((hijo, idx) => {
-              const globalIdx = fIdx * porFila + idx;
-              const primeroEnFila = idx === 0;
-              const ultimoEnFila = idx === fila.length - 1;
-              const unicoEnFila = fila.length === 1;
-              return (
-                <div
-                  key={hijo.id}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'center',
-                    position: 'relative',
-                    padding: '0 8px',
-                  }}
-                >
-                  {/* Barra horizontal superior entre hermanos */}
-                  {!unicoEnFila && (
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        left: primeroEnFila ? '50%' : 0,
-                        right: ultimoEnFila ? '50%' : 0,
-                        height: '2px',
-                        background: colorLinea,
-                      }}
-                    />
-                  )}
-                  {/* Tallo vertical al hijo */}
-                  <div style={{ width: '2px', height: '18px', background: colorLinea }} />
-
-                  <RamaJerarquica
-                    nodo={hijo}
-                    todos={todos}
-                    modoEdicion={modoEdicion}
-                    esPrimero={globalIdx === 0}
-                    esUltimo={globalIdx === hijos.length - 1}
-                    onEditar={onEditar}
-                    onAgregarHijo={onAgregarHijo}
-                    onMover={onMover}
-                    onEliminar={onEliminar}
-                  />
-                </div>
-              );
-            })}
-          </div>
+      {hijos.length > 0 && (
+        <div
+          style={{
+            marginLeft: '14px',
+            paddingLeft: '14px',
+            borderLeft: `2px solid ${colorLinea}`,
+            marginTop: '.55rem',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '.55rem',
+          }}
+        >
+          {hijos.map((hijo, idx) => (
+            <RamaJerarquica
+              key={hijo.id}
+              nodo={hijo}
+              todos={todos}
+              modoEdicion={modoEdicion}
+              mostrarEquipos={mostrarEquipos}
+              focoNodoId={focoNodoId}
+              cadenaFocoIds={cadenaFocoIds}
+              esPrimero={idx === 0}
+              esUltimo={idx === hijos.length - 1}
+              onToggleFoco={onToggleFoco}
+              onEditar={onEditar}
+              onAgregarHijo={onAgregarHijo}
+              onMover={onMover}
+              onEliminar={onEliminar}
+            />
+          ))}
         </div>
-      ))}
+      )}
     </div>
   );
 }
@@ -911,15 +1364,20 @@ function RamaEscalar({
   todos,
   profundidad,
   modoEdicion,
+  mostrarEquipos,
+  focoNodoId,
+  cadenaFocoIds,
   esPrimero = true,
   esUltimo = true,
+  onToggleFoco,
   onEditar,
   onAgregarHijo,
   onMover,
   onEliminar,
 }: RamaProps & { profundidad: number }) {
   const hijos = hijosDe(todos, nodo.id);
-  const colorLinea = 'rgba(148, 163, 184, 0.45)';
+  const focoEstado = calcularFocoEstado(nodo.id, focoNodoId, cadenaFocoIds);
+  const colorLinea = focoEstado === 'atenuado' ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.45)';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '.5rem' }}>
@@ -954,6 +1412,10 @@ function RamaEscalar({
             esPrimero={esPrimero}
             esUltimo={esUltimo}
             anchoMinimo={300}
+            mostrarEquipos={mostrarEquipos}
+            focoEstado={focoEstado}
+            cantidadSubareas={hijos.length}
+            onToggleFoco={onToggleFoco}
             onEditar={onEditar}
             onAgregarHijo={onAgregarHijo}
             onMover={onMover}
@@ -969,8 +1431,12 @@ function RamaEscalar({
           todos={todos}
           profundidad={profundidad + 1}
           modoEdicion={modoEdicion}
+          mostrarEquipos={mostrarEquipos}
+          focoNodoId={focoNodoId}
+          cadenaFocoIds={cadenaFocoIds}
           esPrimero={idx === 0}
           esUltimo={idx === hijos.length - 1}
+          onToggleFoco={onToggleFoco}
           onEditar={onEditar}
           onAgregarHijo={onAgregarHijo}
           onMover={onMover}

@@ -5,7 +5,9 @@ import {
   construirOrganigramaDesdeNomina,
   eliminarNodoYSubarbol,
   esDescendiente,
+  estructuraComparacionDepartamento,
   moverNodoOrden,
+  rutaJerarquiaNodo,
   sincronizarOrganigramaConNomina,
 } from './organigrama';
 
@@ -91,5 +93,50 @@ describe('organigrama de departamentos', () => {
 
     const trasBorrar = eliminarNodoYSubarbol(movidos, compras.id);
     expect(trasBorrar.some((n) => n.id === compras.id)).toBe(false);
+  });
+
+  it('calcula la ruta de jerarquía (ancestros + descendientes) y la comparación de departamentos', () => {
+    const org = construirOrganigramaDesdeNomina('GT', [
+      personaBase({ id: 'p-1', nombre: 'Jesús', apellido: 'Lozada', departamento: 'DIRECCIÓN', cargo: 'DIRECTOR GENERAL' }),
+      personaBase({ id: 'p-2', nombre: 'María', apellido: 'Gómez', departamento: 'ADMINISTRACIÓN', cargo: 'GERENTE DE ADMINISTRACIÓN' }),
+      personaBase({ id: 'p-3', nombre: 'Luis', apellido: 'Rojas', departamento: 'ADMINISTRACIÓN', cargo: 'ANALISTA CONTABLE' }),
+      personaBase({ id: 'p-4', nombre: 'Pedro', apellido: 'Díaz', departamento: 'OPERACIONES', cargo: 'JEFE DE OPERACIONES' }),
+    ]);
+
+    const admin = org.nodos.find((n) => n.departamento === 'ADMINISTRACIÓN')!;
+    const ops = org.nodos.find((n) => n.departamento === 'OPERACIONES')!;
+
+    // Agregar una sub-área bajo ADMINISTRACIÓN
+    const subArea = {
+      id: 'sub-contabilidad',
+      parentId: admin.id,
+      nivel: 'subarea' as const,
+      departamento: 'CONTABILIDAD',
+      tituloCargo: 'COORDINADOR CONTABLE',
+      responsable: 'CARLA LÓPEZ',
+      responsablePersonalId: 'p-5',
+      color: 'blue' as const,
+      orden: 0,
+      integrantes: [{ id: 'i-6', personalId: 'p-6', nombre: 'JOSÉ PÉREZ', cargo: 'ASISTENTE CONTABLE' }],
+      nota: null,
+    };
+    const nodos = [...org.nodos, subArea];
+
+    const rutaAdmin = rutaJerarquiaNodo(nodos, admin.id);
+    expect(rutaAdmin.activo).toBe(true);
+    expect(rutaAdmin.breadcrumb.map((n) => n.id)).toEqual([ROOT_DIRECTOR_ID, admin.id]);
+    expect(rutaAdmin.cadenaIds.has(ROOT_DIRECTOR_ID)).toBe(true);
+    expect(rutaAdmin.cadenaIds.has(admin.id)).toBe(true);
+    expect(rutaAdmin.cadenaIds.has(subArea.id)).toBe(true);
+    expect(rutaAdmin.cadenaIds.has(ops.id)).toBe(false);
+
+    const compAdmin = estructuraComparacionDepartamento(nodos, admin.id)!;
+    const compOps = estructuraComparacionDepartamento(nodos, ops.id)!;
+    expect(compAdmin.totalNodos).toBe(2);
+    expect(compAdmin.nivelesProfundidad).toBe(2);
+    expect(compAdmin.totalColaboradores).toBe(4);
+    expect(compAdmin.subareas.map((s) => s.nodo.departamento)).toEqual(['CONTABILIDAD']);
+    expect(compOps.totalNodos).toBe(1);
+    expect(compOps.totalColaboradores).toBe(1);
   });
 });

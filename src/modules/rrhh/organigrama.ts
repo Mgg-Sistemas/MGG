@@ -362,3 +362,152 @@ export function resumirCambioOrganigrama(nodos: NodoOrganigrama[], nota?: string
   const limpia = (nota ?? '').trim();
   return limpia ? `${limpia} (${base})` : `Actualización del organigrama (${base})`;
 }
+
+export interface RutaJerarquiaResultado {
+  activo: boolean;
+  nodoSeleccionado: NodoOrganigrama | null;
+  cadenaIds: Set<string>;
+  ancestrosIds: Set<string>;
+  descendientesIds: Set<string>;
+  breadcrumb: NodoOrganigrama[];
+}
+
+/**
+ * Calcula la ruta completa de jerarquía de un nodo seleccionado:
+ * - ancestros desde la raíz hasta el nodo
+ * - el propio nodo
+ * - todos sus descendientes (sub-áreas / equipos)
+ */
+export function rutaJerarquiaNodo(
+  nodos: NodoOrganigrama[],
+  nodoId: string | null,
+): RutaJerarquiaResultado {
+  const vacio: RutaJerarquiaResultado = {
+    activo: false,
+    nodoSeleccionado: null,
+    cadenaIds: new Set<string>(),
+    ancestrosIds: new Set<string>(),
+    descendientesIds: new Set<string>(),
+    breadcrumb: [],
+  };
+  if (!nodoId) return vacio;
+
+  const porId = new Map(nodos.map((n) => [n.id, n]));
+  const objetivo = porId.get(nodoId);
+  if (!objetivo) return vacio;
+
+  const breadcrumb: NodoOrganigrama[] = [];
+  const ancestrosIds = new Set<string>();
+  const visitadosArriba = new Set<string>();
+  let curr: NodoOrganigrama | undefined = objetivo;
+  while (curr && !visitadosArriba.has(curr.id)) {
+    visitadosArriba.add(curr.id);
+    breadcrumb.unshift(curr);
+    if (curr.id !== objetivo.id) ancestrosIds.add(curr.id);
+    curr = curr.parentId ? porId.get(curr.parentId) : undefined;
+  }
+
+  const descendientesIds = new Set<string>();
+  const cola = [objetivo.id];
+  const visitadosAbajo = new Set<string>([objetivo.id]);
+  while (cola.length > 0) {
+    const id = cola.shift()!;
+    for (const hijo of hijosDe(nodos, id)) {
+      if (!visitadosAbajo.has(hijo.id)) {
+        visitadosAbajo.add(hijo.id);
+        descendientesIds.add(hijo.id);
+        cola.push(hijo.id);
+      }
+    }
+  }
+
+  const cadenaIds = new Set<string>([objetivo.id, ...ancestrosIds, ...descendientesIds]);
+  return {
+    activo: true,
+    nodoSeleccionado: objetivo,
+    cadenaIds,
+    ancestrosIds,
+    descendientesIds,
+    breadcrumb,
+  };
+}
+
+export interface SubareaComparacion {
+  nodo: NodoOrganigrama;
+  profundidad: number;
+  totalPersonas: number;
+}
+
+export interface EstructuraComparacionDepartamento {
+  nodo: NodoOrganigrama;
+  ruta: NodoOrganigrama[];
+  subareas: SubareaComparacion[];
+  totalNodos: number;
+  totalColaboradores: number;
+  nivelesProfundidad: number;
+  cargosResumen: Array<{ cargo: string; cantidad: number }>;
+}
+
+/**
+ * Construye el resumen estructural de un departamento/nodo para compararlo
+ * lado a lado con otros departamentos (jerarquía, liderazgo, sub-áreas, cargos y nómina).
+ */
+export function estructuraComparacionDepartamento(
+  nodos: NodoOrganigrama[],
+  nodoId: string,
+): EstructuraComparacionDepartamento | null {
+  const rutaRes = rutaJerarquiaNodo(nodos, nodoId);
+  if (!rutaRes.activo || !rutaRes.nodoSeleccionado) return null;
+
+  const objetivo = rutaRes.nodoSeleccionado;
+  const subareas: SubareaComparacion[] = [];
+  let maxProfundidad = 0;
+
+  const personasUnicas = new Set<string>();
+  const conteoCargos = new Map<string, number>();
+
+  const registrarPersonasNodo = (n: NodoOrganigrama) => {
+    let count = 0;
+    if (n.responsable && n.responsable !== 'POR ASIGNAR') {
+      personasUnicas.add(n.responsablePersonalId || norm(n.responsable));
+      const cargoLider = (n.tituloCargo || 'RESPONSABLE').trim().toUpperCase();
+      conteoCargos.set(cargoLider, (conteoCargos.get(cargoLider) ?? 0) + 1);
+      count++;
+    }
+    for (const i of n.integrantes) {
+      personasUnicas.add(i.personalId || norm(i.nombre));
+      const cargoColab = (i.cargo || 'COLABORADOR').trim().toUpperCase();
+      conteoCargos.set(cargoColab, (conteoCargos.get(cargoColab) ?? 0) + 1);
+      count++;
+    }
+    return count;
+  };
+
+  registrarPersonasNodo(objetivo);
+
+  const recorrer = (parentId: string, profundidad: number, visitados: Set<string>) => {
+    for (const hijo of hijosDe(nodos, parentId)) {
+      if (visitados.has(hijo.id)) continue;
+      visitados.add(hijo.id);
+      if (profundidad > maxProfundidad) maxProfundidad = profundidad;
+      const totalPersonas = registrarPersonasNodo(hijo);
+      subareas.push({ nodo: hijo, profundidad, totalPersonas });
+      recorrer(hijo.id, profundidad + 1, visitados);
+    }
+  };
+  recorrer(objetivo.id, 1, new Set<string>([objetivo.id]));
+
+  const cargosResumen = [...conteoCargos.entries()]
+    .map(([cargo, cantidad]) => ({ cargo, cantidad }))
+    .sort((a, b) => b.cantidad - a.cantidad || a.cargo.localeCompare(b.cargo, 'es-VE'));
+
+  return {
+    nodo: objetivo,
+    ruta: rutaRes.breadcrumb,
+    subareas,
+    totalNodos: 1 + subareas.length,
+    totalColaboradores: personasUnicas.size,
+    nivelesProfundidad: 1 + maxProfundidad,
+    cargosResumen,
+  };
+}
