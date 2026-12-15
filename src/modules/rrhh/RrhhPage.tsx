@@ -13,6 +13,7 @@ import { AdministrativoTab } from './AdministrativoTab';
 import { DescansosTab } from './DescansosTab';
 import { TabuladorTab } from './TabuladorTab';
 import { EmpresasModal } from './EmpresasModal';
+import { OrganigramaTab } from './OrganigramaTab';
 import {
   MGG, definicionEmpresa, empresaGuardada, empresaVigente, guardarEmpresaElegida, modoSelectorEmpresas,
   type DefinicionEmpresa, type Empresa,
@@ -22,7 +23,7 @@ import { CumpleaneroBanner } from './CumpleaneroBanner';
 import { obtenerCumpleaneros, type Cumpleanero } from './cumpleanos';
 import { listTodoPersonal } from './personal.repository';
 
-type Vista = 'personal' | 'tabulador' | 'anticipos' | 'nomina' | 'vacaciones' | 'descansos' | 'administrativo' | 'minutas';
+type Vista = 'personal' | 'tabulador' | 'anticipos' | 'nomina' | 'vacaciones' | 'descansos' | 'administrativo' | 'minutas' | 'organigrama';
 
 const TABS: { key: Vista; label: string; icon: string }[] = [
   { key: 'personal', label: 'Personal', icon: '👥' },
@@ -34,6 +35,7 @@ const TABS: { key: Vista; label: string; icon: string }[] = [
   { key: 'administrativo', label: 'Administrativo', icon: '🗂' },
   // 05-11-2026: traído de GT.
   { key: 'minutas', label: 'Minutas', icon: '📝' },
+  { key: 'organigrama', label: 'Organigrama', icon: '🏛' },
 ];
 
 /* Las nóminas son las empresas de `rrhh_empresas` (14-10-2026): MGG y las que
@@ -165,6 +167,7 @@ export function RrhhPage() {
         {vista === 'administrativo' && <AdministrativoTab key={empresa} canWrite={canWrite} actor={actor} actorName={actorName} empresa={empresa} />}
         {/* Sin `key`: las minutas son de toda la organización, no dependen de la nómina. */}
         {vista === 'minutas' && <MinutasTab canWrite={canWrite} actor={actor} />}
+        {vista === 'organigrama' && <OrganigramaTab key={empresa} empresa={empresa} empresaNombre={def.razonSocial} canWrite={puedeGestionar} actor={actor} actorName={actorName} />}
       </>}
 
       {gestionar && empresas && (
