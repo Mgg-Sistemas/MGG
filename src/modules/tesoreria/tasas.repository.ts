@@ -13,6 +13,8 @@ import {
   diaSemanaNombre,
 } from '@/shared/lib/calendarioBancario';
 
+export { diaSemanaNombre };
+
 const CONFIG_KEY = 'tesoreria.tasa_hoy';
 
 /** Redondeo a 2 decimales (se aplica en cada cálculo). */
