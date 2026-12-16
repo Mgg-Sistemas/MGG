@@ -1,38 +1,42 @@
 -- ============================================================
--- MGG · Retenciones · Incluir columna "MONTO EXENTO" (exento)
+-- MGG · Retenciones · Incluir columna "MONTO EXENTO"
 -- en los formatos guardados de IVA e ISLR en Supabase
 -- Fecha: 2026-12-16
 --
--- Nota:
---   El código (`columnasFabrica`) ya incluye `exento` por defecto,
---   pero si existen formatos guardados previamente en `retencion_formatos`,
---   esos registros JSONB en BD tienen prioridad sobre los valores de fábrica.
---   Este script agrega (o activa) `exento` justo antes de `base` y
---   renumera el `orden` secuencialmente.
+-- Columnas reales de public.retencion_formatos:
+--   id, impuesto_clave, documento, desde, hasta, de_fabrica, columnas
+-- Además contempla alias MGG (`monto_exento` / `base_imponible`) y
+-- canónicos (`exento` / `base`).
 -- ============================================================
 
 -- 1) Consulta previa (solo lectura)
 select
   id,
-  empresa_id,
   impuesto_clave,
-  tipo_formato,
+  documento,
   desde,
-  activo,
+  hasta,
+  de_fabrica,
   exists (
     select 1
     from jsonb_array_elements(coalesce(columnas, '[]'::jsonb)) as c
-    where c->>'campo' = 'exento'
+    where c->>'campo' in ('exento', 'monto_exento')
   ) as tiene_exento,
+  (
+    select c->>'campo'
+    from jsonb_array_elements(coalesce(columnas, '[]'::jsonb)) as c
+    where c->>'campo' in ('exento', 'monto_exento')
+    limit 1
+  ) as campo_exento,
   (
     select c->>'visible'
     from jsonb_array_elements(coalesce(columnas, '[]'::jsonb)) as c
-    where c->>'campo' = 'exento'
+    where c->>'campo' in ('exento', 'monto_exento')
     limit 1
   ) as exento_visible
 from public.retencion_formatos
 where upper(impuesto_clave) in ('IVA', 'ISLR')
-  and tipo_formato = 'comprobante'
+  and documento = 'comprobante'
 order by impuesto_clave, desde desc;
 
 -- 2) Actualización idempotente (ejecutar tras revisar la consulta previa)
@@ -46,20 +50,23 @@ declare
   v_item jsonb;
   v_insertado boolean;
   v_orden int;
+  v_usa_alias_mgg boolean;
+  v_campo_exento text;
 begin
-  -- Asegurar que `exento` sea imprimible si existe retencion_formato_campos
+  -- Asegurar que `exento` / `monto_exento` sea imprimible si existe tabla retencion_formato_campos
   if to_regclass('public.retencion_formato_campos') is not null then
     update public.retencion_formato_campos
        set imprimible = true,
            activo = true
-     where campo = 'exento';
+     where campo in ('exento', 'monto_exento');
   end if;
 
   for v_rec in
     select id, columnas
     from public.retencion_formatos
     where upper(impuesto_clave) in ('IVA', 'ISLR')
-      and tipo_formato = 'comprobante'
+      and documento = 'comprobante'
+      and coalesce(de_fabrica, false) = false
       and columnas is not null
       and jsonb_typeof(columnas) = 'array'
   loop
@@ -68,29 +75,37 @@ begin
     v_insertado := false;
     v_orden := 1;
 
-    -- Si ya existe `exento`, solo nos aseguramos de dejarlo visible = true
+    -- Detectar si el formato usa claves MGG (`base_imponible`, `factura_numero`) o canónicas (`base`, `factura`)
+    v_usa_alias_mgg := exists (
+      select 1
+      from jsonb_array_elements(v_cols) as x
+      where x->>'campo' in ('base_imponible', 'factura_numero', 'monto_retenido')
+    );
+    v_campo_exento := case when v_usa_alias_mgg then 'monto_exento' else 'exento' end;
+
+    -- Si ya existe `exento` o `monto_exento`, solo nos aseguramos de dejarlo visible = true
     if exists (
       select 1
       from jsonb_array_elements(v_cols) as x
-      where x->>'campo' = 'exento'
+      where x->>'campo' in ('exento', 'monto_exento')
     ) then
       for v_item in select value from jsonb_array_elements(v_cols) loop
-        if v_item->>'campo' = 'exento' then
+        if v_item->>'campo' in ('exento', 'monto_exento') then
           v_item := jsonb_set(v_item, '{visible}', 'true'::jsonb, true);
         end if;
         v_nuevas := v_nuevas || jsonb_build_array(v_item);
       end loop;
     else
-      -- Insertar `exento` justo antes de `base` (o al final si no hubiera `base`)
+      -- Insertar `exento`/`monto_exento` justo antes de `base`/`base_imponible` (o al final)
       for v_item in
         select value
         from jsonb_array_elements(v_cols)
         order by coalesce((value->>'orden')::int, 999)
       loop
-        if not v_insertado and v_item->>'campo' = 'base' then
+        if not v_insertado and v_item->>'campo' in ('base', 'base_imponible') then
           v_nuevas := v_nuevas || jsonb_build_array(
             jsonb_build_object(
-              'campo', 'exento',
+              'campo', v_campo_exento,
               'rotulo', 'MONTO EXENTO',
               'visible', true,
               'orden', v_orden,
@@ -108,7 +123,7 @@ begin
       if not v_insertado then
         v_nuevas := v_nuevas || jsonb_build_array(
           jsonb_build_object(
-            'campo', 'exento',
+            'campo', v_campo_exento,
             'rotulo', 'MONTO EXENTO',
             'visible', true,
             'orden', v_orden,
