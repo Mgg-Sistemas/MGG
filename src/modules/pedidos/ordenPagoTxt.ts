@@ -14,7 +14,7 @@ import { lineasAnticipoWhatsapp } from './formatoAnticipo';
    Por eso la nota lleva 📌 y no 🗒️. La prueba lo verifica.
    Solo por botón: nunca se envía solo.
    ============================================================ */
-import type { Orden, PagoMetodo } from '@/shared/lib/types';
+import type { OfertaProveedor, Orden, PagoMetodo } from '@/shared/lib/types';
 import { labelMetodoPago } from './pedidos.repository';
 import { BANCOS_VE } from '@/shared/lib/bancos';
 import { dateTime } from '@/shared/lib/format';
@@ -22,6 +22,7 @@ import { retencionesDe, totalRetenciones } from './retencionesOc';
 import { labelCondicionPago } from './ofertas.repository';
 import { OPCIONES_ENTREGA } from './entregaModalidad';
 import { resolverInfoCredito } from './creditoVencimiento';
+import { resumenTasaGuardada, type MetadataTasaCotizacion } from './tasaCotizacion';
 
 const etiquetaEntregaTxt = (m: string) => OPCIONES_ENTREGA.find((x) => x.value === m)?.label ?? m;
 // El enlace y el «compartir» son los MISMOS de Combustible/Alimentación: una sola implementación
@@ -87,7 +88,13 @@ function datosPago(metodo: string, d: Record<string, string> = {}): string[] {
   return out;
 }
 
-function bloquePago(patas: PagoMetodo[] | null | undefined, total: number, monedaOrden: string, tasaBs?: number | null): string[] {
+function bloquePago(
+  patas: PagoMetodo[] | null | undefined,
+  total: number,
+  monedaOrden: string,
+  tasaBs?: number | null,
+  etiquetaTasa?: string,
+): string[] {
   const list = patas ?? [];
   if (!list.length) return ['💳 *Pago:* (todavía sin método de pago indicado)'];
   const out: string[] = [];
@@ -101,9 +108,10 @@ function bloquePago(patas: PagoMetodo[] | null | undefined, total: number, moned
     const repiteElTotal = list.length === 1 && moneda === monedaOrden && importeNum === (Number(total) || 0);
     const importe = importeNum === 0 || repiteElTotal ? '' : ` ${montoTxt(m.monto, moneda)}`;
     const tasa = Number(tasaBs);
+    const etq = etiquetaTasa || 'tasa BCV';
     const equivalente = importe && list.length > 1 && moneda === 'Bs' && monedaOrden !== 'Bs'
       && Number.isFinite(tasa) && tasa > 0
-      ? ` (${montoTxt(importeNum / tasa, 'USD')} a tasa BCV ${tasaTxt(tasa)})`
+      ? ` (${montoTxt(importeNum / tasa, 'USD')} a ${etq} ${tasaTxt(tasa)})`
       : '';
     out.push(`💳 *${labelMetodoPago(m.metodo)}:*${importe}${equivalente}`);
     out.push(...datosPago(m.metodo, (m.datos ?? {}) as Record<string, string>));
@@ -166,10 +174,52 @@ function tasaTxt(t: number): string {
 }
 
 /**
+ * Resuelve la tasa efectiva y su etiqueta para el mensaje de pago / aprobación / PDF:
+ * 1) `tasa_oc` explícita en la oferta aceptada u orden.
+ * 2) Tasa de cotización guardada en la oferta aceptada (ej. USDT / Binance o Acordada).
+ * 3) Tasa BCV del día (`tasaUsdBcv`).
+ */
+export function resolverTasaOrdenPago(
+  orden: Orden,
+  ofertas?: OfertaProveedor[],
+  tasaUsdBcv?: number | null,
+): { tasa: number | null; etiqueta: boolean | string } {
+  const aceptada = ofertas?.find((of) => of.estado === 'aceptada');
+  const fichaAceptada = (aceptada as unknown as { ficha?: { tasa_oc?: number | null; tasa_cotizacion?: MetadataTasaCotizacion | null } } | undefined)?.ficha;
+  const ofertaDetalle = orden.oferta_detalle as unknown as { tasa_oc?: number | null; tasa_cotizacion?: MetadataTasaCotizacion | null } | undefined;
+  const tasaOc = Number(fichaAceptada?.tasa_oc ?? ofertaDetalle?.tasa_oc);
+  if (Number.isFinite(tasaOc) && tasaOc > 0) {
+    return { tasa: tasaOc, etiqueta: true };
+  }
+  const resumen = aceptada
+    ? resumenTasaGuardada({
+        metadata: fichaAceptada?.tasa_cotizacion ?? null,
+        monedaLegado: (aceptada as unknown as { moneda_cotizacion?: string | null }).moneda_cotizacion,
+        tasaUsdBcv: (aceptada as unknown as { tasa_usd_bcv?: number | null }).tasa_usd_bcv ?? tasaUsdBcv ?? null,
+        tasaEurBcv: (aceptada as unknown as { tasa_eur_bcv?: number | null }).tasa_eur_bcv ?? null,
+      })
+    : ofertaDetalle?.tasa_cotizacion
+      ? resumenTasaGuardada({
+          metadata: ofertaDetalle.tasa_cotizacion,
+          tasaUsdBcv: tasaUsdBcv ?? null,
+        })
+      : null;
+  if (resumen && resumen.tasaAplicada > 0 && resumen.tipo !== 'usd_bcv') {
+    const etiqueta = resumen.tipo === 'usdt'
+      ? 'tasa USDT'
+      : resumen.tipo === 'acordada'
+        ? 'tasa Acordada'
+        : 'tasa EUR BCV';
+    return { tasa: resumen.tasaAplicada, etiqueta };
+  }
+  return { tasa: tasaUsdBcv ?? null, etiqueta: false };
+}
+
+/**
  * Lo que se paga, en bolívares a la tasa del día (29-10-2026): «Bs 2.883,50 (tasa 36,50)».
  * Solo en órdenes en dólares y con tasa válida; en una cuenta abierta se convierte el SALDO.
  */
-export function lineaMontoBs(orden: Orden, tasaBs?: number | null): string | null {
+export function lineaMontoBs(orden: Orden, tasaBs?: number | null, esTasaOc: boolean | string = false): string | null {
   const mon = (orden.moneda ?? 'USD').toUpperCase() === 'BS' ? 'Bs' : '$';
   const t = Number(tasaBs) || 0;
   if (mon !== '$' || t <= 0) return null;
@@ -181,7 +231,10 @@ export function lineaMontoBs(orden: Orden, tasaBs?: number | null): string | nul
     const rets = retencionesDe(orden);
     usd = Math.max(0, usd - (Number(orden.descuento_pago) || 0) - totalRetenciones(rets));
   }
-  return `💱 *En Bs:* ${montoTxt(usd * t, 'Bs')} (tasa ${tasaTxt(t)})`;
+  const etiqueta = typeof esTasaOc === 'string' && esTasaOc
+    ? esTasaOc
+    : esTasaOc ? 'tasa' : 'tasa';
+  return `💱 *En Bs:* ${montoTxt(usd * t, 'Bs')} (${etiqueta} ${tasaTxt(t)})`;
 }
 
 /**
@@ -219,7 +272,7 @@ export type VersionWhatsappPago = 'larga' | 'corta';
 /** El texto completo (o corto). Se exporta aparte para poder probarlo sin tocar el navegador. */
 export function textoOrdenPago(
   orden: Orden, proveedorNombre: string, personas?: PersonasOrden,
-  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[]; version?: VersionWhatsappPago; solicitudCodigo?: string | null },
+  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; version?: VersionWhatsappPago; solicitudCodigo?: string | null },
 ): string {
   const version: VersionWhatsappPago = opts?.version ?? 'larga';
   const esCorta = version === 'corta';
@@ -255,11 +308,22 @@ export function textoOrdenPago(
   }
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
+  const tasaResuelta = resolverTasaOrdenPago(orden, opts?.ofertas, opts?.tasaBs);
+  const tNum = Number(tasaResuelta.tasa) || 0;
+  const etiquetaCot = typeof tasaResuelta.etiqueta === 'string' && tasaResuelta.etiqueta
+    ? tasaResuelta.etiqueta.replace(/^tasa\s+/i, 'Tasa ')
+    : tasaResuelta.etiqueta === true
+      ? 'Tasa'
+      : 'Tasa BCV';
+  const etiquetaBsInline = typeof tasaResuelta.etiqueta === 'string' && tasaResuelta.etiqueta
+    ? tasaResuelta.etiqueta
+    : tasaResuelta.etiqueta === true
+      ? 'tasa'
+      : 'tasa BCV';
   // Las cotizaciones y cuál escogió el analista (solo en versión larga).
-  if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, opts?.tasaBs));
+  if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot));
   else L.push('');
 
-  const tNum = Number(opts?.tasaBs) || 0;
   const conBs = (valUsd: number) => {
     if (tNum > 0 && mon !== 'Bs') {
       return ` · ${montoTxt((Number(valUsd) || 0) * tNum, 'Bs')}`;
@@ -286,12 +350,13 @@ export function textoOrdenPago(
       ? `✅ *Neto a pagar:* ${montoTxt(neto, mon)}${conBs(neto)}`
       : `📌 *Se paga completo y luego se retiene* (neto tras retenciones: ${montoTxt(neto, mon)}${conBs(neto)})`);
   }
-  const enBsRaw = lineaMontoBs(orden, opts?.tasaBs);
-  const tieneTasaOc = Number(orden.oferta_detalle?.tasa_oc) > 0;
+  const enBsRaw = lineaMontoBs(orden, tasaResuelta.tasa, tasaResuelta.etiqueta);
   const enBs = esCorta && enBsRaw
-    ? (tieneTasaOc
+    ? (typeof tasaResuelta.etiqueta === 'string' && tasaResuelta.etiqueta
       ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*')
-      : enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV '))
+      : tasaResuelta.etiqueta === true
+        ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*')
+        : enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV '))
     : enBsRaw;
   if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
   // Quién entrega (04-11-2026): solo en versión larga.
@@ -300,10 +365,10 @@ export function textoOrdenPago(
   // si Compras lo indicó (09-11-2026), sin «todavía sin método de pago indicado».
   if (!esCuentaCredito(orden)) {
     L.push('');
-    L.push(...bloquePago(orden.metodo_pago, Number(orden.total) || 0, mon, opts?.tasaBs));
+    L.push(...bloquePago(orden.metodo_pago, Number(orden.total) || 0, mon, tasaResuelta.tasa, etiquetaBsInline));
   } else if ((orden.metodo_pago ?? []).length) {
     L.push('');
-    L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, opts?.tasaBs));
+    L.push(...bloquePago(orden.metodo_pago, saldoPendiente(orden), mon, tasaResuelta.tasa, etiquetaBsInline));
   }
   L.push(...lineasAnticipoWhatsapp(orden.anticipo_por_pagar, abonado, saldoPendiente(orden)));
   if (esCorta) L.push('', '🏢 MINERAL GROUP GUAYANA C.A.');
@@ -332,7 +397,12 @@ export interface CotizacionMensaje {
  * (02-11-2026, pedido de la administradora). El monto sale en $ y en Bs con la tasa BCV
  * del día; sin tasa, solo en la moneda de la orden.
  */
-export function lineasCotizaciones(cotizaciones: CotizacionMensaje[], monedaOrden: string | null | undefined, tasaBs?: number | null): string[] {
+export function lineasCotizaciones(
+  cotizaciones: CotizacionMensaje[],
+  monedaOrden: string | null | undefined,
+  tasaBs?: number | null,
+  tasaEtiqueta?: string,
+): string[] {
   if (!cotizaciones.length) return [];
   const enBs = (monedaOrden ?? 'USD').toUpperCase() === 'BS';
   const tasa = Number(tasaBs) > 0 ? Number(tasaBs) : null;
@@ -345,6 +415,9 @@ export function lineasCotizaciones(cotizaciones: CotizacionMensaje[], monedaOrde
   cotizaciones.forEach((c, i) => {
     L.push(`• *Cotización ${i + 1}:* ${c.proveedor || '—'} · ${montos(c.monto)}${c.elegida ? ' ✅' : ''}`);
   });
+  if (tasa && tasaEtiqueta) {
+    L.push(`💱 *${tasaEtiqueta}:* ${tasaTxt(tasa)}`);
+  }
   const i = cotizaciones.findIndex((c) => c.elegida);
   if (i >= 0) {
     const quien = (cotizaciones[i].elegidaPor ?? '').trim();
@@ -356,12 +429,18 @@ export function lineasCotizaciones(cotizaciones: CotizacionMensaje[], monedaOrde
 
 export function textoOrdenAprobacion(
   orden: Orden, proveedorNombre: string, personas?: PersonasOrden,
-  extra?: { cotizaciones?: CotizacionMensaje[]; tasaBs?: number | null },
+  extra?: { cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; tasaBs?: number | null },
 ): string {
   const mon = (orden.moneda ?? 'USD').toUpperCase() === 'BS' ? 'Bs' : '$';
   const detalle = detalleTxt(orden);
   const nota = (orden.notas ?? '').trim();
   const productos = (orden.items ?? []).filter((i) => i.comprar !== false);
+  const tasaResuelta = resolverTasaOrdenPago(orden, extra?.ofertas, extra?.tasaBs);
+  const etiquetaCot = typeof tasaResuelta.etiqueta === 'string' && tasaResuelta.etiqueta
+    ? tasaResuelta.etiqueta.replace(/^tasa\s+/i, 'Tasa ')
+    : tasaResuelta.etiqueta === true
+      ? 'Tasa'
+      : undefined;
 
   const L: string[] = [];
   L.push(`🔹 *ORDEN:* ${orden.oc_codigo ?? orden.codigo}`);
@@ -376,7 +455,7 @@ export function textoOrdenAprobacion(
   if (orden.condiciones_pago) L.push(`📋 *Condición:* ${labelCondicionPago(orden.condiciones_pago)}`);
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
-  L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, extra?.tasaBs));
+  L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot));
   L.push(`💵 *Total:* ${montoTxt(orden.total, mon)}`);
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n');

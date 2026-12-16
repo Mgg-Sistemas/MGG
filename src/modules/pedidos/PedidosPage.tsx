@@ -115,7 +115,7 @@ import {
 } from './pedidos.repository';
 import { listOfertasDeOrdenes, labelCondicionPago, descuentoEfectivo, CONDICIONES_PAGO, getPdfOfertaSignedUrl } from './ofertas.repository';
 import { listCajasActivas } from '@/modules/salidas/cajas.repository';
-import type { AbonoCredito, Caja, CreditoDetalle } from '@/shared/lib/types';
+import type { AbonoCredito, Caja, CreditoDetalle, OfertaProveedor } from '@/shared/lib/types';
 import { listDatosPago, requiereDatos, type DatosPago } from './datosPago.repository';
 import { legsDesdeMetodoPago, motivoNoCorregible } from './metodoPagoEdicion';
 import { DatosPagoFields, validarDatosPago } from '@/shared/ui/DatosPagoFields';
@@ -3530,13 +3530,13 @@ function OrdenDetailModal({
   });
   // Todas las cotizaciones con su monto en $ y Bs, y qué analista escogió cuál (02-11-2026).
   // Se leen al tocar el botón; si fallan, el mensaje sale sin ellas.
-  const cotizacionesMsg = async (): Promise<CotizacionMensaje[]> => {
+  const cotizacionesConOfertasMsg = async (): Promise<{ cotizaciones: CotizacionMensaje[]; ofertas: OfertaProveedor[] }> => {
     try {
       const ofs = unificarPorProveedor(await listOfertasDeOrdenes(ordenesConOfertasDe(o)), ordenesConOfertasDe(o)[0]);
       // 04-11-2026: el ✅ solo en la que escogió el analista PARA ESTA OC. En una SP repartida
       // entre proveedores hay varias «aceptadas» (una por sub-OC) y salían todas con ✅.
       const esLaDeEstaOc = (of: (typeof ofs)[number]) => esOfertaAceptadaDeEstaOc(of, o);
-      return ofs
+      const cotizaciones = ofs
         .map((of) => ({
           proveedor: proveedorMap.get(of.proveedor_id)?.razon_social ?? '—',
           monto: montoFinalOferta(of).final,
@@ -3544,14 +3544,15 @@ function OrdenDetailModal({
           elegidaPor: esLaDeEstaOc(of) && of.decidida_por_email ? persona(of.decidida_por_email, personaMap, of.decidida_en) : null,
         }))
         .sort((a, b) => a.monto - b.monto);
-    } catch { return []; }
+      return { cotizaciones, ofertas: ofs };
+    } catch { return { cotizaciones: [], ofertas: [] }; }
   };
   // 04-11-2026 (pedido de la administradora): el de pagar también lleva las cotizaciones;
   // 07-12-2026: ofrece versión larga (completa) y versión corta, indicando SP + OC en ambas.
   const textoPagoVersiones = async () => {
     const tasaOc = Number(o.oferta_detalle?.tasa_oc) > 0 ? Number(o.oferta_detalle?.tasa_oc) : null;
-    const [cots, tasaAct] = await Promise.all([
-      cotizacionesMsg(),
+    const [{ cotizaciones, ofertas }, tasaAct] = await Promise.all([
+      cotizacionesConOfertasMsg(),
       tasaOc != null
         ? Promise.resolve(tasaOc)
         : getTasaHoy().then((t) => (Number(t.usd) > 0 ? Number(t.usd) : tasaHoyBs)).catch(() => tasaHoyBs),
@@ -3559,13 +3560,14 @@ function OrdenDetailModal({
     const prov = nombreProveedorMsg();
     const pers = personasMsg();
     return {
-      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones: cots, version: 'larga' }),
-      corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones: cots, version: 'corta' }),
+      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones, ofertas, version: 'larga' }),
+      corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones, ofertas, version: 'corta' }),
     };
   };
   const textoAprobacion = async () => {
     const tasaOc = Number(o.oferta_detalle?.tasa_oc) > 0 ? Number(o.oferta_detalle?.tasa_oc) : null;
-    return textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones: await cotizacionesMsg(), tasaBs: tasaOc ?? tasaHoyBs });
+    const { cotizaciones, ofertas } = await cotizacionesConOfertasMsg();
+    return textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones, ofertas, tasaBs: tasaOc ?? tasaHoyBs });
   };
   // Abre la ventana «Avisar» (la de Combustible): se ve el mensaje y se elige copiarlo o mandarlo.
   const botonWhatsapp = (texto: () => string | Promise<string>, etiqueta: string, titulo: string, tituloVentana: string) => (

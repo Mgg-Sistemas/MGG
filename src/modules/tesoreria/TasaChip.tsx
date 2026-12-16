@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TasaHoy } from '@/shared/lib/types';
+import { useRealtime } from '@/shared/lib/useRealtime';
 import { bustTasasCache, getTasaHoy, getTasasMercado, refrescarBinanceSiVencido, refrescarTasasSiVencido, type TasasMercado } from './tasas.repository';
 import { HistorialTasasModal } from './HistorialTasasModal';
 
@@ -58,6 +59,12 @@ export function TasaChip() {
       window.clearInterval(idHora);
     };
   }, [cargar]);
+
+  // En vivo: cuando entra una tasa nueva (BCV/Binance/COP/manual), el chip se refresca al instante.
+  useRealtime(['config', 'tasa_cambio', 'tasa_snapshot'], () => {
+    bustTasasCache();
+    cargar();
+  });
 
   if (!tasa || tasa.usd == null) return null;
 

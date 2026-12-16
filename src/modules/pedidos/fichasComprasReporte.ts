@@ -6,6 +6,8 @@ import { BANCOS_VE } from '@/shared/lib/bancos';
 import type { AbonoCredito, DetalleServicioItem, ItemOrden, OfertaProveedor, Orden, PagoMetodo } from '@/shared/lib/types';
 import type { ResumenReporteCompras } from './comprasMoldeable';
 import { rotuloAnticipo } from './formatoAnticipo';
+import { resolverTasaOrdenPago } from './ordenPagoTxt';
+import { resumenTasaGuardada, type MetadataTasaCotizacion } from './tasaCotizacion';
 
 type Registro = Record<string, unknown>;
 type Credito = ResumenReporteCompras['cuentasCredito'][number];
@@ -61,6 +63,7 @@ export interface OcDetalleFicha {
     totalUsd?: string;
     totalBs?: string;
     tasaBcvTxt?: string;
+    tasaEtiqueta?: string;
     analistaEscogio?: string;
     datosPagoBloques?: { titulo: string; lineas: string[] }[];
   };
@@ -335,7 +338,16 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
     const totalNum = Number(o.pago_en_divisa && o.total_divisa != null ? o.total_divisa : o.total) || 0;
     const totalLabel = monto(totalNum, monedaOrden);
     const mostrarBs = mostrarBsEnFichaCompras(o.metodo_pago as PagoMetodo[] | undefined);
-    const tasaOrden = mostrarBs ? (Number(datos.pago_tasa ?? datos.tasa_pago ?? 0) || tasaBcvGlobal) : 0;
+    const tasaResuelta = resolverTasaOrdenPago(o, cotizaciones, tasaBcvGlobal);
+    const tieneTasaPropia = typeof tasaResuelta.etiqueta === 'string' || tasaResuelta.etiqueta === true;
+    const tasaOrden = (mostrarBs || tieneTasaPropia)
+      ? (Number(datos.pago_tasa ?? datos.tasa_pago ?? 0) || Number(tasaResuelta.tasa) || tasaBcvGlobal)
+      : 0;
+    const etiquetaTasaOrden = typeof tasaResuelta.etiqueta === 'string' && tasaResuelta.etiqueta
+      ? tasaResuelta.etiqueta.replace(/^tasa\s+/i, 'Tasa ')
+      : tasaResuelta.etiqueta === true
+        ? 'Tasa'
+        : 'Tasa BCV';
     const totalBsLabel = bsDeUsd(totalNum, tasaOrden, monedaOrden);
     const cred = saldoPorId.get(id);
     const esCuentaAbierta = Boolean(cred) || o.estado === 'cuenta_abierta' || String(datos.condiciones_pago ?? '').toLowerCase().includes('crédit') || String(datos.condiciones_pago ?? '').toLowerCase().includes('credit');
@@ -383,7 +395,7 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
       ['Método indicado por', fechaActor(o.metodo_pago_en, quien(o.metodo_pago_por))],
       ['Pago registrado', fechaActor(o.pagada_en, quien(o.pagada_por))],
       ['Referencia de pago', texto(datos.pago_referencia ?? datos.referencia_pago)],
-      ['Tasa BCV', tasaOrden > 0 ? `Bs ${tasaFmt(tasaOrden)} / $` : ''],
+      [etiquetaTasaOrden, tasaOrden > 0 ? `Bs ${tasaFmt(tasaOrden)} / $` : ''],
       ['Retención', mostrarBs ? (monto(datos.retencion_monto_bs, 'Bs') || monto(o.retencion_monto)) : monto(o.retencion_monto)],
       ['Recepción', fechaActor(o.recibida_en, quien(o.recibida_por))],
       ['Nota de recepción', texto(o.nota_recepcion)],
@@ -406,7 +418,18 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
     const cotizacionesDetalle: CotizacionFichaDetalle[] = cotizaciones.map((of, i) => {
       const esElegida = of.id === elegida?.id;
       const precioNum = esElegida && totalNum > 0 ? totalNum : Number(of.precio_total) || 0;
-      const ofItems = mapItemsTabla(of.items ?? [], monedaOrden, tasaOrden);
+      const ofReg = registro(of);
+      const ofFicha = registro(ofReg.ficha);
+      const resumenCot = resumenTasaGuardada({
+        metadata: (ofFicha.tasa_cotizacion as MetadataTasaCotizacion | null | undefined) ?? null,
+        monedaLegado: (ofReg.moneda_cotizacion as string | null | undefined) ?? null,
+        tasaUsdBcv: (ofReg.tasa_usd_bcv as number | null | undefined) ?? tasaBcvGlobal,
+        tasaEurBcv: (ofReg.tasa_eur_bcv as number | null | undefined) ?? null,
+      });
+      const tasaCot = (resumenCot && resumenCot.tasaAplicada > 0)
+        ? resumenCot.tasaAplicada
+        : tasaOrden;
+      const ofItems = mapItemsTabla(of.items ?? [], monedaOrden, tasaCot);
       return {
         indice: i + 1,
         elegida: esElegida,
@@ -416,7 +439,7 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
         decision: fechaActor(of.decidida_en, quien(of.decidida_por_email)),
         elegidaPor: quien(of.decidida_por_email) || analistaTxt,
         precioBcv: monto(precioNum, monedaOrden) || monto(of.precio_total, monedaOrden),
-        precioBcvBs: bsDeUsd(precioNum, tasaOrden, monedaOrden),
+        precioBcvBs: bsDeUsd(precioNum, tasaCot, monedaOrden),
         precioDivisa: monto(of.precio_divisa ?? registro(of).precio_efectivo),
         monedaOriginal: registro(of).precio_total_eur != null ? `EUR ${registro(of).precio_total_eur}` : texto(registro(of).moneda_cotizacion),
         tasaBcvUsd: texto(registro(of).tasa_usd_bcv),
@@ -486,6 +509,7 @@ export async function cargarFichasCompras(ids: string[], creditos: Credito[], re
           totalUsd: totalLabel,
           totalBs: totalBsLabel,
           tasaBcvTxt: tasaOrden > 0 ? tasaFmt(tasaOrden) : '',
+          tasaEtiqueta: etiquetaTasaOrden,
           analistaEscogio,
           datosPagoBloques: esCuentaAbierta ? [] : bloquesDatosPago(o.metodo_pago as PagoMetodo[] | undefined, tasaOrden, provObj?.rif),
         },
@@ -879,7 +903,7 @@ export function agregarFichasComprasPdf(
           const montosTxt = [c.precioBcv, c.precioBcvBs].filter(Boolean).join(' · ');
           return `${c.elegida ? '[ELEGIDA] ' : ''}COTIZACIÓN ${c.indice}: ${c.proveedor}${montosTxt ? ` · ${montosTxt}` : ''}`;
         });
-        if (rw?.tasaBcvTxt) lineasComp.push(`Tasa BCV: Bs ${rw.tasaBcvTxt}`);
+        if (rw?.tasaBcvTxt) lineasComp.push(`${rw.tasaEtiqueta || 'Tasa BCV'}: Bs ${rw.tasaBcvTxt}`);
         if (rw?.analistaEscogio) lineasComp.push(rw.analistaEscogio);
         if (oc.justificacionSeleccion.trim()) lineasComp.push(`Justificación del analista: ${oc.justificacionSeleccion.trim()}`);
 
@@ -1044,12 +1068,15 @@ export function agregarFichasComprasPdf(
       const pagoBloques = rw?.datosPagoBloques ?? [];
       const pagoResumenFilas: Fila[] = [];
       if (rw?.totalUsd) pagoResumenFilas.push(['Total', rw.totalUsd]);
-      if (rw?.totalBs && rw?.tasaBcvTxt) pagoResumenFilas.push(['Monto en Bs', `${rw.totalBs} (tasa BCV ${rw.tasaBcvTxt})`]);
+      if (rw?.totalBs && rw?.tasaBcvTxt) {
+        const etq = (rw.tasaEtiqueta || 'Tasa BCV').replace(/^Tasa\b/, 'tasa');
+        pagoResumenFilas.push(['Monto en Bs', `${rw.totalBs} (${etq} ${rw.tasaBcvTxt})`]);
+      }
       for (const b of pagoBloques) {
         pagoResumenFilas.push([b.titulo, b.lineas.length ? b.lineas.join('\n') : 'Sin datos adicionales']);
       }
       // Agregar campos extra relevantes de `pagoFilas` (crédito, anticipo, IVA/IGTF/retención, referencia)
-      const clavesYaMostradas = new Set(['Total orden', 'Tasa BCV', ...(pagoBloques.length ? ['Método de pago'] : [])]);
+      const clavesYaMostradas = new Set(['Total orden', 'Tasa BCV', rw?.tasaEtiqueta || 'Tasa BCV', ...(pagoBloques.length ? ['Método de pago'] : [])]);
       for (const [k, v] of oc.pagoFilas) {
         if (!v.trim() || clavesYaMostradas.has(k)) continue;
         if (k === 'Cuenta abierta' && v === 'No') continue;

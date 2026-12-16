@@ -625,4 +625,48 @@ describe('versión corta de WhatsApp (07-12-2026)', () => {
     expect(msg).toContain('* *Cuenta: 01340348183481087331*');
     expect(msg).toContain('🏢 MINERAL GROUP GUAYANA C.A.');
   });
+
+  it('usa la tasa USDT/Binance de la oferta aceptada en vez de BCV en versión larga y corta', () => {
+    const ofertaUsdt = {
+      id: 'of-usdt',
+      orden_id: base.id,
+      proveedor_id: 'p-1',
+      precio_total: 50,
+      estado: 'aceptada',
+      ficha: {
+        tasa_cotizacion: {
+          tipo: 'usdt',
+          tasa_aplicada: 1062.75,
+          tasa_usdt: 1062.75,
+          tasa_usd_bcv: 939.76,
+        },
+      },
+    } as unknown as import('@/shared/lib/types').OfertaProveedor;
+
+    const ordenServicio = {
+      ...base,
+      codigo: 'SS-2026-0105',
+      oc_codigo: 'CS-2026-0063',
+      total: 50,
+      moneda: 'USD',
+    } as unknown as Orden;
+
+    const largo = textoOrdenPago(ordenServicio, 'PROVEEDOR X', undefined, {
+      tasaBs: 939.76,
+      cotizaciones: [{ proveedor: 'PROVEEDOR X', monto: 50, elegida: true }],
+      ofertas: [ofertaUsdt],
+      version: 'larga',
+    });
+    expect(largo).toContain('💱 *Tasa USDT:* 1.062,75');
+    expect(largo).toContain('💱 *En Bs:* Bs 53.137,50 (tasa USDT 1.062,75)');
+    expect(largo).not.toContain('Tasa BCV');
+
+    const corto = textoOrdenPago(ordenServicio, 'PROVEEDOR X', undefined, {
+      tasaBs: 939.76,
+      ofertas: [ofertaUsdt],
+      version: 'corta',
+    });
+    expect(corto).toContain('💱 *Monto en Bs:* Bs 53.137,50 (tasa USDT 1.062,75)');
+    expect(corto).not.toContain('tasa BCV');
+  });
 });
