@@ -112,8 +112,13 @@ const MGG_A_CANONICO: Record<string, string> = {
   contraparte_actividad_codigo: 'actividad_codigo',
 };
 
-function normalizarCampoDesdeBd(campo: string, impuestoNorm: string | null): string {
-  if (campo === 'monto_exento' && impuestoNorm === 'IVA') return 'sin_derecho';
+function normalizarCampoDesdeBd(campo: string, impuestoNorm: string | null, tieneSinDerecho = false, rotulo?: string): string {
+  if (campo === 'monto_exento' && impuestoNorm === 'IVA') {
+    const rot = (rotulo ?? '').toUpperCase();
+    if (rot.includes('SIN DERECHO')) return 'sin_derecho';
+    if (rot.includes('EXENTO') || tieneSinDerecho) return 'exento';
+    return 'sin_derecho';
+  }
   if (campo === 'impuesto' && impuestoNorm === 'IVA') return 'iva';
   return MGG_A_CANONICO[campo] ?? campo;
 }
@@ -142,8 +147,12 @@ export function aFormato(r: Record<string, unknown>): FormatoGuardado {
   const textos = normalizarTextosDesdeBd(r.textos ?? def.textos);
   const rotulos = ((r.rotulos ?? def.rotulos) as Record<string, string> | null) ?? null;
   const rawCols = Array.isArray(r.columnas) ? (r.columnas as ColumnaFormato[]) : Array.isArray(def.columnas) ? (def.columnas as ColumnaFormato[]) : null;
+  const tieneSinDerecho = !!rawCols?.some((c) => {
+    const k = String(c.campo ?? '');
+    return k === 'sin_derecho' || k === 'base_iva_documento';
+  });
   const columnas = rawCols
-    ? rawCols.map((c) => ({ ...c, campo: normalizarCampoDesdeBd(String(c.campo ?? ''), impNorm) }))
+    ? rawCols.map((c) => ({ ...c, campo: normalizarCampoDesdeBd(String(c.campo ?? ''), impNorm, tieneSinDerecho, c.rotulo) }))
     : null;
   return {
     id: String(r.id ?? r.formato_id ?? ''), impuestoClave: impNorm, documento: String(r.documento ?? DOCUMENTO_COMPROBANTE),
