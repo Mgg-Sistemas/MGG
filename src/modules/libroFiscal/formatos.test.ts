@@ -58,7 +58,7 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
       { campo: 'monto', rotulo: 'RETENIDO', orden: 0, ancho: 90 },
       { campo: 'alicuota', visible: true },
     ] });
-    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'fecha', 'control', 'total_factura', 'base', 'causado', 'sustraendo', 'pct']);
+    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'fecha', 'control', 'total_factura', 'exento', 'base', 'causado', 'sustraendo', 'pct']);
     expect(f.columnas[0]).toMatchObject({ rotulo: 'RETENIDO', ancho: 90 });
   });
 
@@ -70,7 +70,7 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
   it('G.O. 43.484: impuesto causado en IVA e ISLR, campo manual aparte y leyenda configurable vacía', () => {
     expect(columnasFabrica('iva').map((c) => c.campo)).toEqual([
       'operacion', 'fecha', 'factura', 'control', 'nd', 'nc', 'clase', 'afectada',
-      'total_factura', 'sin_derecho', 'base', 'alicuota', 'iva', 'monto',
+      'total_factura', 'sin_derecho', 'exento', 'base', 'alicuota', 'iva', 'monto',
     ]);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['iva', 'IMPUESTO CAUSADO']);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['monto', 'IMPUESTO RETENIDO']);
@@ -141,10 +141,9 @@ describe('formatos en la base (R8)', () => {
     expect(llamadas[1].metodos.find((m) => m[0] === 'insert')?.[1]).toMatchObject({ impuesto_clave: 'ISLR', de_fabrica: true });
   });
 
-  it('columnasCatalogo ofrece exento en ISLR y concepto en IVA ocultos por defecto sin alterar fábrica', () => {
-    expect(columnasFabrica('islr').some((c) => c.campo === 'exento')).toBe(false);
-    const catIslr = columnasCatalogo('islr').find((c) => c.campo === 'exento');
-    expect(catIslr).toMatchObject({ campo: 'exento', visible: false });
+  it('columnasFabrica incluye exento en IVA e ISLR y columnasCatalogo ofrece concepto oculto por defecto en IVA', () => {
+    expect(columnasFabrica('iva').some((c) => c.campo === 'exento' && c.visible)).toBe(true);
+    expect(columnasFabrica('islr').some((c) => c.campo === 'exento' && c.visible)).toBe(true);
     const aplicadoIslr = aplicarFormato('islr', { columnas: [{ campo: 'exento', visible: true, rotulo: 'EXENTO', orden: 5 }] });
     expect(aplicadoIslr.columnas.some((c) => c.campo === 'exento' && c.visible)).toBe(true);
     const catIva = columnasCatalogo('iva').find((c) => c.campo === 'concepto');

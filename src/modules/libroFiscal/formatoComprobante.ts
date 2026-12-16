@@ -56,13 +56,14 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
         ['afectada', 'NUMERO DE FACTURA AFECTADA'],
         ['total_factura', 'MONTO TOTAL FACTURA / NOTA DEBITO'],
         ['sin_derecho', 'SIN DERECHO A CREDITO IVA'],
+        ['exento', 'MONTO EXENTO'],
         ['base', 'BASE IMPONIBLE'],
         ['alicuota', 'ALICUOTA'],
         ['iva', 'IMPUESTO CAUSADO'],
         ['monto', 'IMPUESTO RETENIDO'],
       ]
     : tipo === 'islr'
-      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
+      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
       : tipo === 'municipal'
         ? [
             ['operacion', 'OPER No.'],
@@ -93,7 +94,7 @@ export function columnasCatalogo(tipo: TipoImpuesto): ColumnaFormato[] {
   const base = columnasFabrica(tipo);
   const ya = new Set(base.map((c) => c.campo));
   const extras: Array<[string, string]> = tipo === 'iva'
-    ? [['concepto', 'CONCEPTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
+    ? [['concepto', 'CONCEPTO'], ['exento', 'MONTO EXENTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
     : tipo === 'islr'
       ? [['exento', 'MONTO EXENTO'], ['operacion', 'OPER. N°'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
       : tipo === 'municipal'
@@ -197,4 +198,29 @@ export function faltaEnFormato(v: { desde: string; motivo: string; columnas: Col
     if (c.ancho != null && !(c.ancho > 0)) return `El ancho de la columna «${c.rotulo || c.campo}» tiene que ser mayor que 0 (o vacío).`;
   }
   return null;
+}
+
+/** Mueve una fila de columna a otra posición y renumera secuencialmente `orden` (1, 2, 3…). */
+export function moverColumnaLista<T extends { orden: string }>(columnas: readonly T[], from: number, to: number): T[] {
+  if (from === to || from < 0 || to < 0 || from >= columnas.length || to >= columnas.length) return [...columnas];
+  const next = [...columnas];
+  const [movida] = next.splice(from, 1);
+  next.splice(to, 0, movida);
+  return next.map((col, idx) => ({ ...col, orden: String(idx + 1) }));
+}
+
+/** Ordena una lista de filas por su número de posición sin mutar la lista original. */
+export function ordenarColumnasPorNumero<T extends { orden: string }>(
+  columnas: readonly T[],
+  parseNumero: (texto: string) => number | null,
+): T[] {
+  return [...columnas].sort((a, b) => (parseNumero(a.orden) ?? 999) - (parseNumero(b.orden) ?? 999));
+}
+
+/** Indica si alguna fila quedó visualmente por encima de una con menor número de posición. */
+export function columnasOrdenDesalineado<T extends { orden: string }>(
+  columnas: readonly T[],
+  parseNumero: (texto: string) => number | null,
+): boolean {
+  return columnas.some((c, i) => i > 0 && (parseNumero(c.orden) ?? 0) < (parseNumero(columnas[i - 1].orden) ?? 0));
 }
