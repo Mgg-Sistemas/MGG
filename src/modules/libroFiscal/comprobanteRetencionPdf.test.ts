@@ -5,7 +5,7 @@ import type { RetencionPracticada } from './retencionesFiscal.repository';
 import {
   cadenaCanonicoFiscal, calcularSha256Hex, generarQrVerificacion, lineaEquivalenteBs, partesComprobante,
   nombreArchivoComprobantePdf, nombreArchivoComprobantesFacturaPdf, normalizarNombreParaArchivo, normalizarNumeroFacturaParaArchivo,
-  conceptoFiscalPdf,
+  conceptoFiscalPdf, valoresDeColumnas,
 } from './comprobanteRetencionPdf';
 
 // Datos inventados: ninguna empresa, proveedor ni cliente real.
@@ -332,6 +332,21 @@ describe('conceptoFiscalPdf · concepto tributario legal en comprobante (Decreto
     expect(conceptoFiscalPdf(r1)).toBe('SERVICIOS');
     const r2 = retencion({ tipo: 'iva', conceptoNombre: 'COMPRAS' });
     expect(conceptoFiscalPdf(r2)).toBe('COMPRAS');
+  });
+
+  it('en ISLR Persona Natural con 1% y sustraendo 35,83 Bs imprime el sustraendo y el monto neto exactos', () => {
+    const r = retencion({
+      tipo: 'islr',
+      porcentaje: 1,
+      baseImponible: 337817.14,
+      sustraendo: 35.83,
+      montoRetenido: 3342.34,
+      moneda: 'Bs',
+    });
+    const fila = valoresDeColumnas(r);
+    expect(fila.pct).toBe('1%');
+    expect(fila.sustraendo).toBe('Bs 35,83');
+    expect(fila.monto).toBe('Bs 3.342,34');
   });
 });
 

@@ -57,10 +57,34 @@ const ESTILO_ACCION: Record<AccionHistorial, { bg: string; color: string; icono:
   baja: { bg: 'rgba(239, 68, 68, 0.15)', color: 'var(--danger, #ef4444)', icono: '🗑', label: 'BAJA' },
 };
 
-/** Un valor del jsonb, legible en una celda/línea. */
-function valorLegible(v: unknown): string {
-  if (v == null) return '—';
-  if (typeof v === 'object') return JSON.stringify(v);
+/** Un valor del jsonb, legible en una celda/línea sin JSON crudo. */
+function valorLegible(v: unknown, campo?: string): string {
+  if (v == null || v === '') return '—';
+  if (typeof v === 'boolean') return v ? 'Sí' : 'No';
+  if (campo === 'columnas' && Array.isArray(v)) {
+    const cols = [...(v as Array<{ campo?: string; rotulo?: string; orden?: number; ancho?: number | null; visible?: boolean }>)];
+    cols.sort((a, b) => (Number(a.orden) || 0) - (Number(b.orden) || 0));
+    return cols
+      .map((c, idx) => {
+        const ord = c.orden != null ? c.orden : idx + 1;
+        const nom = (c.rotulo || c.campo || '—').trim();
+        const extras = [
+          c.visible === false ? 'oculta' : '',
+          c.ancho != null ? `${c.ancho} pt` : '',
+        ].filter(Boolean);
+        return `${ord}. ${nom}${extras.length ? ` (${extras.join(', ')})` : ''}`;
+      })
+      .join('\n') || '—';
+  }
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    return v.map((item) => (typeof item === 'object' && item !== null ? JSON.stringify(item) : String(item))).join(', ');
+  }
+  if (typeof v === 'object') {
+    const entries = Object.entries(v as Record<string, unknown>).filter(([, val]) => val != null && val !== '');
+    if (!entries.length) return '—';
+    return entries.map(([k, val]) => `${k.replace(/_/g, ' ')}: ${typeof val === 'object' ? JSON.stringify(val) : String(val)}`).join('\n');
+  }
   return String(v);
 }
 
@@ -331,7 +355,7 @@ export function AuditoriaRetenciones({ exportable = true }: { exportable?: boole
       {sel && (
         <Modal
           title={`Acción · ${sel.categoriaLabel}`}
-          size="md"
+          size="lg"
           onClose={() => setSel(null)}
           footer={<button type="button" className="btn btn-primary" onClick={() => setSel(null)}>Cerrar</button>}
         >
@@ -398,9 +422,9 @@ function DetalleCambios({ fila }: { fila: FilaHistorial }) {
           <tbody>
             {cambios.map((c) => (
               <tr key={c.campo}>
-                <td className="mono" style={{ fontSize: '.74rem' }}>{c.campo}</td>
-                <td style={{ color: 'var(--danger)' }}>{valorLegible(c.antes)}</td>
-                <td style={{ color: 'var(--success)' }}>{valorLegible(c.despues)}</td>
+                <td className="mono" style={{ fontSize: '.74rem', overflowWrap: 'anywhere', verticalAlign: 'top' }}>{c.campo}</td>
+                <td style={{ color: 'var(--danger)', whiteSpace: 'pre-line', overflowWrap: 'anywhere', verticalAlign: 'top' }}>{valorLegible(c.antes, c.campo)}</td>
+                <td style={{ color: 'var(--success)', whiteSpace: 'pre-line', overflowWrap: 'anywhere', verticalAlign: 'top' }}>{valorLegible(c.despues, c.campo)}</td>
               </tr>
             ))}
           </tbody>
@@ -417,7 +441,7 @@ function DetalleCambios({ fila }: { fila: FilaHistorial }) {
       {campos.length ? (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '.3rem .8rem', fontSize: '.8rem' }}>
           {campos.map(([k, v]) => (
-            <div key={k}><span className="muted mono" style={{ fontSize: '.72rem' }}>{k}:</span> {valorLegible(v)}</div>
+            <div key={k} style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-line' }}><span className="muted mono" style={{ fontSize: '.72rem' }}>{k}:</span> {valorLegible(v, k)}</div>
           ))}
         </div>
       ) : <p className="muted" style={{ margin: 0, fontSize: '.8rem' }}>Sin datos en el registro.</p>}

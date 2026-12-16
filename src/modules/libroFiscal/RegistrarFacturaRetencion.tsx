@@ -1157,9 +1157,17 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const tiposLineas = lineas.map((l) => l.tipo).join(',');
   useEffect(() => {
     let vivo = true;
-    configDeFecha(configBase, facturaFecha, tiposLineas ? (tiposLineas.split(',') as TipoImpuesto[]) : [])
+    const tieneFechaFactura = /^\d{4}-\d{2}-\d{2}$/.test(facturaFecha);
+    const fechaConsulta = tieneFechaFactura ? facturaFecha : new Date().toISOString().slice(0, 10);
+    configDeFecha(configBase, fechaConsulta, tiposLineas ? (tiposLineas.split(',') as TipoImpuesto[]) : [])
       .then((c) => { if (vivo) { setConfig(c); setAvisoFecha(null); } })
-      .catch((e) => { if (vivo) { setConfig(configBase); setAvisoFecha(e instanceof Error ? e.message : 'No se pudieron leer los valores de esa fecha.'); } });
+      .catch((e) => {
+        if (!vivo) return;
+        setConfig(configBase);
+        setAvisoFecha(tieneFechaFactura
+          ? (e instanceof Error ? e.message : 'No se pudieron leer los valores de esa fecha.')
+          : null);
+      });
     return () => { vivo = false; };
   }, [configBase, facturaFecha, tiposLineas]);
 
@@ -3328,9 +3336,20 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                     </div>
                   </>
                 )}
-                <div className="form-row" style={{ margin: 0, flex: '1 1 120px', textAlign: 'right' }}>
+                <div className="form-row" style={{ margin: 0, flex: '1 1 135px', textAlign: 'right' }}>
                   <label>Retenido ({calc.porcentaje}%)</label>
                   <div className="mono" style={{ fontWeight: 700, paddingTop: '.42rem', color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
+                  {!esManual && calc.sustraendo > 0 && (
+                    <div className="mono muted" style={{ fontSize: '.72rem', marginTop: '.2rem', lineHeight: 1.35 }}>
+                      <div>Bruto: {money(Math.round((monto + calc.sustraendo) * 100) / 100, moneda)}</div>
+                      <div>Sustraendo: −{money(calc.sustraendo, moneda)}</div>
+                    </div>
+                  )}
+                  {!esManual && l.tipo === 'islr' && l.sujeto === 'pn_residente' && calc.sustraendo === 0 && config.valorUt <= 0 && (
+                    <div style={{ fontSize: '.71rem', color: 'var(--warning)', marginTop: '.2rem' }}>
+                      Falta valor UT para sustraendo
+                    </div>
+                  )}
                 </div>
               </div>
               {l.tipo === 'islr' && sugerido && sugerido.sujeto !== l.sujeto && (

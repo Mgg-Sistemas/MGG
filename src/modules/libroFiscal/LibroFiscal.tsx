@@ -3045,8 +3045,9 @@ export function ConfiguracionFiscalModal({ puedeEditar, onClose, editorFiscalEmp
 
   const recargar = useCallback(async () => {
     const [c, l, cs] = await Promise.all([getConfigRetencion(), getAlicuotasLocales(), listConceptos(false)]);
-    setCfg(c);
-    setLocales({ municipal: l.municipal > 0 ? l.municipal : (c.alicuotaMunicipal ?? l.municipal), estadal: l.estadal });
+    const vigente = await configDeFecha(c, new Date().toISOString().slice(0, 10), []).catch(() => c);
+    setCfg(vigente);
+    setLocales({ municipal: l.municipal > 0 ? l.municipal : (vigente.alicuotaMunicipal ?? l.municipal), estadal: l.estadal });
     setConceptos(cs);
   }, []);
   useEffect(() => {
