@@ -162,6 +162,16 @@ export function filtrarReporte(filas: RetencionPracticada[], f: FiltroReporte, r
   });
 }
 
+/** Extrae año y correlativo de 8 dígitos en comprobantes SENIAT (AAAAMMCCCCCCCC) para ordenar por secuencia real sin que el mes de factura invierta 10 vs 11. */
+function compararComprobante(na: string, nb: string): number {
+  const ma = /^(\d{4})\d{2}(\d{8})$/.exec(na);
+  const mb = /^(\d{4})\d{2}(\d{8})$/.exec(nb);
+  if (ma && mb) {
+    return ma[1].localeCompare(mb[1]) || (Number(ma[2]) - Number(mb[2])) || na.localeCompare(nb);
+  }
+  return na.localeCompare(nb, 'es', { numeric: true });
+}
+
 export function ordenarReporte(filas: RetencionPracticada[], orden: OrdenReporte, base: FechaBase): RetencionPracticada[] {
   const xs = [...filas];
   if (orden === 'comprobante' || orden === 'comprobante_desc') {
@@ -170,7 +180,7 @@ export function ordenarReporte(filas: RetencionPracticada[], orden: OrdenReporte
       const nb = b.numeroComprobante?.trim() || '';
       // Los documentos sin número quedan al final en ambas direcciones.
       if (!na || !nb) return Number(!na) - Number(!nb);
-      return na.localeCompare(nb, 'es', { numeric: true }) * (orden === 'comprobante_desc' ? -1 : 1)
+      return compararComprobante(na, nb) * (orden === 'comprobante_desc' ? -1 : 1)
         || fechaDe(a, base).localeCompare(fechaDe(b, base)) || a.id.localeCompare(b.id);
     });
   } else if (orden === 'proveedor') {
@@ -178,7 +188,7 @@ export function ordenarReporte(filas: RetencionPracticada[], orden: OrdenReporte
   } else if (orden === 'retenido') {
     xs.sort((a, b) => (retenidoBs(b) ?? 0) - (retenidoBs(a) ?? 0));
   } else {
-    xs.sort((a, b) => fechaDe(a, base).localeCompare(fechaDe(b, base)) || (a.numeroComprobante ?? '').localeCompare(b.numeroComprobante ?? ''));
+    xs.sort((a, b) => fechaDe(a, base).localeCompare(fechaDe(b, base)) || compararComprobante(a.numeroComprobante?.trim() || '', b.numeroComprobante?.trim() || ''));
   }
   return xs;
 }

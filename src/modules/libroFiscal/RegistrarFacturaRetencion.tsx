@@ -918,11 +918,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     return () => { vivo = false; };
   }, [facturaFecha, moneda]);
 
-  // Consulta reactiva del correlativo estimado para cada impuesto según el período de la factura
+  // Consulta reactiva del correlativo estimado para cada impuesto según el período de la retención
   const [correlativos, setCorrelativos] = useState<Record<string, CorrelativoEstimado>>({});
   useEffect(() => {
     if (direccion !== 'practicada') return;
-    const periodo = periodoDe(facturaFecha || hoyIso());
+    const periodo = periodoDe(fechaRetencion || facturaFecha || hoyIso());
     let activo = true;
 
     const cargarCorrelativos = async () => {
@@ -951,7 +951,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
     void cargarCorrelativos();
     return () => { activo = false; };
-  }, [direccion, facturaFecha, fichasImpuesto, empresaId, impuestosActivos]);
+  }, [direccion, fechaRetencion, facturaFecha, fichasImpuesto, empresaId, impuestosActivos]);
 
   const opcionesProveedor = useMemo(() => {
     const lista = proveedorIdsPendientes ? proveedores.filter((p) => proveedorIdsPendientes.has(p.id)) : proveedores;
@@ -1181,7 +1181,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
 
   useEffect(() => {
     let vivo = true;
-    const f = facturaFecha || fechaRetencion;
+    const f = fechaRetencion || facturaFecha;
     if (/^\d{4}-\d{2}-\d{2}$/.test(f)) {
       const tiposUnicos = [...new Set(lineas.filter((l) => l.tipo !== 'igtf').map((l) => tipoAGt(l.tipo)))];
       const aConsultar = tiposUnicos.length ? tiposUnicos : ['iva' as const];
@@ -1482,7 +1482,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     if (falla) { setError(falla); return; }
     setError(null); setSaving(true);
     try {
-      const periodo = periodoDe(facturaFecha);
+      const periodo = periodoDe(fechaRetencion || facturaFecha);
       const exentoNum = exentoStr.trim() ? nDec(exentoStr) : null;
       const finalDocKind = modoOrigen === 'oc' && origenSeleccionado
         ? origenSeleccionado.docKind
@@ -1580,9 +1580,9 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           // El ISAE es del municipio de la empresa (antes llegaba null).
           municipio: municipioDeLinea(l.tipo, configEfectiva),
           descripcion: l.descripcion.trim() || null,
-          quincena: l.tipo === 'iva' ? quincenaDe(facturaFecha) : null,
+          quincena: l.tipo === 'iva' ? quincenaDe(fechaRetencion || facturaFecha) : null,
           comprobanteNro: esManual ? (l.numeroStr.trim() || null) : null,
-          // La fecha de la línea es la de la retención; el período y la quincena salen de la factura.
+          // La fecha, el período y la quincena de la línea salen de la fecha en que se practica la retención.
           fecha: fechaRetencion,
           regla: !esManual && reglas[l.id] ? columnasDeRegla(reglas[l.id] as CalculoConRegla) : null,
         };

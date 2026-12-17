@@ -1923,7 +1923,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
 
   useEffect(() => {
     let vivo = true;
-    const f = facturaFecha || fechaRetencion;
+    const f = fechaRetencion || facturaFecha;
     if (/^\d{4}-\d{2}-\d{2}$/.test(f)) {
       periodoEstaCerrado(tipoAGt(tipo), f)
         .then((p) => { if (vivo) setPeriodoCerrado(p); })
@@ -1942,7 +1942,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
       setCorrelativoEstimado(null);
       return;
     }
-    const periodo = periodoDe(facturaFecha || fechaRetencion || hoyIso());
+    const periodo = periodoDe(fechaRetencion || facturaFecha || hoyIso());
     // El formato del número sale de la ficha del impuesto (R2); sin ficha, del mapeo fijo.
     const fmtFicha = fichasImpuesto?.get(tipo)?.serieFormato;
     let activo = true;
@@ -2280,7 +2280,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
     if (precarga && !precarga.impuestos.includes(tipo)) { setError(`La factura ${precarga.facturaNumero || 'elegida'} ya no tiene ${rotuloImpuesto(tipo)} por retener.`); return; }
     setSaving(true);
     try {
-      const periodo = periodoDe(facturaFecha);
+      const periodo = periodoDe(fechaRetencion || facturaFecha);
       const nueva: NuevaRetencion = {
         tipo, direccion, empresaId,
         docKind: semilla.docKind ?? 'manual',
@@ -2294,7 +2294,7 @@ export function RegistrarRetencionModal({ semilla, actor, actorName, onClose, on
         facturaFecha: facturaFecha || null,
         fechaRetencion,
         fechaEntrega,
-        periodo, quincena: tipo === 'iva' ? quincenaDe(facturaFecha) : null,
+        periodo, quincena: tipo === 'iva' ? quincenaDe(fechaRetencion || facturaFecha) : null,
         numeroComprobante: esManual ? (numero.trim() || null) : null,
         conceptoId: esManual || concepto?.esActividadOrdenanza ? null : (concepto?.id ?? null),
         conceptoNombre: esManual ? null : (concepto?.nombre ?? null),

@@ -222,3 +222,15 @@ describe('impuestosReporteActivos (filtro de reporte dinámico)', () => {
     expect(impuestosReporteActivos(new Set<TipoImpuesto>(['regional'])).map((i) => i.key)).toEqual(['estadal']);
   });
 });
+
+describe('orden por correlativo SENIAT AAAAMMCCCCCCCC', () => {
+  it('mantiene la secuencia del correlativo aunque el prefijo AAAAMM de factura sea menor (ej. 202612...010 antes de 202611...011)', () => {
+    const seniat = [
+      ret({ id: 'c11', numeroComprobante: '20261100000011', fecha: '2026-12-15' }),
+      ret({ id: 'c09', numeroComprobante: '20261200000009', fecha: '2026-12-14' }),
+      ret({ id: 'c10', numeroComprobante: '20261200000010', fecha: '2026-12-15' }),
+    ];
+    expect(ordenarReporte(seniat, 'comprobante', 'registro').map((r) => r.id)).toEqual(['c09', 'c10', 'c11']);
+    expect(ordenarReporte(seniat, 'fecha', 'registro').map((r) => r.id)).toEqual(['c09', 'c10', 'c11']);
+  });
+});
