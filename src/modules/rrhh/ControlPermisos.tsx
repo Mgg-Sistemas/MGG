@@ -25,7 +25,7 @@ function anioPermiso(evento: RrhhEvento) {
   return (evento.fecha_desde || evento.fecha_hasta || evento.created_at).slice(0, 4);
 }
 
-function diasParaResumen(evento: RrhhEvento, anio: string): number {
+export function diasParaResumen(evento: RrhhEvento, anio: string): number {
   if (evento.tipo !== 'permiso' || /^(anulad|cancelad|rechazad)/i.test(evento.estado) || (anio && anioPermiso(evento) !== anio)) return 0;
   const duracion = duracionGuardada(evento);
   if (duracion?.unidad === 'horas') return 0;

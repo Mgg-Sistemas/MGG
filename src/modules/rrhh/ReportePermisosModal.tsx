@@ -3,12 +3,18 @@ import { date } from '@/shared/lib/format';
 import type { Personal, RrhhEvento } from '@/shared/lib/types';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
-import { detallePermisos, REFERENCIA_ANUAL, resumirPermisos } from './ControlPermisos';
+import { detallePermisos, diasParaResumen, REFERENCIA_ANUAL, resumirPermisos } from './ControlPermisos';
+
+import { reglaPermiso, TIPOS_PERMISO_LOTTT, type TipoPermisoLottt } from './permisosLottt';
+
+type FiltroTipo = TipoPermisoLottt | 'todos' | 'pendiente';
+const remuneraciones = { todas: 'Todas', con: 'Con goce', sin: 'Sin goce', pendiente: 'Por clasificar' } as const;
+type FiltroGoce = keyof typeof remuneraciones;
 
 type Periodo = 'anio' | 'mes' | 'rango';
 type Alcance = 'todos' | 'uno' | 'seleccion';
 const periodos: Record<Periodo, string> = { anio: 'Por año', mes: 'Por mes', rango: 'Rango de fechas' };
-const alcances: Record<Alcance, string> = { todos: 'Todos los trabajadores', uno: 'Un trabajador', seleccion: 'Trabajadores seleccionados' };
+const alcances: Record<Alcance, string> = { todos: 'Todos con permisos', uno: 'Un trabajador', seleccion: 'Trabajadores seleccionados' };
 const meses = Array.from({ length: 12 }, (_, i) =>
   new Intl.DateTimeFormat('es-VE', { month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, i, 1))),
 );
@@ -17,10 +23,16 @@ const formatoDias = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 2 })
 const dias = (v = 0) => formatoDias.format(v);
 const normalizar = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
 
-export function filtrarPeriodoPermisos(eventos: RrhhEvento[], desde: string, hasta: string) {
+export function filtrarPeriodoPermisos(
+  eventos: RrhhEvento[], desde: string, hasta: string, tipo: FiltroTipo = 'todos', goce: FiltroGoce = 'todas',
+) {
   return eventos.filter((evento) => {
     const inicio = (evento.fecha_desde || evento.fecha_hasta || evento.created_at).slice(0, 10);
-    return inicio >= desde && inicio <= hasta;
+    if (inicio < desde || inicio > hasta || !diasParaResumen(evento, '')) return false;
+    const control = evento.control_permiso;
+    const tipoCoincide = tipo === 'todos' || (tipo === 'pendiente' ? !reglaPermiso(control?.tipo) : control?.tipo === tipo);
+    const remuneracion = control?.sinGoce == null ? 'pendiente' : control.sinGoce ? 'sin' : 'con';
+    return tipoCoincide && (goce === 'todas' || goce === remuneracion);
   });
 }
 
@@ -41,6 +53,8 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
   const [persona, setPersona] = useState('');
   const [seleccion, setSeleccion] = useState<string[]>([]);
   const [busqueda, setBusqueda] = useState('');
+  const [tipo, setTipo] = useState<FiltroTipo>('todos');
+  const [goce, setGoce] = useState<FiltroGoce>('todas');
   const [formato, setFormato] = useState<'resumen' | 'detalle'>('resumen');
   const [exportando, setExportando] = useState(false);
 
@@ -50,11 +64,13 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
   const fechasValidas = Boolean(desde && hasta && desde <= hasta);
   const textoPeriodo = periodo === 'anio' ? anio : periodo === 'mes'
     ? `${meses[Number(mes) - 1]} de ${anio}` : `${date(desde)} al ${date(hasta)}`;
-  const trabajadores = useMemo(() => [...personal].sort((a, b) => nombre(a).localeCompare(nombre(b), 'es')), [personal]);
+  const permisos = useMemo(() => fechasValidas ? filtrarPeriodoPermisos(eventos, desde, hasta, tipo, goce) : [],
+    [eventos, desde, hasta, fechasValidas, tipo, goce]);
+  const totales = useMemo(() => resumirPermisos(permisos, ''), [permisos]);
+  const trabajadores = useMemo(() => personal.filter((p) => totales.has(p.id))
+    .sort((a, b) => nombre(a).localeCompare(nombre(b), 'es')), [personal, totales]);
   const visibles = trabajadores.filter((p) => normalizar(`${nombre(p)} ${p.cedula ?? ''}`).includes(normalizar(busqueda)));
   const incluidos = trabajadores.filter((p) => alcance === 'todos' || (alcance === 'uno' ? p.id === persona : seleccion.includes(p.id)));
-  const permisos = useMemo(() => fechasValidas ? filtrarPeriodoPermisos(eventos, desde, hasta) : [], [eventos, desde, hasta, fechasValidas]);
-  const totales = useMemo(() => resumirPermisos(permisos, ''), [permisos]);
   const porTrabajador = useMemo(() => {
     const grupos = new Map<string, RrhhEvento[]>();
     for (const permiso of permisos) {
@@ -67,7 +83,7 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
   const cantidadPermisos = incluidos.reduce((total, p) => total + (porTrabajador.get(p.id)?.length ?? 0), 0);
 
   async function descargar() {
-    if (!fechasValidas || !incluidos.length || exportando) return;
+    if (!fechasValidas || !cantidadPermisos || exportando) return;
     setExportando(true);
     try {
       const { construirControlPermisosPdf } = await import('./controlPermisosPdf');
@@ -77,6 +93,8 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
         empresa,
         titulo: resumen ? 'Resumen de permisos por días' : 'Detalle de permisos por días',
         subtitulo: `${textoPeriodo} · ${incluidos.length} trabajador(es) · Por fecha de inicio`
+          + (tipo !== 'todos' ? ` · ${tipo === 'pendiente' ? 'Tipo por clasificar' : reglaPermiso(tipo)?.etiqueta}` : '')
+          + (goce !== 'todas' ? ` · ${remuneraciones[goce]}` : '')
           + (resumen && saldoAnual ? ` · Referencia interna de ${REFERENCIA_ANUAL} días por año` : ''),
         columnas: resumen
           ? ['Trabajador', saldoAnual ? 'Días del año' : 'Días solicitados', 'Con goce', 'Sin goce', 'Por clasificar']
@@ -103,7 +121,7 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
     <Modal title="📊 Reporte dinámico de permisos" size="lg" onClose={onClose} footer={<>
       <span className="muted" role="status">{incluidos.length} trabajador(es) · {cantidadPermisos} permiso(s) por días</span>
       <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
-      <button type="button" className="btn btn-primary" disabled={!fechasValidas || !incluidos.length || exportando}
+      <button type="button" className="btn btn-primary" disabled={!fechasValidas || !cantidadPermisos || exportando}
         onClick={() => void descargar()}>{exportando ? 'Preparando PDF…' : '📄 Descargar PDF'}</button>
     </>}>
       <div className="card" style={{ padding: '.85rem', marginBottom: '.65rem' }}>
@@ -130,13 +148,34 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
       </div>
 
       <div className="card" style={{ padding: '.85rem', marginBottom: '.65rem' }}>
+        <h3 className="card-title">Filtros del permiso</h3>
+        <div className="form-grid">
+          <label>Tipo de permiso<select className="select" value={tipo} onChange={(e) => setTipo(e.target.value as FiltroTipo)}>
+            <option value="todos">Todos los tipos</option>
+            <option value="pendiente">Por clasificar</option>
+            {Object.entries(TIPOS_PERMISO_LOTTT).map(([clave, opcion]) =>
+              <option key={clave} value={clave}>{opcion.etiqueta}</option>)}
+          </select></label>
+          <label>Remuneración<select className="select" value={goce} onChange={(e) => setGoce(e.target.value as FiltroGoce)}>
+            {Object.entries(remuneraciones).map(([clave, etiqueta]) => <option key={clave} value={clave}>{etiqueta}</option>)}
+          </select></label>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: '.85rem', marginBottom: '.65rem' }}>
         <h3 className="card-title">Trabajadores</h3>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.4rem', marginBottom: '.65rem' }}>
           {(Object.keys(alcances) as Alcance[]).map((a) => <button type="button" key={a}
             className={`btn btn-sm ${alcance === a ? 'btn-primary' : 'btn-ghost'}`} aria-pressed={alcance === a}
             onClick={() => setAlcance(a)}>{alcances[a]}</button>)}
         </div>
-        {alcance !== 'todos' && <>
+        {!trabajadores.length && <p className="muted">Sin trabajadores con permisos por días para estos filtros.</p>}
+        {alcance === 'todos' && trabajadores.length > 0 && (
+          <ul style={{ maxHeight: 160, overflow: 'auto', paddingInlineStart: '1.5rem', marginBottom: 0 }}>
+            {trabajadores.map((p) => <li key={p.id}>{nombre(p)}</li>)}
+          </ul>
+        )}
+        {alcance !== 'todos' && trabajadores.length > 0 && <>
           <input type="search" className="input" aria-label="Buscar trabajador" placeholder="Buscar por nombre o cédula"
             value={busqueda} onChange={(e) => setBusqueda(e.target.value)} />
           <div style={{ maxHeight: 200, overflow: 'auto', display: 'grid', gap: '.3rem', marginTop: '.55rem' }}>

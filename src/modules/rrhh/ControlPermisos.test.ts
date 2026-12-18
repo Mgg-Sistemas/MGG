@@ -61,3 +61,22 @@ it('identifica la licencia remunerada y deja el goce de una licencia personal pa
   expect(reglaPermiso('personal')?.remunerado).toBeUndefined();
   expect(reglaPermiso('consulta_medica')?.remunerado).toBeUndefined();
 });
+
+
+it('filtra permisos por tipo y goce, y excluye horas y cancelaciones', () => {
+  const base: RrhhEvento = {
+    id: 'a', tipo: 'permiso', personal_id: 'p', fecha_desde: '2026-12-16', created_at: '2026-12-16', estado: 'registrada',
+    dias: 1, control_permiso: { unidad: 'dias', cantidad: 1, tipo: 'control_prenatal', sinGoce: false },
+  };
+  const lista: RrhhEvento[] = [
+    base,
+    { ...base, id: 'b', personal_id: 'otro', control_permiso: { unidad: 'horas', cantidad: 3, tipo: 'control_prenatal', sinGoce: false } },
+    { ...base, id: 'c', personal_id: 'otro', estado: 'cancelada' },
+    { ...base, id: 'd', personal_id: 'otro', control_permiso: { unidad: 'dias', cantidad: 1, tipo: 'personal', sinGoce: true } },
+    { ...base, id: 'e', control_permiso: null },
+  ];
+  const desde = '2026-12-01', hasta = '2026-12-31';
+  expect(filtrarPeriodoPermisos(lista, desde, hasta, 'control_prenatal', 'con').map((e) => e.id)).toEqual(['a']);
+  expect(filtrarPeriodoPermisos(lista, desde, hasta, 'todos', 'sin').map((e) => e.id)).toEqual(['d']);
+  expect(filtrarPeriodoPermisos(lista, desde, hasta, 'pendiente', 'pendiente').map((e) => e.id)).toEqual(['e']);
+});
