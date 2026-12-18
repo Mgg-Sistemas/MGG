@@ -92,7 +92,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
   const trabajador = trabajadorId ? personal.find((p) => p.id === trabajadorId) : null;
   const detalle = trabajador ? detallePermisos(permisos, anio, trabajador.id) : [];
   const normalizar = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
-  const trabajadores = personal.filter((p) => p.activo || totales.has(p.id))
+  const trabajadores = personal.filter((p) => totales.has(p.id))
     .sort((a, b) => `${a.nombre} ${a.apellido}`.localeCompare(`${b.nombre} ${b.apellido}`, 'es'));
   const consulta = normalizar(busqueda);
   const filas = trabajadores.filter((p) => normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(consulta));
@@ -131,7 +131,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
     <section className="card" style={{ padding: '.85rem', marginBottom: '1rem' }} aria-label="Resumen de permisos por días">
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap' }}>
         <h3 className="card-title" style={{ marginBottom: '.35rem' }}>Resumen de permisos por días</h3>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={loading || error || exportando || !trabajadores.length}
+        <button type="button" className="btn btn-ghost btn-sm" disabled={loading || error || exportando || !permisos.length}
           onClick={() => setReporteAbierto(true)}>📊 Reporte dinámico de permisos</button>
       </div>
       <p className="muted" style={{ margin: '0 0 .7rem' }}>Referencia interna de {REFERENCIA_ANUAL} días sin goce por año de inicio del permiso. Los registros pendientes de clasificar requieren revisión de RRHH.</p>
@@ -160,7 +160,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
                   <td className={saldo <= 0 ? 'mono' : undefined}>{saldoTexto(total?.sinGoce)}</td>
                 </tr>;
               })}
-              {!filas.length && <tr><td colSpan={5}>Sin trabajadores para mostrar.</td></tr>}
+              {!filas.length && <tr><td colSpan={5}>Sin trabajadores con permisos por días para este año y búsqueda.</td></tr>}
             </tbody>
           </table>
         </div>
