@@ -141,7 +141,9 @@ export function SolicitudPermisoModal({ personal, personalId, empresa, actor, ac
       : undefined;
     const cambioFirma = edicion && hayCambioFirmaEnEdicion(evento, form);
     if (edicion && !nuevos.length && !cambioFirma && !cambiaControl) {
-      setError('Agrega un soporte o modifica la firma o el control del permiso para guardar.'); return;
+      toast('El permiso ya está guardado.', 'success');
+      onClose();
+      return;
     }
     if (form.requiere_firma_jefe && !form.jefe_departamento) {
       setError('Elegí el jefe de departamento para la firma.'); return;
@@ -287,7 +289,7 @@ export function SolicitudPermisoModal({ personal, personalId, empresa, actor, ac
         )}
       </div>
 
-      <h3 style={{ fontSize: '.85rem', margin: '1rem 0 .5rem', color: 'var(--primary, #ff8a00)' }}>SOPORTES (PDF o imágenes, máx. 4)</h3>
+      <h3 style={{ fontSize: '.85rem', margin: '1rem 0 .5rem', color: 'var(--primary, #ff8a00)' }}>SOPORTES OPCIONALES (PDF o imágenes, máx. 4)</h3>
       <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
         <input ref={camara} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => agregarArchivos(e.target.files)} />
         <input ref={archivos} type="file" accept="application/pdf,image/*" multiple hidden onChange={(e) => agregarArchivos(e.target.files)} />
