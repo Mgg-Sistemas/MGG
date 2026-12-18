@@ -108,7 +108,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
   async function descargarDetalle() {
     setExportando(true);
     try {
-      const { construirControlPermisosPdf } = await import('./controlPermisosPdf');
+      const [{ construirControlPermisosPdf }, { previewPdfDoc }] = await Promise.all([import('./controlPermisosPdf'), import('@/shared/lib/reportPreview')]);
       const doc = await construirControlPermisosPdf({
         empresa,
         titulo: 'Detalle de permisos por días',
@@ -117,7 +117,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
         filas: detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.tipo, p.motivo, p.remuneracion, p.responsable]),
       });
       const slug = nombreTrabajador.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
-      doc.save(`permisos-${anio}-${slug || 'trabajador'}.pdf`);
+      previewPdfDoc(doc, `permisos-${anio}-${slug || 'trabajador'}.pdf`);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'No se pudo generar el PDF de permisos.', 'error');
     } finally {
@@ -173,7 +173,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
         <Modal title={`Permisos por días · ${trabajador.nombre} ${trabajador.apellido ?? ''} · ${anio}`} size="lg"
           onClose={() => setTrabajadorId(null)} footer={
             <button type="button" className="btn btn-primary" disabled={exportando}
-              onClick={() => void descargarDetalle()}>📄 Descargar detalle PDF</button>
+              onClick={() => void descargarDetalle()}>📄 Vista previa PDF</button>
           }>
           {detalle.length ? (
             <div className="table-wrap">
