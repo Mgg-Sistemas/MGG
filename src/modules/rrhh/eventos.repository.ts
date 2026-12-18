@@ -15,12 +15,17 @@ export async function listEventos(
   tipo?: RrhhEvento['tipo'],
   empresa: Empresa = EMPRESA_POR_DEFECTO,
 ): Promise<RrhhEvento[]> {
-  let q = supabase.from(TABLE).select('*').eq('empresa', empresa).order('created_at', { ascending: false });
-  if (personalId) q = q.eq('personal_id', personalId);
-  if (tipo) q = q.eq('tipo', tipo);
-  const { data, error } = await q;
-  if (error) throw error;
-  return (data ?? []) as RrhhEvento[];
+  const filas: RrhhEvento[] = [];
+  const pagina = 500;
+  for (let desde = 0; ; desde += pagina) {
+    let q = supabase.from(TABLE).select('*').eq('empresa', empresa).order('created_at', { ascending: false }).order('id');
+    if (personalId) q = q.eq('personal_id', personalId);
+    if (tipo) q = q.eq('tipo', tipo);
+    const { data, error } = await q.range(desde, desde + pagina - 1);
+    if (error) throw error;
+    filas.push(...((data ?? []) as RrhhEvento[]));
+    if ((data?.length ?? 0) < pagina) return filas;
+  }
 }
 
 export interface EventoInput {
@@ -29,6 +34,7 @@ export interface EventoInput {
   fecha_desde?: string | null;
   fecha_hasta?: string | null;
   dias?: number | null;
+  control_permiso?: RrhhEvento['control_permiso'];
   monto?: number | null;
   descripcion?: string | null;
   /** Solo permiso: solicitud, soportes y PDF generado. */
@@ -45,6 +51,7 @@ export async function crearEvento(input: EventoInput, actorEmail?: string, actor
     fecha_desde: input.fecha_desde || null,
     fecha_hasta: input.fecha_hasta || null,
     dias: input.dias != null ? Number(input.dias) : null,
+    ...(input.control_permiso ? { control_permiso: input.control_permiso } : {}),
     monto: input.monto != null ? Math.round(Number(input.monto) * 100) / 100 : null,
     descripcion: input.descripcion?.trim() || null,
     solicitud: input.solicitud ?? null,
@@ -60,9 +67,13 @@ export async function crearEvento(input: EventoInput, actorEmail?: string, actor
 /** Guarda la ruta del PDF, los soportes ya subidos y, si cambió, la solicitud con su firma. Verifica que la fila se actualizó. */
 export async function actualizarEventoAdjuntos(
   id: string,
-  datos: { solicitud_path?: string | null; adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null },
+  datos: { control_permiso?: RrhhEvento['control_permiso']; solicitud_path?: string | null; adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null },
 ): Promise<void> {
-  const cambios: { solicitud_path?: string | null; adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null } = {};
+  const cambios: { control_permiso?: RrhhEvento['control_permiso']; dias?: number | null; solicitud_path?: string | null; adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null } = {};
+  if (datos.control_permiso) {
+    cambios.control_permiso = datos.control_permiso;
+    cambios.dias = datos.control_permiso.unidad === 'dias' ? datos.control_permiso.cantidad : null;
+  }
   if ('solicitud_path' in datos) cambios.solicitud_path = datos.solicitud_path ?? null;
   if (datos.adjuntos) cambios.adjuntos = datos.adjuntos;
   if ('solicitud' in datos) cambios.solicitud = datos.solicitud ?? null;

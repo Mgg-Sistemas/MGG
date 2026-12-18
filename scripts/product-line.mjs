@@ -3,7 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
-const lockFile = new URL('product-line.lock.json', root);
+const rrhh = process.argv[2] === '--check-rrhh' || process.argv[2] === '--sync-rrhh';
+const lockFile = new URL(rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json', root);
 const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
 
 function gitBlob(text) {
@@ -13,7 +14,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!/^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/.test(path)) {
+    if (!(rrhh ? /^src\/modules\/rrhh\/ControlPermisos\.tsx$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
@@ -24,10 +25,10 @@ function check() {
 
 const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
 try {
-  if (action === '--check' && !sourceDirectory) {
+  if ((action === '--check' || action === '--check-rrhh') && !sourceDirectory) {
     check();
     console.log(`Los activos coinciden con ${lock.source}@${lock.commit}`);
-  } else if (action === '--sync' && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
+  } else if ((action === '--sync' || action === '--sync-rrhh') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
     check();
     // Lee todos los activos antes de escribir para detectar revisiones incompletas.
     const contents = Object.keys(lock.assets).map((path) => [
@@ -43,7 +44,7 @@ try {
     check();
     console.log(`Activos compartidos actualizados a ${commit}`);
   } else {
-    throw new Error('Usa --check o --sync <ruta al repositorio GT> <commit completo>');
+    throw new Error('Usa --check o --sync <ruta a GT> <commit>, o sus variantes --check-rrhh y --sync-rrhh');
   }
 } catch (error) {
   console.error(error.message);

@@ -1526,6 +1526,7 @@ export interface SolicitudPermisoLaboral {
 
 /** Evento administrativo de RRHH (Fase 3): vacaciones, permisos, utilidades, notas. */
 export interface RrhhEvento {
+  control_permiso?: import('@/modules/rrhh/ControlPermisos').ControlPermiso | null;
   id: string;
   /** Empresa de la fila. La hereda de la ficha de la persona. */
   empresa?: string | null;

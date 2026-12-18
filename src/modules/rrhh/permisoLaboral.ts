@@ -104,7 +104,9 @@ export function inicialSolicitudPermiso(
     fecha_solicitud: evento?.created_at?.slice(0, 10) || hoyIsoPermiso(),
     fecha_inicio: evento?.fecha_desde || '',
     fecha_fin: evento?.fecha_hasta || '',
-    tiempo_solicitado: dias > 0 ? `${dias} día(s)` : '',
+    tiempo_solicitado: evento?.control_permiso?.unidad === 'horas'
+      ? `${evento.control_permiso.cantidad} horas`
+      : dias > 0 ? `${dias} día(s)` : '',
     horario: '',
     motivo: evento?.descripcion || '',
     compromiso: COMPROMISO_TRABAJADOR,

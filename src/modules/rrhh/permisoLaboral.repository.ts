@@ -1,3 +1,4 @@
+import type { ControlPermiso } from './ControlPermisos';
 /* ============================================================
    MGG · RRHH · Guardar la Solicitud de Permiso Laboral (20-11-2026)
 
@@ -64,6 +65,7 @@ export async function guardarSolicitudPermiso(
   archivos: readonly File[],
   actor: string,
   actorName: string | null,
+  control: ControlPermiso,
 ): Promise<RrhhEvento> {
   const mal = validarTandaAdjuntos(archivos);
   if (mal) throw new Error(mal);
@@ -77,7 +79,8 @@ export async function guardarSolicitudPermiso(
       tipo: 'permiso',
       fecha_desde: form.fecha_inicio,
       fecha_hasta: form.fecha_fin,
-      dias: form.tiempo_solicitado.match(/\d+/)?.[0] ? Number(form.tiempo_solicitado.match(/\d+/)?.[0]) : null,
+      dias: control.unidad === 'dias' ? control.cantidad : null,
+      control_permiso: control,
       descripcion: form.motivo,
       solicitud,
       adjuntos: [],
@@ -106,6 +109,7 @@ export async function agregarAdjuntosPermiso(
   evento: RrhhEvento,
   archivos: readonly File[],
   solicitud?: SolicitudPermisoLaboral | null,
+  control?: ControlPermiso,
 ): Promise<AdjuntoPermisoLaboral[]> {
   const existentes: AdjuntoSalida[] = (evento.adjuntos ?? []).map((a) => ({ path: a.path, filename: a.filename }));
   const mal = validarTandaAdjuntos(archivos, existentes);
@@ -114,7 +118,8 @@ export async function agregarAdjuntosPermiso(
   const empresa = evento.empresa ?? 'MGG';
   const nuevos = archivos.length ? await subirTanda(evento.id, empresa, archivos) : [];
   const todos = [...existentes.map((a) => evento.adjuntos?.find((x) => x.path === a.path)).filter((a): a is AdjuntoPermisoLaboral => !!a), ...nuevos];
-  const cambios: { adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null; solicitud_path?: string } = {};
+  const cambios: { control_permiso?: ControlPermiso; adjuntos?: AdjuntoPermisoLaboral[]; solicitud?: SolicitudPermisoLaboral | null; solicitud_path?: string } = {};
+  if (control) cambios.control_permiso = control;
   if (nuevos.length) cambios.adjuntos = todos;
   if (solicitud !== undefined) cambios.solicitud = solicitud;
 
