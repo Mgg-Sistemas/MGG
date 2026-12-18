@@ -18,14 +18,14 @@ it('conserva el detalle y la remuneración en un reporte de varias páginas', as
   }
 });
 
-it('genera el resumen anual con los días y el saldo de cada trabajador', async () => {
+it('genera el resumen anual con los días y la remuneración de cada trabajador', async () => {
   const resumen = await construirControlPermisosPdf({
-    empresa: 'GT', titulo: 'Resumen anual de permisos por días', subtitulo: '2026 · Referencia interna de 7 días sin goce',
-    columnas: ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', 'Saldo de referencia'],
-    filas: [['Elena Pérez', '5', '2', '1', '5'], ['Javier Méndez', '9', '9', '0', 'Excedido en 2']],
+    empresa: 'GT', titulo: 'Resumen anual de permisos por días', subtitulo: '2026 · Referencia interna de 7 días por año',
+    columnas: ['Trabajador', 'Días del año', 'Con goce', 'Sin goce', 'Por clasificar'],
+    filas: [['Elena Pérez', '1/7', '1', '0', '0'], ['Javier Méndez', '9/7', '0', '9', '0']],
   });
-  expect(resumen.output()).toContain('Saldo de referencia');
-  expect(resumen.output()).toContain('Excedido en 2');
+  expect(resumen.output()).toContain('Días del año');
+  expect(resumen.output()).toContain('1/7');
   if (process.env.PERMISOS_PDF_MUESTRA) {
     const { writeFileSync } = await import('node:fs');
     writeFileSync(process.env.PERMISOS_PDF_MUESTRA.replace(/\.pdf$/, '-anual.pdf'), Buffer.from(resumen.output('arraybuffer')));

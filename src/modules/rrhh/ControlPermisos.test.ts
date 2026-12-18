@@ -21,7 +21,7 @@ it('computa solo permisos por días y distingue los históricos sin clasificaci�
     { ...base, id: 'f', fecha_desde: '2027-01-01' },
     { ...base, id: 'g', tipo: 'vacacion' },
   ];
-  expect(resumirPermisos(eventos, '2026').get('p')).toEqual({ dias: 6, sinGoce: 3, sinClasificar: 2 });
+  expect(resumirPermisos(eventos, '2026').get('p')).toEqual({ dias: 6, conGoce: 1, sinGoce: 3, sinClasificar: 2 });
 });
 
 

@@ -77,15 +77,15 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
         empresa,
         titulo: resumen ? 'Resumen de permisos por días' : 'Detalle de permisos por días',
         subtitulo: `${textoPeriodo} · ${incluidos.length} trabajador(es) · Por fecha de inicio`
-          + (resumen && saldoAnual ? ` · Referencia interna de ${REFERENCIA_ANUAL} días sin goce` : ''),
+          + (resumen && saldoAnual ? ` · Referencia interna de ${REFERENCIA_ANUAL} días por año` : ''),
         columnas: resumen
-          ? ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', ...(saldoAnual ? ['Saldo de referencia'] : [])]
+          ? ['Trabajador', saldoAnual ? 'Días del año' : 'Días solicitados', 'Con goce', 'Sin goce', 'Por clasificar']
           : ['Trabajador', 'Fecha del permiso', 'Días', 'Tipo de permiso', 'Motivo', 'Remuneración', 'Responsable del pago'],
         filas: resumen ? incluidos.map((p) => {
           const valor = totales.get(p.id);
-          const saldo = REFERENCIA_ANUAL - (valor?.sinGoce ?? 0);
-          return [nombre(p), dias(valor?.dias), dias(valor?.sinGoce), dias(valor?.sinClasificar),
-            ...(saldoAnual ? [saldo < 0 ? `Excedido en ${dias(-saldo)}` : dias(saldo)] : [])];
+          const total = dias(valor?.dias);
+          return [nombre(p), saldoAnual ? `${total}/${REFERENCIA_ANUAL}` : total,
+            dias(valor?.conGoce), dias(valor?.sinGoce), dias(valor?.sinClasificar)];
         }) : incluidos.flatMap((p) => (porTrabajador.get(p.id) ?? []).map((fila) => [
           nombre(p), (fila.desde ? date(fila.desde) : '—') + (fila.hasta !== fila.desde ? ` a ${date(fila.hasta)}` : ''),
           dias(fila.dias), fila.tipo, fila.motivo, fila.remuneracion, fila.responsable,

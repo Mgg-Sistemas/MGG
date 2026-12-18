@@ -53,12 +53,13 @@ export function detallePermisos(eventos: RrhhEvento[], anio: string, trabajadorI
 }
 
 export function resumirPermisos(eventos: RrhhEvento[], anio: string) {
-  const resumen = new Map<string, { dias: number; sinGoce: number; sinClasificar: number }>();
+  const resumen = new Map<string, { dias: number; conGoce: number; sinGoce: number; sinClasificar: number }>();
   for (const evento of eventos) {
     const dias = diasParaResumen(evento, anio);
     if (!dias) continue;
-    const fila = resumen.get(evento.personal_id) ?? { dias: 0, sinGoce: 0, sinClasificar: 0 };
+    const fila = resumen.get(evento.personal_id) ?? { dias: 0, conGoce: 0, sinGoce: 0, sinClasificar: 0 };
     fila.dias += dias;
+    if (evento.control_permiso?.sinGoce === false) fila.conGoce += dias;
     if (evento.control_permiso?.sinGoce === true) fila.sinGoce += dias;
     if (evento.control_permiso?.sinGoce == null) fila.sinClasificar += dias;
     resumen.set(evento.personal_id, fila);
@@ -97,15 +98,12 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
   const consulta = normalizar(busqueda);
   const filas = trabajadores.filter((p) => normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(consulta));
   const nombreTrabajador = trabajador ? `${trabajador.nombre} ${trabajador.apellido ?? ''}`.trim() : '';
-  const columnasResumen = ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', 'Saldo de referencia'];
+  const columnasResumen = ['Trabajador', 'Días del año', 'Con goce', 'Sin goce', 'Por clasificar'];
   const columnasDetalle = ['Fecha del permiso', 'Días', 'Tipo de permiso', 'Motivo', 'Remuneración', 'Responsable del pago'];
   const diasTexto = (dias = 0) => formatoDias.format(dias);
   const fechaPermiso = (p: (typeof detalle)[number]) => (p.desde ? date(p.desde) : '—')
     + (p.hasta !== p.desde ? ` → ${date(p.hasta)}` : '');
-  const saldoTexto = (sinGoce = 0) => {
-    const saldo = REFERENCIA_ANUAL - sinGoce;
-    return saldo < 0 ? `Excedido en ${diasTexto(-saldo)}` : diasTexto(saldo);
-  };
+
 
   async function descargarDetalle() {
     setExportando(true);
@@ -134,7 +132,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
         <button type="button" className="btn btn-ghost btn-sm" disabled={loading || error || exportando || !permisos.length}
           onClick={() => setReporteAbierto(true)}>📊 Reporte dinámico de permisos</button>
       </div>
-      <p className="muted" style={{ margin: '0 0 .7rem' }}>Referencia interna de {REFERENCIA_ANUAL} días sin goce por año de inicio del permiso. Los registros pendientes de clasificar requieren revisión de RRHH.</p>
+      <p className="muted" style={{ margin: '0 0 .7rem' }}>Referencia interna de {REFERENCIA_ANUAL} días por año de inicio del permiso. El total incluye días con goce, sin goce y por clasificar.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.65rem', marginBottom: '.65rem' }}>
         <label>Año <select className="select" value={anio} onChange={(e) => setAnio(e.target.value)}>
           {anios.map((a) => <option key={a}>{a}</option>)}
@@ -150,14 +148,14 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
             <tbody>
               {filas.map((p) => {
                 const total = totales.get(p.id);
-                const saldo = REFERENCIA_ANUAL - (total?.sinGoce ?? 0);
+
                 return <tr key={p.id}>
                   <td><button type="button" className="btn btn-ghost btn-sm" style={{ textAlign: 'left', whiteSpace: 'normal' }}
                     onClick={() => setTrabajadorId(p.id)}>{p.nombre} {p.apellido}</button></td>
-                  <td>{formatoDias.format(total?.dias ?? 0)}</td>
+                  <td className="mono">{diasTexto(total?.dias)}/{REFERENCIA_ANUAL}</td>
+                  <td>{diasTexto(total?.conGoce)}</td>
                   <td>{formatoDias.format(total?.sinGoce ?? 0)}</td>
                   <td>{formatoDias.format(total?.sinClasificar ?? 0)}</td>
-                  <td className={saldo <= 0 ? 'mono' : undefined}>{saldoTexto(total?.sinGoce)}</td>
                 </tr>;
               })}
               {!filas.length && <tr><td colSpan={5}>Sin trabajadores con permisos por días para este año y búsqueda.</td></tr>}
