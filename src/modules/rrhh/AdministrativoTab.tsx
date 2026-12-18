@@ -1,5 +1,5 @@
 import { duracionGuardada, ResumenControlPermisos } from './ControlPermisos';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { SearchSelect, type SearchOption } from '@/shared/ui/SearchSelect';
@@ -31,8 +31,16 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
 }) {
   const [personal, setPersonal] = useState<Personal[]>([]);
   const [lista, setLista] = useState<RrhhEvento[]>([]);
-  const [loading, setLoading] = useState(true);
+
+  const [errorPersonal, setErrorPersonal] = useState(false);
   const [errorResumen, setErrorResumen] = useState(false);
+  const [errorHistorial, setErrorHistorial] = useState(false);
+  const [permisos, setPermisos] = useState<RrhhEvento[]>([]);
+  const [empresaPersonal, setEmpresaPersonal] = useState<typeof empresa | null>(null);
+  const [empresaPermisos, setEmpresaPermisos] = useState<typeof empresa | null>(null);
+  const [empresaHistorial, setEmpresaHistorial] = useState<typeof empresa | null>(null);
+  const revisionPersonal = useRef(0);
+  const revisionEventos = useRef(0);
   const [personalId, setPersonalId] = useState('');
   const [tipoNuevo, setTipoNuevo] = useState<RrhhEvento['tipo']>('permiso');
   const [modal, setModal] = useState<ModalState>(null);
@@ -41,18 +49,54 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
   const [fDesde, setFDesde] = useState('');
   const [fHasta, setFHasta] = useState('');
 
-  const recargar = useCallback(async () => {
-    setLoading(true);
-    setErrorResumen(false);
-    const [ps, ev] = await Promise.all([
-      listPersonal(false, empresa).catch((e) => { setErrorResumen(true); toast(e instanceof Error ? e.message : 'No se pudo cargar el personal', 'error'); return [] as Personal[]; }),
-      listEventos(undefined, undefined, empresa).catch(() => { setErrorResumen(true); return [] as RrhhEvento[]; }),
-    ]);
-    setPersonal(ps); setLista(ev);
-    setLoading(false);
+  const cargarPersonal = useCallback(async () => {
+    const revision = ++revisionPersonal.current;
+    try {
+      const filas = await listPersonal(false, empresa, true);
+      if (revision !== revisionPersonal.current) return;
+      setPersonal(filas);
+      setErrorPersonal(false);
+    } catch {
+      if (revision === revisionPersonal.current) {
+        setPersonal([]);
+        setErrorPersonal(true);
+      }
+    } finally {
+      if (revision === revisionPersonal.current) setEmpresaPersonal(empresa);
+    }
   }, [empresa]);
-  useEffect(() => { void recargar(); }, [recargar]);
-  useRealtime(['rrhh_eventos', 'personal'], () => { void recargar(); });
+
+  const recargar = useCallback(async () => {
+    const revision = ++revisionEventos.current;
+    await Promise.all([
+      listEventos(undefined, 'permiso', empresa, true).then((filas) => {
+        if (revision !== revisionEventos.current) return;
+        setPermisos(filas);
+        setErrorResumen(false);
+      }).catch(() => {
+        if (revision === revisionEventos.current) setErrorResumen(true);
+      }).finally(() => {
+        if (revision === revisionEventos.current) setEmpresaPermisos(empresa);
+      }),
+      listEventos(undefined, undefined, empresa).then((filas) => {
+        if (revision !== revisionEventos.current) return;
+        setLista(filas);
+        setErrorHistorial(false);
+      }).catch(() => {
+        if (revision === revisionEventos.current) setErrorHistorial(true);
+      }).finally(() => {
+        if (revision === revisionEventos.current) setEmpresaHistorial(empresa);
+      }),
+    ]);
+  }, [empresa]);
+  useEffect(() => {
+    void cargarPersonal();
+    void recargar();
+    return () => { revisionPersonal.current += 1; revisionEventos.current += 1; };
+  }, [cargarPersonal, recargar]);
+  useRealtime(['rrhh_eventos'], () => { void recargar(); });
+  useRealtime(['personal'], () => { void cargarPersonal(); });
+  const loading = empresaHistorial !== empresa || empresaPersonal !== empresa;
 
   const nombre = (id?: string | null) => {
     const p = personal.find((x) => x.id === id);
@@ -149,7 +193,8 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
         </div>
       )}
 
-      <ResumenControlPermisos eventos={lista} personal={personal} loading={loading} error={errorResumen} />
+      <ResumenControlPermisos key={empresa} eventos={permisos} personal={personal}
+        loading={empresaPermisos !== empresa || empresaPersonal !== empresa} error={errorResumen || errorPersonal} />
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: '.5rem', flexWrap: 'wrap', marginBottom: '.5rem' }}>
         <div className="form-row" style={{ marginBottom: 0 }}>
@@ -179,8 +224,9 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
           <thead><tr><th>Trabajador</th><th>Tipo</th><th>Período</th><th style={{ textAlign: 'right' }}>Días</th><th style={{ textAlign: 'right' }}>Monto</th><th>Descripción</th>{canWrite && <th></th>}</tr></thead>
           <tbody>
             {loading && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
-            {!loading && !visibles.length && <tr><td colSpan={7}><EmptyState message="Sin registros administrativos" icon="🗂" /></td></tr>}
-            {!loading && visibles.map((e) => (
+            {!loading && errorHistorial && <tr><td colSpan={7} role="alert">No se pudo cargar el historial administrativo.</td></tr>}
+            {!loading && !errorHistorial && !visibles.length && <tr><td colSpan={7}><EmptyState message="Sin registros administrativos" icon="🗂" /></td></tr>}
+            {!loading && !errorHistorial && visibles.map((e) => (
               <tr key={e.id}>
                 <td>{nombre(e.personal_id)}</td>
                 <td><span className="badge">{labelTipo(e.tipo)}</span></td>

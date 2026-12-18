@@ -45,8 +45,9 @@ const TABLA_FAMILIA = 'personal_carga_familiar';
  * Sigue filtrando por empresa si se especifica; pasar 'TODAS' para consultar
  * todo el personal sin importar a qué empresa pertenezca.
  */
-export async function listPersonal(soloActivos = false, empresa: Empresa | 'TODAS' = EMPRESA_POR_DEFECTO): Promise<Personal[]> {
-  let q = supabase.from(TABLE).select('*')
+export async function listPersonal(soloActivos = false, empresa: Empresa | 'TODAS' = EMPRESA_POR_DEFECTO, administrativo = false): Promise<Personal[]> {
+  const campos = administrativo ? 'id,nombre,apellido,cedula,activo,cargo,departamento,telefono,numero_ficha' : '*';
+  let q = supabase.from(TABLE).select(campos)
     .order('departamento', { ascending: true, nullsFirst: false })
     .order('nombre', { ascending: true });
   if (empresa && empresa !== 'TODAS') q = q.eq('empresa', empresa);

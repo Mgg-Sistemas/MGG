@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { Modal } from '@/shared/ui/Modal';
+import { date } from '@/shared/lib/format';
 import type { Personal, RrhhEvento } from '@/shared/lib/types';
 
 const REFERENCIA_ANUAL = 7;
@@ -21,14 +23,34 @@ function anioPermiso(evento: RrhhEvento) {
   return (evento.fecha_desde || evento.fecha_hasta || evento.created_at).slice(0, 4);
 }
 
+function diasParaResumen(evento: RrhhEvento, anio: string): number {
+  if (evento.tipo !== 'permiso' || /^(anulad|cancelad|rechazad)/i.test(evento.estado) || anioPermiso(evento) !== anio) return 0;
+  const duracion = duracionGuardada(evento);
+  if (duracion?.unidad === 'horas') return 0;
+  const dias = duracion?.cantidad ?? Number(evento.dias);
+  return Number.isFinite(dias) && dias > 0 ? dias : 0;
+}
+
+export function detallePermisos(eventos: RrhhEvento[], anio: string, trabajadorId: string) {
+  return eventos.filter((evento) => evento.personal_id === trabajadorId).flatMap((evento) => {
+    const dias = diasParaResumen(evento, anio);
+    if (!dias) return [];
+    const desde = evento.fecha_desde || evento.fecha_hasta || '';
+    const hasta = evento.fecha_hasta || desde;
+    const goce = evento.control_permiso?.sinGoce;
+    return [{
+      id: evento.id, dias, desde, hasta,
+      motivo: evento.solicitud?.motivo?.trim() || evento.descripcion?.trim() || '—',
+      remuneracion: goce === true ? 'Sin goce' : goce === false ? 'Con goce' : 'Por clasificar',
+    }];
+  }).sort((a, b) => b.desde.localeCompare(a.desde));
+}
+
 export function resumirPermisos(eventos: RrhhEvento[], anio: string) {
   const resumen = new Map<string, { dias: number; sinGoce: number; sinClasificar: number }>();
   for (const evento of eventos) {
-    if (evento.tipo !== 'permiso' || /^(anulad|cancelad|rechazad)/i.test(evento.estado) || anioPermiso(evento) !== anio) continue;
-    const duracion = duracionGuardada(evento);
-    if (duracion?.unidad === 'horas') continue;
-    const dias = duracion?.cantidad ?? Number(evento.dias);
-    if (!Number.isFinite(dias) || dias <= 0) continue;
+    const dias = diasParaResumen(evento, anio);
+    if (!dias) continue;
     const fila = resumen.get(evento.personal_id) ?? { dias: 0, sinGoce: 0, sinClasificar: 0 };
     fila.dias += dias;
     if (evento.control_permiso?.sinGoce === true) fila.sinGoce += dias;
@@ -49,10 +71,15 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
   const actual = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Caracas' }).format(new Date());
   const [anio, setAnio] = useState(actual);
   const [busqueda, setBusqueda] = useState('');
-  const personas = new Set(personal.map((p) => p.id));
-  const permisos = eventos.filter((e) => e.tipo === 'permiso' && personas.has(e.personal_id));
-  const anios = [...new Set([actual, anio, ...permisos.map(anioPermiso)])].sort().reverse();
-  const totales = resumirPermisos(permisos, anio);
+  const [trabajadorId, setTrabajadorId] = useState<string | null>(null);
+  const permisos = useMemo(() => {
+    const personas = new Set(personal.map((p) => p.id));
+    return eventos.filter((e) => e.tipo === 'permiso' && personas.has(e.personal_id));
+  }, [eventos, personal]);
+  const anios = useMemo(() => [...new Set([actual, anio, ...permisos.map(anioPermiso)])].sort().reverse(), [actual, anio, permisos]);
+  const totales = useMemo(() => resumirPermisos(permisos, anio), [permisos, anio]);
+  const trabajador = trabajadorId ? personal.find((p) => p.id === trabajadorId) : null;
+  const detalle = trabajador ? detallePermisos(permisos, anio, trabajador.id) : [];
   const normalizar = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
   const filas = personal.filter((p) => (p.activo || totales.has(p.id))
     && normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(normalizar(busqueda)))
@@ -79,7 +106,8 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
                 const total = totales.get(p.id);
                 const saldo = REFERENCIA_ANUAL - (total?.sinGoce ?? 0);
                 return <tr key={p.id}>
-                  <td>{p.nombre} {p.apellido}</td>
+                  <td><button type="button" className="btn btn-ghost btn-sm" style={{ textAlign: 'left', whiteSpace: 'normal' }}
+                    onClick={() => setTrabajadorId(p.id)}>{p.nombre} {p.apellido}</button></td>
                   <td>{formatoDias.format(total?.dias ?? 0)}</td>
                   <td>{formatoDias.format(total?.sinGoce ?? 0)}</td>
                   <td>{formatoDias.format(total?.sinClasificar ?? 0)}</td>
@@ -90,6 +118,26 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
             </tbody>
           </table>
         </div>
+      )}
+      {trabajador && !loading && !error && (
+        <Modal title={`Permisos por días · ${trabajador.nombre} ${trabajador.apellido ?? ''} · ${anio}`} size="lg"
+          onClose={() => setTrabajadorId(null)}>
+          {detalle.length ? (
+            <div className="table-wrap">
+              <table className="table">
+                <thead><tr><th>Fecha del permiso</th><th>Días</th><th>Motivo</th><th>Remuneración</th></tr></thead>
+                <tbody>{detalle.map((p) => (
+                  <tr key={p.id}>
+                    <td>{p.desde ? date(p.desde) : '—'}{p.hasta !== p.desde ? ` → ${date(p.hasta)}` : ''}</td>
+                    <td>{formatoDias.format(p.dias)}</td>
+                    <td>{p.motivo}</td>
+                    <td><span className="badge">{p.remuneracion}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <p className="muted">Sin permisos por días en {anio}.</p>}
+        </Modal>
       )}
     </section>
   );

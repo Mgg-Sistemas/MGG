@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { RrhhEvento } from '@/shared/lib/types';
-import { leerDuracionPermiso, resumirPermisos } from './ControlPermisos';
+import { detallePermisos, leerDuracionPermiso, resumirPermisos } from './ControlPermisos';
 
 it('distingue días de horas y rechaza duraciones ambiguas', () => {
   expect(leerDuracionPermiso('3 día(s)')).toEqual({ unidad: 'dias', cantidad: 3 });
@@ -20,4 +20,24 @@ it('computa solo permisos por días y distingue los históricos sin clasificaci�
     { ...base, id: 'g', tipo: 'vacacion' },
   ];
   expect(resumirPermisos(eventos, '2026').get('p')).toEqual({ dias: 6, sinGoce: 3, sinClasificar: 2 });
+});
+
+
+it('muestra el detalle del trabajador y año con fecha, motivo y goce', () => {
+  const base: RrhhEvento = {
+    id: 'a', tipo: 'permiso', personal_id: 'p', fecha_desde: '2026-12-15',
+    created_at: '2026-12-15', estado: 'registrada', dias: 1, descripcion: 'Consulta médica',
+    control_permiso: { unidad: 'dias', cantidad: 1, sinGoce: false },
+  };
+  const detalle = detallePermisos([
+    base,
+    { ...base, id: 'b', control_permiso: { unidad: 'dias', cantidad: 1, sinGoce: true } },
+    { ...base, id: 'c', control_permiso: null },
+    { ...base, id: 'd', personal_id: 'otra' },
+    { ...base, id: 'e', fecha_desde: '2025-12-15' },
+    { ...base, id: 'f', control_permiso: { unidad: 'horas', cantidad: 3, sinGoce: null } },
+  ], '2026', 'p');
+  expect(detalle).toHaveLength(3);
+  expect(detalle[0]).toMatchObject({ desde: '2026-12-15', dias: 1, motivo: 'Consulta médica', remuneracion: 'Con goce' });
+  expect(detalle.map((fila) => fila.remuneracion)).toEqual(['Con goce', 'Sin goce', 'Por clasificar']);
 });

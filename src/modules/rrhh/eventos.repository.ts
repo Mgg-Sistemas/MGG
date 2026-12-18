@@ -14,11 +14,13 @@ export async function listEventos(
   personalId?: string,
   tipo?: RrhhEvento['tipo'],
   empresa: Empresa = EMPRESA_POR_DEFECTO,
+  resumenPermisos = false,
 ): Promise<RrhhEvento[]> {
+  const campos = resumenPermisos ? 'id,personal_id,tipo,fecha_desde,fecha_hasta,dias,descripcion,estado,created_at,control_permiso,solicitud' : '*';
   const filas: RrhhEvento[] = [];
   const pagina = 500;
   for (let desde = 0; ; desde += pagina) {
-    let q = supabase.from(TABLE).select('*').eq('empresa', empresa).order('created_at', { ascending: false }).order('id');
+    let q = supabase.from(TABLE).select(campos).eq('empresa', empresa).order('created_at', { ascending: false }).order('id');
     if (personalId) q = q.eq('personal_id', personalId);
     if (tipo) q = q.eq('tipo', tipo);
     const { data, error } = await q.range(desde, desde + pagina - 1);
