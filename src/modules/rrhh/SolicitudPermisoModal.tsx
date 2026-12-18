@@ -1,3 +1,4 @@
+import { reglaPermiso, RESPONSABLES_PERMISO, TIPOS_PERMISO_LOTTT, type ResponsablePermiso, type TipoPermisoLottt } from './permisosLottt';
 import { leerDuracionPermiso, type ControlPermiso } from './ControlPermisos';
 /* ============================================================
    MGG · RRHH · SOLICITUD DE PERMISO LABORAL (20-11-2026)
@@ -52,6 +53,16 @@ export function SolicitudPermisoModal({ personal, personalId, empresa, actor, ac
 }) {
   const [form, setForm] = useState<SolicitudPermisoForm>(() => inicialSolicitudPermiso(personal, personalId, empresa, evento));
   const [sinGoce, setSinGoce] = useState<boolean | null>(evento?.control_permiso?.sinGoce ?? null);
+  const [tipoPermiso, setTipoPermiso] = useState<TipoPermisoLottt | ''>(evento?.control_permiso?.tipo ?? '');
+  const [responsable, setResponsable] = useState<ResponsablePermiso | ''>(evento?.control_permiso?.responsable ?? '');
+  const regla = reglaPermiso(tipoPermiso);
+
+  function cambiarTipoPermiso(tipo: TipoPermisoLottt | '') {
+    const elegida = reglaPermiso(tipo);
+    setTipoPermiso(tipo);
+    setSinGoce(elegida?.remunerado ? false : null);
+    setResponsable(elegida?.responsable ?? '');
+  }
   const duracion = leerDuracionPermiso(form.tiempo_solicitado);
 
   const [adjuntos, setAdjuntos] = useState(evento?.adjuntos ?? []);
@@ -131,13 +142,17 @@ export function SolicitudPermisoModal({ personal, personalId, empresa, actor, ac
     const tiempoAnterior = inicialSolicitudPermiso(personal, personalId, empresa, evento).tiempo_solicitado;
     const cambioDuracion = !!evento && form.tiempo_solicitado !== tiempoAnterior;
     const cambioClasificacion = sinGoce !== (evento?.control_permiso?.sinGoce ?? null);
-    const cambiaControl = !edicion || cambioDuracion || cambioClasificacion;
-    if (cambiaControl && (!duracion || (duracion.unidad === 'dias' && sinGoce === null))) {
-      setError('Indica la cantidad en días u horas y, para permisos por días, si es con goce o sin goce.');
+    const cambiaControl = !edicion || cambioDuracion || cambioClasificacion
+      || tipoPermiso !== (evento?.control_permiso?.tipo ?? '')
+      || responsable !== (evento?.control_permiso?.responsable ?? '');
+    if (cambiaControl && !duracion) {
+      setError('Indica la cantidad solicitada en días u horas.');
       return;
     }
     const control: ControlPermiso | undefined = cambiaControl && duracion
-      ? { ...duracion, sinGoce: duracion.unidad === 'dias' ? sinGoce : null }
+      ? { ...duracion, sinGoce,
+        ...(tipoPermiso ? { tipo: tipoPermiso } : {}),
+        ...(sinGoce === false && responsable ? { responsable } : {}) }
       : undefined;
     const cambioFirma = edicion && hayCambioFirmaEnEdicion(evento, form);
     if (edicion && !nuevos.length && !cambioFirma && !cambiaControl) {
@@ -233,14 +248,36 @@ export function SolicitudPermisoModal({ personal, personalId, empresa, actor, ac
         <div className="form-row"><label>Fecha Inicio</label><FechaVe value={form.fecha_inicio} onChange={(v) => cambiarFecha('fecha_inicio', v)} disabled={edicion} /></div>
         <div className="form-row"><label>Fecha fin</label><FechaVe value={form.fecha_fin} onChange={(v) => cambiarFecha('fecha_fin', v)} disabled={edicion} /></div>
         <div className="form-row"><label>Tiempo solicitado</label><input className="input" value={form.tiempo_solicitado} onChange={(e) => setForm((f) => ({ ...f, tiempo_solicitado: e.target.value }))} placeholder="Ej. 3 días o 4 horas" /></div>
-        {duracion?.unidad === 'dias' && (
+        <div className="form-row">
+          <label htmlFor="permiso-tipo-lottt">Tipo de permiso</label>
+          <select id="permiso-tipo-lottt" className="select" value={tipoPermiso}
+            onChange={(e) => cambiarTipoPermiso(e.target.value as TipoPermisoLottt | '')}>
+            <option value="">Por clasificar</option>
+            {Object.entries(TIPOS_PERMISO_LOTTT).map(([clave, opcion]) =>
+              <option key={clave} value={clave}>{opcion.etiqueta}</option>)}
+          </select>
+          {regla && <small className="muted"><strong>{regla.referencia}.</strong> {regla.detalle}</small>}
+        </div>
+        <div className="form-row">
+          <label htmlFor="permiso-goce">Remuneración del permiso</label>
+          <select id="permiso-goce" className="select" value={sinGoce === null ? '' : sinGoce ? 'sin' : 'con'}
+            onChange={(e) => {
+              setSinGoce(e.target.value === '' ? null : e.target.value === 'sin');
+              if (e.target.value !== 'con') setResponsable('');
+            }}>
+            <option value="">Por clasificar</option>
+            <option value="sin" disabled={regla?.remunerado}>Sin goce de sueldo</option>
+            <option value="con">Con goce de sueldo</option>
+          </select>
+        </div>
+        {sinGoce === false && (
           <div className="form-row">
-            <label htmlFor="permiso-goce">Remuneración del permiso</label>
-            <select id="permiso-goce" className="select" value={sinGoce === null ? '' : sinGoce ? 'sin' : 'con'}
-              onChange={(e) => setSinGoce(e.target.value === '' ? null : e.target.value === 'sin')}>
-              <option value="">Por clasificar</option>
-              <option value="sin">Sin goce de sueldo</option>
-              <option value="con">Con goce de sueldo</option>
+            <label htmlFor="permiso-responsable">Responsable del pago</label>
+            <select id="permiso-responsable" className="select" value={responsable}
+              onChange={(e) => setResponsable(e.target.value as ResponsablePermiso | '')}>
+              <option value="">Por confirmar</option>
+              {Object.entries(RESPONSABLES_PERMISO).map(([clave, etiqueta]) =>
+                <option key={clave} value={clave}>{etiqueta}</option>)}
             </select>
           </div>
         )}

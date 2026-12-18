@@ -80,7 +80,7 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
           + (resumen && saldoAnual ? ` · Referencia interna de ${REFERENCIA_ANUAL} días sin goce` : ''),
         columnas: resumen
           ? ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', ...(saldoAnual ? ['Saldo de referencia'] : [])]
-          : ['Trabajador', 'Fecha del permiso', 'Días', 'Motivo', 'Remuneración'],
+          : ['Trabajador', 'Fecha del permiso', 'Días', 'Tipo de permiso', 'Motivo', 'Remuneración', 'Responsable del pago'],
         filas: resumen ? incluidos.map((p) => {
           const valor = totales.get(p.id);
           const saldo = REFERENCIA_ANUAL - (valor?.sinGoce ?? 0);
@@ -88,7 +88,7 @@ export function ReportePermisosModal({ empresa, eventos, personal, anios, anioIn
             ...(saldoAnual ? [saldo < 0 ? `Excedido en ${dias(-saldo)}` : dias(saldo)] : [])];
         }) : incluidos.flatMap((p) => (porTrabajador.get(p.id) ?? []).map((fila) => [
           nombre(p), (fila.desde ? date(fila.desde) : '—') + (fila.hasta !== fila.desde ? ` a ${date(fila.hasta)}` : ''),
-          dias(fila.dias), fila.motivo, fila.remuneracion,
+          dias(fila.dias), fila.tipo, fila.motivo, fila.remuneracion, fila.responsable,
         ])),
       });
       doc.save(`permisos-${formato}-${desde}-${hasta}.pdf`);

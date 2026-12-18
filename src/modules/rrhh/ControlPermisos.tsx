@@ -1,3 +1,4 @@
+import { reglaPermiso, RESPONSABLES_PERMISO, type ResponsablePermiso, type TipoPermisoLottt } from './permisosLottt';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -5,7 +6,7 @@ import { date } from '@/shared/lib/format';
 import type { Personal, RrhhEvento } from '@/shared/lib/types';
 
 export const REFERENCIA_ANUAL = 7;
-export type ControlPermiso = { unidad: 'dias' | 'horas'; cantidad: number; sinGoce: boolean | null };
+export type ControlPermiso = { unidad: 'dias' | 'horas'; cantidad: number; sinGoce: boolean | null; tipo?: TipoPermisoLottt; responsable?: ResponsablePermiso };
 
 export function leerDuracionPermiso(texto: string): Pick<ControlPermiso, 'unidad' | 'cantidad'> | null {
   const valor = texto.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
@@ -39,8 +40,12 @@ export function detallePermisos(eventos: RrhhEvento[], anio: string, trabajadorI
     const desde = evento.fecha_desde || evento.fecha_hasta || '';
     const hasta = evento.fecha_hasta || desde;
     const goce = evento.control_permiso?.sinGoce;
+    const responsable = evento.control_permiso?.responsable;
+    const regla = reglaPermiso(evento.control_permiso?.tipo);
     return [{
       id: evento.id, dias, desde, hasta,
+      tipo: regla?.etiqueta ?? 'Por clasificar',
+      responsable: goce === false && responsable ? RESPONSABLES_PERMISO[responsable] ?? '—' : '—',
       motivo: evento.solicitud?.motivo?.trim() || evento.descripcion?.trim() || '—',
       remuneracion: goce === true ? 'Sin goce' : goce === false ? 'Con goce' : 'Por clasificar',
     }];
@@ -93,7 +98,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
   const filas = trabajadores.filter((p) => normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(consulta));
   const nombreTrabajador = trabajador ? `${trabajador.nombre} ${trabajador.apellido ?? ''}`.trim() : '';
   const columnasResumen = ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', 'Saldo de referencia'];
-  const columnasDetalle = ['Fecha del permiso', 'Días', 'Motivo', 'Remuneración'];
+  const columnasDetalle = ['Fecha del permiso', 'Días', 'Tipo de permiso', 'Motivo', 'Remuneración', 'Responsable del pago'];
   const diasTexto = (dias = 0) => formatoDias.format(dias);
   const fechaPermiso = (p: (typeof detalle)[number]) => (p.desde ? date(p.desde) : '—')
     + (p.hasta !== p.desde ? ` → ${date(p.hasta)}` : '');
@@ -111,7 +116,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
         titulo: 'Detalle de permisos por días',
         subtitulo: `${anio} · ${nombreTrabajador}${trabajador?.cedula ? ` · C.I. ${trabajador.cedula}` : ''}`,
         columnas: columnasDetalle,
-        filas: detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.motivo, p.remuneracion]),
+        filas: detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.tipo, p.motivo, p.remuneracion, p.responsable]),
       });
       const slug = nombreTrabajador.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
       doc.save(`permisos-${anio}-${slug || 'trabajador'}.pdf`);
@@ -180,8 +185,10 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
                   <tr key={p.id}>
                     <td>{fechaPermiso(p)}</td>
                     <td>{formatoDias.format(p.dias)}</td>
+                    <td>{p.tipo}</td>
                     <td>{p.motivo}</td>
                     <td><span className="badge">{p.remuneracion}</span></td>
+                    <td>{p.responsable}</td>
                   </tr>
                 ))}</tbody>
               </table>

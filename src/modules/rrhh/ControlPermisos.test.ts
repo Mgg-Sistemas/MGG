@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { reglaPermiso } from './permisosLottt';
 import { filtrarPeriodoPermisos } from './ReportePermisosModal';
 import type { RrhhEvento } from '@/shared/lib/types';
 import { detallePermisos, leerDuracionPermiso, resumirPermisos } from './ControlPermisos';
@@ -52,4 +53,11 @@ it('filtra por fecha de inicio con límites inclusivos al cruzar de año', () =>
     { ...base, id: 'd', fecha_desde: '2027-01-04' },
   ];
   expect(filtrarPeriodoPermisos(registros, '2026-12-31', '2027-01-03').map((e) => e.id)).toEqual(['a', 'b']);
+});
+
+
+it('identifica la licencia remunerada y deja el goce de una licencia personal para revisión', () => {
+  expect(reglaPermiso('paternidad')).toMatchObject({ remunerado: true, responsable: 'ivss' });
+  expect(reglaPermiso('personal')?.remunerado).toBeUndefined();
+  expect(reglaPermiso('consulta_medica')?.remunerado).toBeUndefined();
 });
