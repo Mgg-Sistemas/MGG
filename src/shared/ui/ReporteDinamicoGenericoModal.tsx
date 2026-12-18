@@ -1,14 +1,16 @@
-﻿/* ============================================================
-   MGG · Modal Reutilizable de Reporte Dinámico
-   Permite filtrar por fechas, multiselects y búsqueda libre,
-   personalizar columnas, elegir presentación (Ambos / Tarjetas / Tabla)
-   y exportar a CSV, Excel (.xlsx) o Vista previa PDF.
+/* ============================================================
+   MGG · Modal Estándar de Reporte Dinámico
+   Sigue el patrón visual de ExportarCombustibleModal / ExportarTesoreriaModal:
+   1) 📅 Rango de Fechas (Hoy, Ayer, Este mes, Mes anterior, 30d, 90d, Año, Todo)
+   2) Grid 2 columnas: 🎯 Dimensión Principal (Agrupar por) + 📊 Formato y Columnas
+   3) 🔍 Filtros por pestañas con contador + caja informativa de alcance
+   4) Footer: conteo de filas a exportar + Cerrar / CSV / Excel / PDF
    ============================================================ */
 
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
-import { SearchMultiSelect } from '@/shared/ui/SearchMultiSelect';
 import { toast } from '@/shared/ui/Toast';
+import { norm } from '@/shared/lib/texto';
 import {
   agruparFilasDinamicas,
   exportarFilasDinamicasCsv,
@@ -23,16 +25,28 @@ interface Props {
   onClose: () => void;
 }
 
-type RangoPreset = 'hoy' | '7d' | 'mes' | 'todo' | 'custom';
+type RangoPreset = 'hoy' | 'ayer' | 'mes' | 'mes_ant' | '30d' | '90d' | 'anio' | 'todo' | 'custom';
 
 function hoyCaracas(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
 }
 
-function restarDias(iso: string, dias: number): string {
-  const dt = new Date(`${iso}T12:00:00-04:00`);
-  dt.setDate(dt.getDate() - dias);
+function diasAtras(hoy: string, n: number): string {
+  const dt = new Date(`${hoy}T12:00:00-04:00`);
+  dt.setDate(dt.getDate() - n);
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(dt);
+}
+
+function primerDiaMesAnterior(hoy: string): string {
+  const [y, m] = hoy.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 2, 1));
+  return dt.toISOString().slice(0, 10);
+}
+
+function ultimoDiaMesAnterior(hoy: string): string {
+  const [y, m] = hoy.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, 0));
+  return dt.toISOString().slice(0, 10);
 }
 
 function fmtFechaCorta(iso: string): string {
@@ -41,7 +55,12 @@ function fmtFechaCorta(iso: string): string {
   return y && m && d ? `${d}/${m}/${y}` : iso;
 }
 
-const MAX_PREVIEW_FILAS = 250;
+const CARD_BOX: React.CSSProperties = {
+  background: 'var(--bg-2, #141b26)',
+  border: '1px solid var(--border, rgba(255,255,255,.09))',
+  borderRadius: 10,
+  padding: '.85rem .95rem',
+};
 
 export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
   const hoy = useMemo(() => hoyCaracas(), []);
@@ -54,13 +73,17 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
   const [preset, setPreset] = useState<RangoPreset>(usarFechas ? 'mes' : 'todo');
   const [desde, setDesde] = useState<string>(() => (usarFechas ? `${hoy.slice(0, 8)}01` : ''));
   const [hasta, setHasta] = useState<string>(() => (usarFechas ? hoy : ''));
-  const [formato, setFormato] = useState<'combinado' | 'tabla' | 'fichas'>('combinado');
+
+  const [dimension, setDimension] = useState<string>('detallado');
+  const [formato, setFormato] = useState<'fichas' | 'tabla' | 'combinado'>('fichas');
   const [seleccion, setSeleccion] = useState<Record<string, string[]>>({});
+  const [tabFiltro, setTabFiltro] = useState<string>(() => config.filtros[0]?.key ?? '_buscar');
+  const [busquedaFiltro, setBusquedaFiltro] = useState('');
   const [texto, setTexto] = useState('');
   const [colsActivas, setColsActivas] = useState<string[]>(() =>
     config.columnas.filter((c) => c.defecto !== false).map((c) => c.key),
   );
-  const [exportando, setExportando] = useState(false);
+  const [exportando, setExportando] = useState<'csv' | 'xlsx' | 'pdf' | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -77,26 +100,19 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
       .finally(() => {
         if (alive) setLoading(false);
       });
-    return () => {
-      alive = false;
-    };
+    return () => { alive = false; };
   }, [config]);
 
   const aplicarPreset = (p: RangoPreset) => {
     setPreset(p);
-    if (p === 'hoy') {
-      setDesde(hoy);
-      setHasta(hoy);
-    } else if (p === '7d') {
-      setDesde(restarDias(hoy, 6));
-      setHasta(hoy);
-    } else if (p === 'mes') {
-      setDesde(`${hoy.slice(0, 8)}01`);
-      setHasta(hoy);
-    } else if (p === 'todo') {
-      setDesde('');
-      setHasta('');
-    }
+    if (p === 'hoy') { setDesde(hoy); setHasta(hoy); }
+    else if (p === 'ayer') { const a = diasAtras(hoy, 1); setDesde(a); setHasta(a); }
+    else if (p === 'mes') { setDesde(`${hoy.slice(0, 8)}01`); setHasta(hoy); }
+    else if (p === 'mes_ant') { setDesde(primerDiaMesAnterior(hoy)); setHasta(ultimoDiaMesAnterior(hoy)); }
+    else if (p === '30d') { setDesde(diasAtras(hoy, 29)); setHasta(hoy); }
+    else if (p === '90d') { setDesde(diasAtras(hoy, 89)); setHasta(hoy); }
+    else if (p === 'anio') { setDesde(`${hoy.slice(0, 4)}-01-01`); setHasta(hoy); }
+    else if (p === 'todo') { setDesde(''); setHasta(''); }
   };
 
   const enRango = useMemo(
@@ -105,19 +121,21 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
   );
 
   const opcionesPorFiltro = useMemo(() => {
-    const mapa: Record<string, string[]> = {};
+    const mapa: Record<string, Array<{ valor: string; count: number }>> = {};
     for (const flt of config.filtros) {
-      const set = new Set<string>();
+      const counts = new Map<string, number>();
       for (const r of enRango) {
         const v = (r.filtros?.[flt.key] ?? '').trim();
-        if (v) set.add(v);
+        if (v) counts.set(v, (counts.get(v) ?? 0) + 1);
       }
-      mapa[flt.key] = Array.from(set).sort((a, b) => a.localeCompare(b, 'es'));
+      mapa[flt.key] = Array.from(counts.entries())
+        .map(([valor, count]) => ({ valor, count }))
+        .sort((a, b) => a.valor.localeCompare(b.valor, 'es'));
     }
     return mapa;
   }, [enRango, config.filtros]);
 
-  const filas = useMemo(
+  const filasFiltradas = useMemo(
     () =>
       filtrarFilasDinamicas(todas, {
         desde: desde || undefined,
@@ -128,24 +146,51 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
     [todas, desde, hasta, seleccion, texto],
   );
 
-  const grupos = useMemo(() => agruparFilasDinamicas(filas), [filas]);
+  // Aplicar agrupación elegida en `Dimensión Principal`
+  const filasAgrupadas = useMemo(() => {
+    if (dimension === 'detallado') return filasFiltradas;
+    return filasFiltradas.map((f) => {
+      let grupo = f.grupo || 'General';
+      if (dimension === '_dia') grupo = f.fechaDia ? fmtFechaCorta(f.fechaDia) : 'Sin fecha';
+      else if (dimension === '_mes') grupo = f.fechaDia ? f.fechaDia.slice(0, 7) : 'Sin fecha';
+      else grupo = f.filtros?.[dimension] || f.valores[dimension] || f.grupo || 'General';
+      return { ...f, grupo };
+    });
+  }, [filasFiltradas, dimension]);
+
+  const grupos = useMemo(() => agruparFilasDinamicas(filasAgrupadas), [filasAgrupadas]);
   const columnasVisibles = useMemo(
     () => config.columnas.filter((c) => colsActivas.includes(c.key)),
     [config.columnas, colsActivas],
   );
 
   const kpis = useMemo(() => {
-    if (config.resumirKpis) return config.resumirKpis(filas);
+    if (config.resumirKpis) return config.resumirKpis(filasAgrupadas);
     return [
-      { label: 'Registros', value: String(filas.length) },
+      { label: 'Registros', value: String(filasAgrupadas.length) },
       { label: config.tituloGrupo || 'Grupos', value: String(grupos.length) },
     ];
-  }, [config, filas, grupos.length]);
+  }, [config, filasAgrupadas, grupos.length]);
+
+  const dimensionesDisponibles = useMemo(() => {
+    const list: Array<{ id: string; label: string }> = config.filtros.map((f) => ({
+      id: f.key,
+      label: `Por ${f.label}`,
+    }));
+    if (usarFechas) {
+      list.push({ id: '_dia', label: 'Por Día' });
+      list.push({ id: '_mes', label: 'Por Mes' });
+    }
+    list.push({ id: 'detallado', label: 'Detallado' });
+    return list;
+  }, [config.filtros, usarFechas]);
+
+  const dimensionLabel = dimensionesDisponibles.find((d) => d.id === dimension)?.label ?? 'Detallado';
 
   const rangoLabel = useMemo(() => {
     if (!usarFechas) return config.subtitulo || 'Listado general';
     if (!desde && !hasta) return 'Todo el historial';
-    if (desde && hasta) return `${fmtFechaCorta(desde)} — ${fmtFechaCorta(hasta)}`;
+    if (desde && hasta) return `${fmtFechaCorta(desde)} al ${fmtFechaCorta(hasta)}`;
     if (desde) return `Desde ${fmtFechaCorta(desde)}`;
     return `Hasta ${fmtFechaCorta(hasta)}`;
   }, [usarFechas, config.subtitulo, desde, hasta]);
@@ -156,49 +201,57 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
       const vals = seleccion[flt.key] ?? [];
       if (vals.length) parts.push(`${flt.label}: ${vals.join(', ')}`);
     }
-    if (texto.trim()) parts.push(`Búsqueda: "${texto.trim()}"`);
+    if (texto.trim()) parts.push(`Texto: "${texto.trim()}"`);
     return parts.join(' · ');
   }, [config.filtros, seleccion, texto]);
 
+  const toggleValorFiltro = (key: string, val: string) => {
+    setSeleccion((prev) => {
+      const cur = prev[key] ?? [];
+      const next = cur.includes(val) ? cur.filter((x) => x !== val) : [...cur, val];
+      return { ...prev, [key]: next };
+    });
+  };
+
   const toggleCol = (key: string) => {
-    setColsActivas((prev) =>
-      prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key],
-    );
+    setColsActivas((prev) => (prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]));
   };
 
   const hayFiltros = Object.values(seleccion).some((v) => v.length > 0) || Boolean(texto.trim());
 
-  const limpiar = () => {
+  const restablecerFiltros = () => {
     setSeleccion({});
     setTexto('');
+    setBusquedaFiltro('');
   };
 
   const handleCsv = () => {
-    if (!filas.length || !columnasVisibles.length) return;
-    const csv = exportarFilasDinamicasCsv(filas, columnasVisibles);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${config.nombreArchivo}-${hoy}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (!filasAgrupadas.length || !columnasVisibles.length) return;
+    setExportando('csv');
+    try {
+      const csv = exportarFilasDinamicasCsv(filasAgrupadas, columnasVisibles);
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${config.nombreArchivo}-${hoy}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportando(null);
+    }
   };
 
   const handleExcel = async () => {
-    if (!filas.length || !columnasVisibles.length) return;
-    setExportando(true);
+    if (!filasAgrupadas.length || !columnasVisibles.length) return;
+    setExportando('xlsx');
     try {
       const ExcelJS = (await import('exceljs')).default;
       const wb = new ExcelJS.Workbook();
       const ws = wb.addWorksheet('Reporte');
-      ws.columns = columnasVisibles.map((c) => ({
-        header: c.label,
-        key: c.key,
-        width: 22,
-      }));
+      ws.columns = columnasVisibles.map((c) => ({ header: c.label, key: c.key, width: 22 }));
       ws.getRow(1).font = { bold: true };
-      for (const r of filas) {
+      for (const r of filasAgrupadas) {
         const obj: Record<string, string> = {};
         for (const c of columnasVisibles) obj[c.key] = r.valores[c.key] ?? '—';
         ws.addRow(obj);
@@ -214,116 +267,177 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo generar el Excel', 'error');
     } finally {
-      setExportando(false);
+      setExportando(null);
     }
   };
 
   const handlePdf = async () => {
-    if (!filas.length || !columnasVisibles.length) return;
-    setExportando(true);
+    if (!filasAgrupadas.length || !columnasVisibles.length) return;
+    setExportando('pdf');
     try {
       await descargarReporteDinamicoGenericoPdf({
         titulo: config.titulo.replace(/^[^\wÁÉÍÓÚÑáéíóúñ]+/, '').trim(),
         subtitulo: config.subtitulo,
         nombreArchivo: config.nombreArchivo,
         rangoLabel,
+        agrupacionLabel: dimensionLabel.toUpperCase(),
+        esDetallado: dimension === 'detallado',
         filtrosResumen,
         formato,
         columnas: columnasVisibles,
-        filas,
+        filas: filasAgrupadas,
         kpis,
       });
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error');
     } finally {
-      setExportando(false);
+      setExportando(null);
     }
   };
 
-  const previewFilas = filas.slice(0, MAX_PREVIEW_FILAS);
+  const opcionesTabActual = useMemo(() => {
+    const lista = opcionesPorFiltro[tabFiltro] ?? [];
+    const q = norm(busquedaFiltro);
+    return q ? lista.filter((o) => norm(o.valor).includes(q)) : lista;
+  }, [opcionesPorFiltro, tabFiltro, busquedaFiltro]);
 
   return (
     <Modal
       title={config.titulo}
-      size="xl"
-      style={{ width: 'min(1120px, 95vw)', maxWidth: 'min(1120px, 95vw)' }}
+      size="lg"
+      style={{ width: 'min(920px, 95vw)', maxWidth: 'min(920px, 95vw)' }}
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: '.5rem' }}>
-          <span className="muted" style={{ fontSize: '.78rem' }}>
-            Mostrando {previewFilas.length} de {filas.length} registro(s) · {columnasVisibles.length} columna(s)
+          <span className="muted" style={{ fontSize: '.82rem' }}>
+            {loading
+              ? 'Cargando registros…'
+              : `${filasAgrupadas.length} fila(s) a exportar · ${dimension === 'detallado' ? 'Detallado' : `${grupos.length} grupo(s)`}`}
           </span>
           <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={exportando}>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={!!exportando}>
               Cerrar
             </button>
-            <button type="button" className="btn btn-outline" onClick={handleCsv} disabled={exportando || !filas.length || !columnasVisibles.length}>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={handleCsv}
+              disabled={loading || !!exportando || !filasAgrupadas.length || !columnasVisibles.length}
+            >
               📄 CSV
             </button>
-            <button type="button" className="btn btn-outline" onClick={() => void handleExcel()} disabled={exportando || !filas.length || !columnasVisibles.length}>
-              📊 Excel (.xlsx)
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => void handleExcel()}
+              disabled={loading || !!exportando || !filasAgrupadas.length || !columnasVisibles.length}
+            >
+              {exportando === 'xlsx' ? 'Generando…' : '📊 Excel'}
             </button>
-            <button type="button" className="btn btn-primary" onClick={() => void handlePdf()} disabled={exportando || !filas.length || !columnasVisibles.length}>
-              🖨 Vista previa PDF
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => void handlePdf()}
+              disabled={loading || !!exportando || !filasAgrupadas.length || !columnasVisibles.length}
+            >
+              {exportando === 'pdf' ? 'Generando…' : '📄 PDF'}
             </button>
           </div>
         </div>
       }
     >
-      <div style={{ display: 'grid', gap: '.8rem' }}>
-        {/* Período + Formato */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '.75rem' }}>
-          {usarFechas ? (
-            <div style={{ display: 'grid', gap: '.35rem' }}>
-              <div className="aud-periodo-label">Rango de fechas ({rangoLabel})</div>
-              <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                {([
-                  ['hoy', 'Hoy'],
-                  ['7d', 'Últimos 7 días'],
-                  ['mes', 'Este mes'],
-                  ['todo', 'Todo'],
-                ] as const).map(([id, lbl]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`btn btn-sm ${preset === id ? 'btn-primary' : ''}`}
-                    onClick={() => aplicarPreset(id)}
-                  >
-                    {lbl}
-                  </button>
-                ))}
+      <div style={{ display: 'grid', gap: '.85rem' }}>
+        {error && (
+          <div className="badge badge-danger" style={{ padding: '.65rem' }}>{error}</div>
+        )}
+
+        {/* 1) Rango de Fechas */}
+        {usarFechas && (
+          <div style={CARD_BOX}>
+            <div style={{ fontWeight: 700, fontSize: '.86rem', marginBottom: '.55rem' }}>
+              📅 Rango de Fechas
+            </div>
+            <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', marginBottom: '.65rem' }}>
+              {([
+                ['hoy', 'Hoy'],
+                ['ayer', 'Ayer'],
+                ['mes', 'Este mes'],
+                ['mes_ant', 'Mes anterior'],
+                ['30d', 'Últimos 30d'],
+                ['90d', 'Últimos 90d'],
+                ['anio', 'Este año'],
+                ['todo', 'Todo'],
+              ] as const).map(([id, lbl]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={`btn btn-sm ${preset === id ? 'btn-primary' : ''}`}
+                  onClick={() => aplicarPreset(id)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: '.6rem', alignItems: 'center', flexWrap: 'wrap', fontSize: '.84rem' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem' }}>
+                <span className="muted">Desde:</span>
                 <input
                   type="date"
                   className="input"
-                  aria-label="Desde"
                   value={desde}
                   onChange={(e) => { setPreset('custom'); setDesde(e.target.value); }}
                   style={{ width: 'auto' }}
                 />
-                <span className="muted">→</span>
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.4rem' }}>
+                <span className="muted">Hasta:</span>
                 <input
                   type="date"
                   className="input"
-                  aria-label="Hasta"
                   value={hasta}
                   onChange={(e) => { setPreset('custom'); setHasta(e.target.value); }}
                   style={{ width: 'auto' }}
                 />
-              </div>
+              </label>
             </div>
-          ) : (
-            <div className="muted" style={{ fontSize: '.84rem' }}>{config.subtitulo}</div>
-          )}
+          </div>
+        )}
 
-          <div>
-            <div className="aud-periodo-label" style={{ marginBottom: '.35rem' }}>
-              Presentación (Vista y PDF)
+        {/* 2) Grid 2 columnas: Dimensión Principal + Formato y Columnas */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '.85rem' }}>
+          <div style={CARD_BOX}>
+            <div style={{ fontWeight: 700, fontSize: '.86rem', marginBottom: '.55rem' }}>
+              🎯 Dimensión Principal (Agrupar por)
             </div>
-            <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
+              {dimensionesDisponibles.map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  className={`btn btn-sm ${dimension === d.id ? 'btn-primary' : ''}`}
+                  aria-pressed={dimension === d.id}
+                  onClick={() => setDimension(d.id)}
+                >
+                  {d.label}
+                </button>
+              ))}
+            </div>
+            <p className="muted" style={{ fontSize: '.76rem', margin: '.55rem 0 0' }}>
+              {dimension === 'detallado'
+                ? `Vista detallada: ${filasAgrupadas.length} registro(s) individuales.`
+                : `Agrupando ${dimensionLabel}: ${grupos.length} grupo(s) en el reporte.`}
+            </p>
+          </div>
+
+          <div style={CARD_BOX}>
+            <div style={{ fontWeight: 700, fontSize: '.86rem', marginBottom: '.55rem' }}>
+              📊 Presentación y Columnas
+            </div>
+            <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', marginBottom: '.6rem' }}>
               {([
-                { id: 'combinado', label: '🧩 Ambos' },
-                { id: 'fichas', label: `🗂 Por ${config.tituloGrupo || 'Grupo'}` },
+                { id: 'fichas', label: '🗂 Fichas ejecutivas' },
                 { id: 'tabla', label: '📋 Tabla' },
+                { id: 'combinado', label: '🧩 Ambos' },
               ] as const).map((fmt) => (
                 <button
                   key={fmt.id}
@@ -336,132 +450,192 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
                 </button>
               ))}
             </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.35rem' }}>
+              <span className="muted" style={{ fontSize: '.75rem' }}>Columnas ({columnasVisibles.length}/{config.columnas.length})</span>
+              <div style={{ display: 'flex', gap: '.35rem' }}>
+                <button type="button" className="btn btn-sm btn-ghost" style={{ padding: '.1rem .4rem', fontSize: '.73rem', height: 'auto' }}
+                  onClick={() => setColsActivas(config.columnas.map((c) => c.key))}>
+                  Todas
+                </button>
+                <button type="button" className="btn btn-sm btn-ghost" style={{ padding: '.1rem .4rem', fontSize: '.73rem', height: 'auto' }}
+                  onClick={() => setColsActivas(config.columnas.filter((c) => c.defecto !== false).map((c) => c.key))}>
+                  Principales
+                </button>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: '.25rem .5rem' }}>
+              {config.columnas.map((c) => (
+                <label key={c.key} style={{ display: 'flex', alignItems: 'center', gap: '.35rem', fontSize: '.78rem', cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={colsActivas.includes(c.key)}
+                    onChange={() => toggleCol(c.key)}
+                  />
+                  {c.label}
+                </label>
+              ))}
+            </div>
           </div>
         </div>
 
-        {/* Filtros combinados */}
-        <div className="card" style={{ background: 'var(--bg-2)', padding: '.75rem', display: 'grid', gap: '.65rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '.6rem' }}>
-            {config.filtros.map((flt) => (
-              <div key={flt.key} className="form-row" style={{ margin: 0 }}>
-                <label>{flt.label}</label>
-                <SearchMultiSelect
-                  options={opcionesPorFiltro[flt.key] ?? []}
-                  selected={seleccion[flt.key] ?? []}
-                  onChange={(vals) => setSeleccion((prev) => ({ ...prev, [flt.key]: vals }))}
-                  placeholder={flt.placeholder}
-                />
-              </div>
-            ))}
-            <div className="form-row" style={{ margin: 0 }}>
-              <label>Buscar</label>
-              <div style={{ display: 'flex', gap: '.35rem' }}>
+        {/* 3) Filtros por pestañas */}
+        <div style={CARD_BOX}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.5rem', marginBottom: '.6rem' }}>
+            <div style={{ fontWeight: 700, fontSize: '.86rem' }}>
+              🔍 Filtros ({config.filtros.map((f) => f.label).join(', ')})
+            </div>
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              onClick={restablecerFiltros}
+              disabled={!hayFiltros}
+            >
+              ↺ Restablecer filtros
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', marginBottom: '.65rem' }}>
+            {config.filtros.map((flt) => {
+              const cnt = (seleccion[flt.key] ?? []).length;
+              const active = tabFiltro === flt.key;
+              return (
+                <button
+                  key={flt.key}
+                  type="button"
+                  className={`btn btn-sm ${active ? 'btn-primary' : ''}`}
+                  onClick={() => { setTabFiltro(flt.key); setBusquedaFiltro(''); }}
+                >
+                  {flt.label}
+                  {cnt > 0 && (
+                    <span style={{
+                      marginLeft: '.35rem',
+                      background: active ? 'rgba(0,0,0,.25)' : 'var(--brand, #ff8a00)',
+                      color: '#fff',
+                      borderRadius: 999,
+                      padding: '0 .4rem',
+                      fontSize: '.7rem',
+                      fontWeight: 700,
+                    }}>
+                      {cnt}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className={`btn btn-sm ${tabFiltro === '_buscar' ? 'btn-primary' : ''}`}
+              onClick={() => setTabFiltro('_buscar')}
+            >
+              🔎 Búsqueda libre
+              {texto.trim() && (
+                <span style={{
+                  marginLeft: '.35rem',
+                  background: 'var(--brand, #ff8a00)',
+                  color: '#fff',
+                  borderRadius: 999,
+                  padding: '0 .4rem',
+                  fontSize: '.7rem',
+                }}>1</span>
+              )}
+            </button>
+          </div>
+
+          {tabFiltro === '_buscar' ? (
+            <input
+              type="search"
+              className="input"
+              value={texto}
+              onChange={(e) => setTexto(e.target.value)}
+              placeholder="Buscar por código, descripción, persona, placa, nota…"
+            />
+          ) : (
+            <div style={{ display: 'grid', gap: '.5rem' }}>
+              <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
                   type="search"
                   className="input"
-                  value={texto}
-                  onChange={(e) => setTexto(e.target.value)}
-                  placeholder="Texto libre…"
-                  style={{ flex: 1 }}
+                  value={busquedaFiltro}
+                  onChange={(e) => setBusquedaFiltro(e.target.value)}
+                  placeholder={`Filtrar opciones de ${config.filtros.find((f) => f.key === tabFiltro)?.label ?? ''}…`}
+                  style={{ flex: '1 1 200px' }}
                 />
-                {hayFiltros && (
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={limpiar}>
-                    Limpiar
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setSeleccion((prev) => ({ ...prev, [tabFiltro]: opcionesTabActual.map((o) => o.valor) }))}
+                  disabled={!opcionesTabActual.length}
+                >
+                  Marcar visibles
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setSeleccion((prev) => ({ ...prev, [tabFiltro]: [] }))}
+                  disabled={!(seleccion[tabFiltro]?.length)}
+                >
+                  Limpiar
+                </button>
               </div>
+
+              {loading ? (
+                <span className="muted" style={{ fontSize: '.78rem' }}>Cargando opciones…</span>
+              ) : !opcionesTabActual.length ? (
+                <span className="muted" style={{ fontSize: '.78rem' }}>Sin opciones en el período seleccionado.</span>
+              ) : (
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))',
+                  gap: '.3rem .6rem',
+                  maxHeight: 150,
+                  overflowY: 'auto',
+                  padding: '.25rem',
+                }}>
+                  {opcionesTabActual.map((op) => {
+                    const checked = (seleccion[tabFiltro] ?? []).includes(op.valor);
+                    return (
+                      <label key={op.valor} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.4rem', fontSize: '.78rem', cursor: 'pointer' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '.35rem', minWidth: 0 }}>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleValorFiltro(tabFiltro, op.valor)}
+                          />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{op.valor}</span>
+                        </span>
+                        <span className="muted" style={{ fontSize: '.72rem' }}>{op.count}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
-          {/* Selector de columnas */}
-          <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span className="aud-periodo-label">Columnas:</span>
-            {config.columnas.map((c) => (
-              <label key={c.key} style={{ display: 'inline-flex', alignItems: 'center', gap: '.25rem', fontSize: '.78rem', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={colsActivas.includes(c.key)}
-                  onChange={() => toggleCol(c.key)}
-                />
-                {c.label}
-              </label>
-            ))}
-          </div>
-        </div>
-
-        {/* KPIs */}
-        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
-          {kpis.map((k) => (
-            <span key={k.label} className="badge">
-              {k.label}: <strong>{k.value}</strong>
-            </span>
-          ))}
-        </div>
-
-        {/* Vista previa */}
-        {loading ? (
-          <div className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>Cargando datos del reporte…</div>
-        ) : error ? (
-          <div className="badge badge-danger" style={{ padding: '.75rem' }}>{error}</div>
-        ) : !filas.length ? (
-          <div className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>No hay registros con los filtros seleccionados.</div>
-        ) : !columnasVisibles.length ? (
-          <div className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>Marca al menos una columna para mostrar el reporte.</div>
-        ) : (
-          <div style={{ display: 'grid', gap: '.85rem', maxHeight: '44vh', overflowY: 'auto', paddingRight: '.2rem' }}>
-            {(formato === 'fichas' || formato === 'combinado') && (
-              <div style={{ display: 'grid', gap: '.55rem' }}>
-                {grupos.map((g) => (
-                  <div key={g.grupo} className="card" style={{ padding: '.65rem .8rem', borderLeft: '3px solid var(--accent, #ff8a00)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.4rem' }}>
-                      <strong style={{ fontSize: '.88rem' }}>{g.grupo}</strong>
-                      <span className="muted" style={{ fontSize: '.76rem' }}>{g.items.length} registro(s)</span>
-                    </div>
-                    <div style={{ overflowX: 'auto' }}>
-                      <table className="table" style={{ fontSize: '.76rem' }}>
-                        <thead>
-                          <tr>
-                            {columnasVisibles.map((c) => <th key={c.key}>{c.label}</th>)}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {g.items.slice(0, 30).map((r) => (
-                            <tr key={r.id}>
-                              {columnasVisibles.map((c) => (
-                                <td key={c.key} style={{ textAlign: c.align ?? 'left' }}>{r.valores[c.key] ?? '—'}</td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {(formato === 'tabla' || formato === 'combinado') && (
-              <div style={{ overflowX: 'auto' }}>
-                <table className="table" style={{ fontSize: '.77rem' }}>
-                  <thead>
-                    <tr>
-                      {columnasVisibles.map((c) => <th key={c.key}>{c.label}</th>)}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {previewFilas.map((r) => (
-                      <tr key={r.id}>
-                        {columnasVisibles.map((c) => (
-                          <td key={c.key} style={{ textAlign: c.align ?? 'left' }}>{r.valores[c.key] ?? '—'}</td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+          {/* Cajas informativas de alcance */}
+          <div style={{
+            marginTop: '.7rem',
+            padding: '.6rem .75rem',
+            borderRadius: 8,
+            background: 'rgba(37, 99, 235, .10)',
+            border: '1px solid rgba(59, 130, 246, .35)',
+            fontSize: '.78rem',
+            display: 'grid',
+            gap: '.3rem',
+          }}>
+            <div style={{ color: '#93c5fd', fontWeight: 600 }}>
+              ℹ Criterio del reporte: {rangoLabel} · Agrupación: {dimensionLabel}
+            </div>
+            <div className="muted">
+              {kpis.map((k) => `${k.label}: ${k.value}`).join(' · ')}
+            </div>
+            {hayFiltros && (
+              <div style={{ color: '#fbbf24' }}>
+                ⚠ Filtros activos ({filtrosResumen}): mostrando {filasAgrupadas.length} de {enRango.length} registro(s) del período.
               </div>
             )}
           </div>
-        )}
+        </div>
       </div>
     </Modal>
   );
