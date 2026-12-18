@@ -18,6 +18,8 @@ import type {
   SolicitudSalida, ScopeSalida, TipoSalida,
 } from '@/shared/lib/types';
 import { SOL_COLS, colDe, etiquetaCol, etiquetaDe, type SolColKey } from './columnasSalida';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_SALIDAS } from './salidasReporteDinamico';
 import { HistoricoSolicitudes } from './HistoricoSolicitudes';
 import { directorioDeActores } from './historicoSalidas';
 import { TOPE_COLUMNA, cancelacionDe, conteoPorColumna, nombreDeActor, recorteDeColumna, type FiltroHistorico } from './historicoSalidas';
@@ -116,6 +118,7 @@ export function SalidasPage() {
   const tipo: Tipo = 'material';
   const [vista, setVista] = useState<Vista>('kanban');
   const [modal, setModal] = useState<Modal>({ kind: 'none' });
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   // Filtros del tablero de solicitudes: por USUARIO (quien la hizo, actor) y por SOLICITANTE.
   const [fUsuario, setFUsuario] = useState('');
@@ -234,6 +237,7 @@ export function SalidasPage() {
           <p className="hint muted">Toda salida o traslado de <strong>material por almacén</strong> se crea como <strong>solicitud</strong>: el obrero la registra, un analista, un jefe o el admin la aprueba, y al ejecutar se descuenta el stock.</p>
         </div>
         <div className="actions">
+          <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
           {canWrite && <button className="btn btn-ghost" onClick={() => setModal({ kind: 'choferes-vehiculos' })}>🚚 Choferes / Vehículos</button>}
           <BotonPapeleraRegistros acciones={papeleraSalidas} onChanged={() => void reload()} />
           {canWrite && scope !== 'temporales' && <button className="btn btn-primary" onClick={abrirNuevo}>{btnLabel}</button>}
@@ -373,6 +377,12 @@ export function SalidasPage() {
           esTraslado={modal.esTraslado}
           producto={productos.find((p) => p.id === modal.mov.mineral_producto_id) ?? null}
           onClose={() => setModal({ kind: 'none' })}
+        />
+      )}
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_SALIDAS}
+          onClose={() => setReporteDinamicoOpen(false)}
         />
       )}
     </div>

@@ -39,6 +39,8 @@ import { norm } from '@/shared/lib/texto';
 import { listHistorialNombres, type CambioNombreUsuario } from './usuarios.repository';
 import { estadoVisible, estaArchivado, filtrarPorEstado, puedeArchivar, type FiltroEstadoUsuario } from './usuariosArchivo';
 import { DirectorioUsuarios } from './DirectorioUsuarios';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_USUARIOS } from './usuariosReporteDinamico';
 import './usuarios.css';
 
 type View = 'creacion' | 'roles';
@@ -87,6 +89,7 @@ export function UsuariosPage() {
   const [error, setError] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
   const [rolPermisosUsuario, setRolPermisosUsuario] = useState<Usuario | null>(null);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
   useEffect(() => {
@@ -292,6 +295,14 @@ export function UsuariosPage() {
           title="Supervisión: usuarios conectados y tiempo en el sistema"
         >
           📊 Resumen de Actividad
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost"
+          onClick={() => setReporteDinamicoOpen(true)}
+          title="Consulta configurable de usuarios, roles y permisos por módulo"
+        >
+          📊 Reporte dinámico
         </button>
         {canWrite && (
           <button
@@ -546,6 +557,13 @@ export function UsuariosPage() {
 
       {modal.kind === 'actividad' && (
         <ResumenActividadModal onClose={() => setModal({ kind: 'none' })} />
+      )}
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_USUARIOS}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
 
       {modal.kind === 'reset-confirm' && (

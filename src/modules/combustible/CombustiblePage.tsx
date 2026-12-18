@@ -10,6 +10,8 @@ import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { AlmacenPicker } from '@/modules/inventario/AlmacenPicker';
 import { RUTA_SURTIDOR } from '@/modules/usuarios/permisos.repository';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_COMBUSTIBLE } from './combustibleReporteDinamico';
 import type { Combustible, Tanque, VehiculoMaquina, TransferenciaCombustibleInter, PlantaMovimiento, CatalogoCombustible, TanqueMovimiento, TipoMovimientoTanque } from '@/shared/lib/types';
 import {
   listCombustibles,
@@ -155,6 +157,7 @@ export function CombustiblePage() {
   const [modal, setModal] = useState<'none' | 'movimiento' | 'movimientos' | 'gestionar' | 'consumo' | 'tanque' | 'catalogo' | 'planta'>('none');
   const [tanqueEdit, setTanqueEdit] = useState<Tanque | null>(null);
   const [combEdit, setCombEdit] = useState<Combustible | null>(null);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   // Histórico de movimientos: null = todos los tanques; id = filtra por ese tanque.
   const [movTanqueId, setMovTanqueId] = useState<string | null>(null);
   // Sede seleccionada: null = pantalla con las dos tarjetas; valor = clave de esa sede.
@@ -253,6 +256,7 @@ export function CombustiblePage() {
             <Link to="/app/combustible/surtidor" className="btn btn-ghost" title="La pantalla del surtidor, con botones grandes para el teléfono">📱 Vista teléfono</Link>
             <button className="btn btn-ghost" onClick={() => { setSedeActiva(null); setModal('none'); }} title="Volver a las sedes">← Volver</button>
             <button className="btn btn-primary" onClick={() => setModal('consumo')} title="Gráfica de consumo de combustible por tipo">📊 Consumo</button>
+            <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)} title="Consulta configurable de movimientos, tanques y equipos">📊 Reporte dinámico</button>
             <button className="btn btn-ghost" onClick={() => { setMovTanqueId(null); setModal('movimientos'); }} title="Histórico de movimientos de tanque (por mes)">🗒 Movimientos</button>
             {canWrite && (
               <>
@@ -472,6 +476,12 @@ export function CombustiblePage() {
         <SedeNuevaModal
           onClose={() => setSedeNueva(false)}
           onSaved={async (nueva) => { setSedeNueva(false); await reload(); setSedeActiva(nueva.clave); }} />
+      )}
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_COMBUSTIBLE}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
       {sedeDel && (
         <ConfirmDialog

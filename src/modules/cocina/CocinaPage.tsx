@@ -20,6 +20,8 @@ import type { CocinaComida, TipoComida, Cocina, Almacen, TipoCocina } from '@/sh
 import { crearAlmacen, nombreCortoAlmacen } from '@/modules/inventario/almacenes.repository';
 import { agruparPorCategoria, normCategoria } from './agruparPorCategoria';
 import { CategoriasCocinaModal } from './CategoriasCocinaModal';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_COCINA } from './cocinaReporteDinamico';
 import { recargarCategoriasCocina } from './categoriasCocina';
 import { puedeMoverEnSede } from '@/modules/inventario/sectorizacion';
 import { useSectorizacion } from '@/modules/inventario/useSectorizacion';
@@ -73,6 +75,7 @@ export function CocinaPage() {
   const [form, setForm] = useState<TipoCocina | Cocina | null>(null);
   const [borrar, setBorrar] = useState<CocinaConInfo | null>(null);
   const [verCategorias, setVerCategorias] = useState(false);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -113,6 +116,7 @@ export function CocinaPage() {
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           {/* La vista de teléfono del cocinero: personas, consumo, fotos y WhatsApp. */}
           <Link to="/app/cocina/telefono" className="btn btn-ghost" title="Vista sencilla para cargar desayuno, almuerzo y cena desde el celular">📱 Vista teléfono</Link>
+          <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
           <button className="btn btn-ghost" onClick={() => setVerCategorias(true)} title="Qué categorías del inventario entran a Cocina">🏷 Categorías</button>
         {canWrite && (
           <>
@@ -194,6 +198,12 @@ export function CocinaPage() {
         <ConfirmDialog title={esResguardo(borrar.cocina) ? 'Inhabilitar resguardo' : 'Inhabilitar cocina'}
           message={`¿Inhabilitar ${esResguardo(borrar.cocina) ? 'el resguardo' : 'la cocina'} "${borrar.cocina.nombre}"? Su historial queda guardado; podés volver a crearlo luego. El stock no se toca.`}
           confirmText="Inhabilitar" danger onConfirm={confirmarBorrar} onCancel={() => setBorrar(null)} />
+      )}
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_COCINA}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
     </div>
   );

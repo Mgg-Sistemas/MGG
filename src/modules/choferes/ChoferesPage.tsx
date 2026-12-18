@@ -24,6 +24,8 @@ import { listPersonal, listDocumentosDeTodos, type DocumentoPersonal } from '@/m
 import { listDescansos, type Descanso } from '@/modules/rrhh/descansos.repository';
 import { DescansosTab } from '@/modules/rrhh/DescansosTab';
 import { getTasaHoy } from '@/modules/tesoreria/tasas.repository';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_CHOFERES } from './choferesReporteDinamico';
 import {
   accionesPapeleraChoferes, TABLAS_CHOFERES, esTablaFaltante, listConductores, listDocumentosChofer, listFlota, listPagos, listViajes, listViaticos,
   importarConductoresDesdeRrhh, esCargoDeChofer, mapearDocPersonalAChofer,
@@ -93,6 +95,7 @@ export function ChoferesPage() {
   const [documentos, setDocumentos] = useState<DocumentoChofer[]>([]);
   const [docsSinInstalar, setDocsSinInstalar] = useState(false);
   const [tasa, setTasa] = useState<number | null>(null);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sinInstalar, setSinInstalar] = useState(false);
   const hoy = useMemo(hoyVE, []);
@@ -168,7 +171,10 @@ export function ChoferesPage() {
         <p className="hint muted" style={{ margin: '.25rem 0 0' }}>
           Flota y conductores: expediente con vigencias, órdenes de ruta, viáticos, pagos por viaje y descansos. Los conductores son fichas de RRHH.
         </p>
-        {!sinInstalar && <BotonPapeleraRegistros acciones={accionesPapeleraChoferes} onChanged={() => void recargar()} />}
+        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap', marginTop: '.5rem', alignItems: 'center' }}>
+          <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
+          {!sinInstalar && <BotonPapeleraRegistros acciones={accionesPapeleraChoferes} onChanged={() => void recargar()} />}
+        </div>
       </div>
 
       {sinInstalar && (
@@ -196,6 +202,12 @@ export function ChoferesPage() {
         <DescansosTab canWrite={canWrite} actor={actor} actorName={actorName} empresa="TODAS"
           soloPersonal={soloChoferes} claveConfig={CLAVE_DESCANSOS_CHOFERES} etiquetaGente="conductores activos"
           onDescansosChanged={() => void recargar()} />
+      )}
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_CHOFERES}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
     </div>
   );

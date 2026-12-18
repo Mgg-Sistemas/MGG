@@ -12,6 +12,8 @@ import { SelectorEmpresaAsignaciones, useEmpresasAsignaciones } from './empresas
    completo en PDF: el papel que se firma al entrar y al liquidar.
    ============================================================ */
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_ASIGNACIONES } from './asignacionesReporteDinamico';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
 import { cambiarPapeleraAsignacion, papeleraAsignaciones } from './papeleraAsignaciones.repository';
@@ -94,6 +96,7 @@ export function AsignacionesPage() {
   const [actas, setActas] = useState<ActaAsignacion[]>([]);
   const [actasSinInstalar, setActasSinInstalar] = useState(false);
   const [verActa, setVerActa] = useState<ActaAsignacion | null>(null);
+  const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
 
   const recargar = useCallback(async () => {
     setLoading(true);
@@ -205,6 +208,7 @@ export function AsignacionesPage() {
         </div>
         <SelectorEmpresaAsignaciones empresas={empresas} empresa={empresa} error={errorEmpresas}
           elegir={(clave) => { setImportando(false); elegirEmpresa(clave); }} gestionar={can('administracion', 'full')} recargar={recargarEmpresas} />
+        <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
         {canWrite && <button type="button" className="btn btn-ghost"
           onClick={() => setImportando(true)}>Importar asignaciones</button>}
       </div>
@@ -540,6 +544,13 @@ export function AsignacionesPage() {
         <Modal title={`📄 Histórico de ${historialDe.nombre}`} size="lg" onClose={() => setHistorialDe(null)}>
           <button className="btn btn-primary" onClick={() => void verHistorialPdf(historialDe)}>Ver en PDF</button>
         </Modal>
+      )}
+
+      {reporteDinamicoOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_ASIGNACIONES}
+          onClose={() => setReporteDinamicoOpen(false)}
+        />
       )}
 
       {porBorrar && (

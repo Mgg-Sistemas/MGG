@@ -55,6 +55,8 @@ import { CasiteritaPmpView, AvisoCierresPorPasar } from './CasiteritaPmpView';
 import { ExportInventarioModal } from './ExportInventarioModal';
 import { ReporteInventarioMatanzasModal } from './ReporteInventarioMatanzasModal';
 import { ReporteDinamicoCasiteritaModal } from './ReporteDinamicoCasiteritaModal';
+import { ReporteDinamicoGenericoModal } from '@/shared/ui/ReporteDinamicoGenericoModal';
+import { CONFIG_REPORTE_INVENTARIO } from './inventarioReporteDinamico';
 import type { AmbitoInventarioMatanzas } from './reporteInventarioMatanzasDinamico';
 import { ResumenInventarioModal } from './ResumenInventarioModal';
 import { ProductosInactivosModal } from './ProductosInactivosModal';
@@ -225,6 +227,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
   const [almacenNavId, setAlmacenNavId] = useState<string | null>(null);
   const [consumoAlmacen, setConsumoAlmacen] = useState<string | null>(null);
   const [reporteAlmacen, setReporteAlmacen] = useState<string | null>(null);
+  const [reporteDinamicoGeneralOpen, setReporteDinamicoGeneralOpen] = useState(false);
   const [moverProd, setMoverProd] = useState<ProductoDecorado | null>(null);
   const [presenciaProd, setPresenciaProd] = useState<ProductoDecorado | null>(null);
   const [movStats, setMovStats] = useState<Map<string, { entradas: number; salidas: number }>>(new Map());
@@ -1009,6 +1012,14 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
             🗑 Papelera de productos <span className="badge" style={{ marginLeft: '.35rem' }}>{inactivosCount}</span>
           </button>
           <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => setReporteDinamicoGeneralOpen(true)}
+            title="Consulta configurable de existencias, mínimos y valorización por almacén"
+          >
+            📊 Reporte dinámico
+          </button>
+          <button
             className="btn btn-ghost"
             onClick={() => {
               if (sedeScope === 'CENTRO DE FUNDICION - MATANZAS') {
@@ -1551,6 +1562,12 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
       )}
       {modal.kind === 'reporteDinamicoCasiterita' && (
         <ReporteDinamicoCasiteritaModal onClose={() => setModal({ kind: 'none' })} />
+      )}
+      {reporteDinamicoGeneralOpen && (
+        <ReporteDinamicoGenericoModal
+          config={CONFIG_REPORTE_INVENTARIO}
+          onClose={() => setReporteDinamicoGeneralOpen(false)}
+        />
       )}
       {modal.kind === 'export' && (
         <ExportInventarioModal
