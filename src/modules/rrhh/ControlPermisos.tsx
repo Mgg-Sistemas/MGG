@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { date } from '@/shared/lib/format';
 import type { Personal, RrhhEvento } from '@/shared/lib/types';
 
-const REFERENCIA_ANUAL = 7;
+export const REFERENCIA_ANUAL = 7;
 export type ControlPermiso = { unidad: 'dias' | 'horas'; cantidad: number; sinGoce: boolean | null };
 
 export function leerDuracionPermiso(texto: string): Pick<ControlPermiso, 'unidad' | 'cantidad'> | null {
@@ -25,7 +25,7 @@ function anioPermiso(evento: RrhhEvento) {
 }
 
 function diasParaResumen(evento: RrhhEvento, anio: string): number {
-  if (evento.tipo !== 'permiso' || /^(anulad|cancelad|rechazad)/i.test(evento.estado) || anioPermiso(evento) !== anio) return 0;
+  if (evento.tipo !== 'permiso' || /^(anulad|cancelad|rechazad)/i.test(evento.estado) || (anio && anioPermiso(evento) !== anio)) return 0;
   const duracion = duracionGuardada(evento);
   if (duracion?.unidad === 'horas') return 0;
   const dias = duracion?.cantidad ?? Number(evento.dias);
@@ -61,6 +61,8 @@ export function resumirPermisos(eventos: RrhhEvento[], anio: string) {
   return resumen;
 }
 
+const ReportePermisosModal = lazy(() => import('./ReportePermisosModal').then((modulo) => ({ default: modulo.ReportePermisosModal })));
+
 const formatoDias = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 2 });
 
 export function ResumenControlPermisos({ empresa, eventos, personal, loading, error }: {
@@ -73,6 +75,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
   const actual = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Caracas' }).format(new Date());
   const [anio, setAnio] = useState(actual);
   const [busqueda, setBusqueda] = useState('');
+  const [reporteAbierto, setReporteAbierto] = useState(false);
   const [exportando, setExportando] = useState(false);
   const [trabajadorId, setTrabajadorId] = useState<string | null>(null);
   const permisos = useMemo(() => {
@@ -99,27 +102,19 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
     return saldo < 0 ? `Excedido en ${diasTexto(-saldo)}` : diasTexto(saldo);
   };
 
-  async function descargar(detallado: boolean) {
+  async function descargarDetalle() {
     setExportando(true);
     try {
       const { construirControlPermisosPdf } = await import('./controlPermisosPdf');
       const doc = await construirControlPermisosPdf({
         empresa,
-        titulo: detallado ? 'Detalle de permisos por días' : 'Resumen anual de permisos por días',
-        subtitulo: detallado
-          ? `${anio} · ${nombreTrabajador}${trabajador?.cedula ? ` · C.I. ${trabajador.cedula}` : ''}`
-          : `${anio} · Referencia interna de ${REFERENCIA_ANUAL} días sin goce por año de inicio del permiso`,
-        columnas: detallado ? columnasDetalle : columnasResumen,
-        filas: detallado
-          ? detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.motivo, p.remuneracion])
-          : trabajadores.map((p) => {
-            const t = totales.get(p.id);
-            return [`${p.nombre} ${p.apellido ?? ''}`.trim(), diasTexto(t?.dias), diasTexto(t?.sinGoce),
-              diasTexto(t?.sinClasificar), saldoTexto(t?.sinGoce)];
-          }),
+        titulo: 'Detalle de permisos por días',
+        subtitulo: `${anio} · ${nombreTrabajador}${trabajador?.cedula ? ` · C.I. ${trabajador.cedula}` : ''}`,
+        columnas: columnasDetalle,
+        filas: detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.motivo, p.remuneracion]),
       });
       const slug = nombreTrabajador.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
-      doc.save(detallado ? `permisos-${anio}-${slug || 'trabajador'}.pdf` : `resumen-permisos-${anio}.pdf`);
+      doc.save(`permisos-${anio}-${slug || 'trabajador'}.pdf`);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'No se pudo generar el PDF de permisos.', 'error');
     } finally {
@@ -132,7 +127,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap' }}>
         <h3 className="card-title" style={{ marginBottom: '.35rem' }}>Resumen de permisos por días</h3>
         <button type="button" className="btn btn-ghost btn-sm" disabled={loading || error || exportando || !trabajadores.length}
-          onClick={() => void descargar(false)}>📄 Descargar resumen PDF</button>
+          onClick={() => setReporteAbierto(true)}>📊 Reporte dinámico de permisos</button>
       </div>
       <p className="muted" style={{ margin: '0 0 .7rem' }}>Referencia interna de {REFERENCIA_ANUAL} días sin goce por año de inicio del permiso. Los registros pendientes de clasificar requieren revisión de RRHH.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.65rem', marginBottom: '.65rem' }}>
@@ -165,11 +160,17 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
           </table>
         </div>
       )}
+      {reporteAbierto && (
+        <Suspense fallback={<p role="status" className="muted">Abriendo reporte de permisos…</p>}>
+          <ReportePermisosModal empresa={empresa} eventos={permisos} personal={personal} anios={anios} anioInicial={anio}
+            onClose={() => setReporteAbierto(false)} />
+        </Suspense>
+      )}
       {trabajador && !loading && !error && (
         <Modal title={`Permisos por días · ${trabajador.nombre} ${trabajador.apellido ?? ''} · ${anio}`} size="lg"
           onClose={() => setTrabajadorId(null)} footer={
             <button type="button" className="btn btn-primary" disabled={exportando}
-              onClick={() => void descargar(true)}>📄 Descargar detalle PDF</button>
+              onClick={() => void descargarDetalle()}>📄 Descargar detalle PDF</button>
           }>
           {detalle.length ? (
             <div className="table-wrap">

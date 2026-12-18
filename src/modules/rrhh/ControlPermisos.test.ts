@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { filtrarPeriodoPermisos } from './ReportePermisosModal';
 import type { RrhhEvento } from '@/shared/lib/types';
 import { detallePermisos, leerDuracionPermiso, resumirPermisos } from './ControlPermisos';
 
@@ -40,4 +41,15 @@ it('muestra el detalle del trabajador y año con fecha, motivo y goce', () => {
   expect(detalle).toHaveLength(3);
   expect(detalle[0]).toMatchObject({ desde: '2026-12-15', dias: 1, motivo: 'Consulta médica', remuneracion: 'Con goce' });
   expect(detalle.map((fila) => fila.remuneracion)).toEqual(['Con goce', 'Sin goce', 'Por clasificar']);
+});
+
+
+it('filtra por fecha de inicio con límites inclusivos al cruzar de año', () => {
+  const base: RrhhEvento = { id: 'a', tipo: 'permiso', personal_id: 'p', fecha_desde: '2026-12-31', created_at: '2026-12-20', estado: 'registrada', dias: 1 };
+  const registros = [base,
+    { ...base, id: 'b', fecha_desde: '2027-01-03' },
+    { ...base, id: 'c', fecha_desde: '2026-12-30', fecha_hasta: '2027-01-01' },
+    { ...base, id: 'd', fecha_desde: '2027-01-04' },
+  ];
+  expect(filtrarPeriodoPermisos(registros, '2026-12-31', '2027-01-03').map((e) => e.id)).toEqual(['a', 'b']);
 });
