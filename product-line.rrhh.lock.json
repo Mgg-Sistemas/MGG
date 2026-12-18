@@ -1,7 +1,8 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "935cc5aea3cdadad7cc402b1612df59c3a6cacb2",
+  "commit": "782bf60bf695987b4570031c3f7a9421fd75eb80",
   "assets": {
-    "src/modules/rrhh/ControlPermisos.tsx": "4e2c4b839e2b1ea77e6d56a38716ae5866ef0acc"
+    "src/modules/rrhh/ControlPermisos.tsx": "3d57137ecd7d0ee469b6a60cf621dfd676fe2b66",
+    "src/modules/rrhh/controlPermisosPdf.ts": "63fec2a792fe9ad9f1ed166fc57320aad7bd1f4e"
   }
 }

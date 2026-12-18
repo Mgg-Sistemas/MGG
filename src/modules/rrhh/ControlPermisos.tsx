@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
+import { toast } from '@/shared/ui/Toast';
 import { date } from '@/shared/lib/format';
 import type { Personal, RrhhEvento } from '@/shared/lib/types';
 
@@ -62,7 +63,8 @@ export function resumirPermisos(eventos: RrhhEvento[], anio: string) {
 
 const formatoDias = new Intl.NumberFormat('es-VE', { maximumFractionDigits: 2 });
 
-export function ResumenControlPermisos({ eventos, personal, loading, error }: {
+export function ResumenControlPermisos({ empresa, eventos, personal, loading, error }: {
+  empresa: string;
   eventos: RrhhEvento[];
   personal: Personal[];
   loading: boolean;
@@ -71,6 +73,7 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
   const actual = new Intl.DateTimeFormat('en', { year: 'numeric', timeZone: 'America/Caracas' }).format(new Date());
   const [anio, setAnio] = useState(actual);
   const [busqueda, setBusqueda] = useState('');
+  const [exportando, setExportando] = useState(false);
   const [trabajadorId, setTrabajadorId] = useState<string | null>(null);
   const permisos = useMemo(() => {
     const personas = new Set(personal.map((p) => p.id));
@@ -81,13 +84,56 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
   const trabajador = trabajadorId ? personal.find((p) => p.id === trabajadorId) : null;
   const detalle = trabajador ? detallePermisos(permisos, anio, trabajador.id) : [];
   const normalizar = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim();
-  const filas = personal.filter((p) => (p.activo || totales.has(p.id))
-    && normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(normalizar(busqueda)))
+  const trabajadores = personal.filter((p) => p.activo || totales.has(p.id))
     .sort((a, b) => `${a.nombre} ${a.apellido}`.localeCompare(`${b.nombre} ${b.apellido}`, 'es'));
+  const consulta = normalizar(busqueda);
+  const filas = trabajadores.filter((p) => normalizar(`${p.nombre} ${p.apellido} ${p.cedula ?? ''}`).includes(consulta));
+  const nombreTrabajador = trabajador ? `${trabajador.nombre} ${trabajador.apellido ?? ''}`.trim() : '';
+  const columnasResumen = ['Trabajador', 'Días solicitados', 'Sin goce', 'Por clasificar', 'Saldo de referencia'];
+  const columnasDetalle = ['Fecha del permiso', 'Días', 'Motivo', 'Remuneración'];
+  const diasTexto = (dias = 0) => formatoDias.format(dias);
+  const fechaPermiso = (p: (typeof detalle)[number]) => (p.desde ? date(p.desde) : '—')
+    + (p.hasta !== p.desde ? ` → ${date(p.hasta)}` : '');
+  const saldoTexto = (sinGoce = 0) => {
+    const saldo = REFERENCIA_ANUAL - sinGoce;
+    return saldo < 0 ? `Excedido en ${diasTexto(-saldo)}` : diasTexto(saldo);
+  };
+
+  async function descargar(detallado: boolean) {
+    setExportando(true);
+    try {
+      const { construirControlPermisosPdf } = await import('./controlPermisosPdf');
+      const doc = await construirControlPermisosPdf({
+        empresa,
+        titulo: detallado ? 'Detalle de permisos por días' : 'Resumen anual de permisos por días',
+        subtitulo: detallado
+          ? `${anio} · ${nombreTrabajador}${trabajador?.cedula ? ` · C.I. ${trabajador.cedula}` : ''}`
+          : `${anio} · Referencia interna de ${REFERENCIA_ANUAL} días sin goce por año de inicio del permiso`,
+        columnas: detallado ? columnasDetalle : columnasResumen,
+        filas: detallado
+          ? detalle.map((p) => [fechaPermiso(p), diasTexto(p.dias), p.motivo, p.remuneracion])
+          : trabajadores.map((p) => {
+            const t = totales.get(p.id);
+            return [`${p.nombre} ${p.apellido ?? ''}`.trim(), diasTexto(t?.dias), diasTexto(t?.sinGoce),
+              diasTexto(t?.sinClasificar), saldoTexto(t?.sinGoce)];
+          }),
+      });
+      const slug = nombreTrabajador.normalize('NFD').replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/\s+/g, '-').toLowerCase();
+      doc.save(detallado ? `permisos-${anio}-${slug || 'trabajador'}.pdf` : `resumen-permisos-${anio}.pdf`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'No se pudo generar el PDF de permisos.', 'error');
+    } finally {
+      setExportando(false);
+    }
+  }
 
   return (
     <section className="card" style={{ padding: '.85rem', marginBottom: '1rem' }} aria-label="Resumen de permisos por días">
-      <h3 className="card-title" style={{ marginBottom: '.35rem' }}>Resumen de permisos por días</h3>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '.5rem', flexWrap: 'wrap' }}>
+        <h3 className="card-title" style={{ marginBottom: '.35rem' }}>Resumen de permisos por días</h3>
+        <button type="button" className="btn btn-ghost btn-sm" disabled={loading || error || exportando || !trabajadores.length}
+          onClick={() => void descargar(false)}>📄 Descargar resumen PDF</button>
+      </div>
       <p className="muted" style={{ margin: '0 0 .7rem' }}>Referencia interna de {REFERENCIA_ANUAL} días sin goce por año de inicio del permiso. Los registros pendientes de clasificar requieren revisión de RRHH.</p>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.65rem', marginBottom: '.65rem' }}>
         <label>Año <select className="select" value={anio} onChange={(e) => setAnio(e.target.value)}>
@@ -100,7 +146,7 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
       {loading ? <p className="muted">Cargando permisos…</p> : error ? <p role="alert">No se pudo cargar el resumen de permisos.</p> : (
         <div className="table-wrap" style={{ maxHeight: '22rem', overflow: 'auto' }}>
           <table className="table">
-            <thead><tr><th>Trabajador</th><th>Días solicitados</th><th>Sin goce</th><th>Por clasificar</th><th>Saldo de referencia</th></tr></thead>
+            <thead><tr>{columnasResumen.map((columna) => <th key={columna}>{columna}</th>)}</tr></thead>
             <tbody>
               {filas.map((p) => {
                 const total = totales.get(p.id);
@@ -111,7 +157,7 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
                   <td>{formatoDias.format(total?.dias ?? 0)}</td>
                   <td>{formatoDias.format(total?.sinGoce ?? 0)}</td>
                   <td>{formatoDias.format(total?.sinClasificar ?? 0)}</td>
-                  <td className={saldo <= 0 ? 'mono' : undefined}>{saldo < 0 ? `Excedido en ${formatoDias.format(-saldo)}` : formatoDias.format(saldo)}</td>
+                  <td className={saldo <= 0 ? 'mono' : undefined}>{saldoTexto(total?.sinGoce)}</td>
                 </tr>;
               })}
               {!filas.length && <tr><td colSpan={5}>Sin trabajadores para mostrar.</td></tr>}
@@ -121,14 +167,17 @@ export function ResumenControlPermisos({ eventos, personal, loading, error }: {
       )}
       {trabajador && !loading && !error && (
         <Modal title={`Permisos por días · ${trabajador.nombre} ${trabajador.apellido ?? ''} · ${anio}`} size="lg"
-          onClose={() => setTrabajadorId(null)}>
+          onClose={() => setTrabajadorId(null)} footer={
+            <button type="button" className="btn btn-primary" disabled={exportando}
+              onClick={() => void descargar(true)}>📄 Descargar detalle PDF</button>
+          }>
           {detalle.length ? (
             <div className="table-wrap">
               <table className="table">
-                <thead><tr><th>Fecha del permiso</th><th>Días</th><th>Motivo</th><th>Remuneración</th></tr></thead>
+                <thead><tr>{columnasDetalle.map((columna) => <th key={columna}>{columna}</th>)}</tr></thead>
                 <tbody>{detalle.map((p) => (
                   <tr key={p.id}>
-                    <td>{p.desde ? date(p.desde) : '—'}{p.hasta !== p.desde ? ` → ${date(p.hasta)}` : ''}</td>
+                    <td>{fechaPermiso(p)}</td>
                     <td>{formatoDias.format(p.dias)}</td>
                     <td>{p.motivo}</td>
                     <td><span className="badge">{p.remuneracion}</span></td>

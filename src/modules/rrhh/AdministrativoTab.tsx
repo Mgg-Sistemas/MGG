@@ -193,7 +193,7 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
         </div>
       )}
 
-      <ResumenControlPermisos key={empresa} eventos={permisos} personal={personal}
+      <ResumenControlPermisos key={empresa} empresa={empresa} eventos={permisos} personal={personal}
         loading={empresaPermisos !== empresa || empresaPersonal !== empresa} error={errorResumen || errorPersonal} />
 
       <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'flex-end', gap: '.5rem', flexWrap: 'wrap', marginBottom: '.5rem' }}>
