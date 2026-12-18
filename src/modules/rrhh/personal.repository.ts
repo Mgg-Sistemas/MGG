@@ -54,7 +54,7 @@ export async function listPersonal(soloActivos = false, empresa: Empresa | 'TODA
   if (soloActivos) q = q.eq('activo', true);
   const { data, error } = await q;
   if (error) throw error;
-  return (data ?? []) as Personal[];
+  return (data ?? []) as unknown as Personal[];
 }
 
 /** Todo el personal de la organización, de cualquier empresa. */
