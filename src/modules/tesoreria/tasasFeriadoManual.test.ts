@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { diaSiguienteVE, hoyVE, round2, round4, aBs, aExtranjero, aReal, aDolaresDesdeReal } from './tasas.repository';
+import { infoDiaBancario } from '@/shared/lib/calendarioBancario';
 
 describe('Tasas en Feriado Bancario y Correcciones Manuales', () => {
   it('calcula el día siguiente en horario de Venezuela correctamente', () => {
@@ -24,5 +25,14 @@ describe('Tasas en Feriado Bancario y Correcciones Manuales', () => {
     expect(aDolaresDesdeReal(100.86, 5.0428)).toBe(20);
     expect(round4(5.123456)).toBe(5.1235);
     expect(round2(100.126)).toBe(100.13);
+  });
+
+  it('fin de semana resuelve fechaEfectivaBcv al lunes hábil (no viernes)', () => {
+    const sab = infoDiaBancario('2026-12-19');
+    const dom = infoDiaBancario('2026-12-20');
+    expect(sab.esBancario).toBe(true);
+    expect(sab.fechaEfectivaBcv).toBe('2026-12-21');
+    expect(dom.esBancario).toBe(true);
+    expect(dom.fechaEfectivaBcv).toBe('2026-12-21');
   });
 });
