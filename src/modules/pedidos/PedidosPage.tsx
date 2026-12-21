@@ -64,6 +64,8 @@ import {
   actualizarComprarItems,
   actualizarCantidadesOrden,
   anularOrden,
+  reabrirOrdenCancelada,
+  repuestosPendientesDeReversa,
   cancelarOrden,
   crearOrden,
   actualizarOrden,
@@ -266,7 +268,7 @@ const KANBAN_COLS_OC:{ key: ColumnaKanban; label: string }[] = [
 // propia pestaña. El kanban cubre todo el flujo para que nada quede oculto.
 const KANBAN_COLS_SERVICIO: { key: EstadoOrden; label: string }[] = [
   { key: 'pendiente', label: 'Solicitado' },
-  { key: 'aprobada', label: 'Aprobado (cotizar)' },
+  { key: 'aprobada', label: 'Pendiente por cargar ofertas' },
   { key: 'oc_creada', label: 'Pendiente por aprobación' },
   { key: 'cuenta_abierta', label: 'Crédito / cuenta abierta' },
   { key: 'confirmada_metodo', label: 'Confirmado (método de pago)' },
@@ -285,6 +287,7 @@ function eventLabel(ev: string): string {
       creada: 'Orden creada',
       aprobada: 'Aprobada',
       rechazada: 'Rechazada',
+      cancelada_reabierta: 'Orden reabierta · pendiente por cargar ofertas',
       cancelada: 'Cancelada por la empresa',
       desistida_proveedor: 'Proveedor desistió',
       proveedor_cambiado: 'Cambio de proveedor',
@@ -375,6 +378,7 @@ type ModalKind =
   | { kind: 'approve'; orden: Orden }
   | { kind: 'metodo-pago'; orden: Orden }
   | { kind: 'corregir-metodo-pago'; orden: Orden }
+  | { kind: 'reabrir-cancelada'; orden: Orden }
   | { kind: 'cancel'; orden: Orden }
   | { kind: 'anular-oc'; orden: Orden }
   | { kind: 'modificar-oc'; orden: Orden }
@@ -1131,6 +1135,7 @@ export function PedidosPage() {
           }}
           onEnviarPagar={() => setModal({ kind: 'metodo-pago', orden: currentDetail })}
           onCorregirPago={() => setModal({ kind: 'corregir-metodo-pago', orden: currentDetail })}
+          onReabrirCancelada={() => setModal({ kind: 'reabrir-cancelada', orden: currentDetail })}
           onCancel={() => setModal({ kind: 'cancel', orden: currentDetail })}
           onAnular={() => setModal({ kind: 'anular-oc', orden: currentDetail })}
           onModificar={() => setModal({ kind: 'modificar-oc', orden: currentDetail })}
@@ -1305,13 +1310,34 @@ export function PedidosPage() {
         />
       )}
 
+      {modal.kind === 'reabrir-cancelada' && (
+        <MotivoModal
+          title={`Reabrir ${modal.orden.oc_codigo ?? modal.orden.codigo}`}
+          confirmText="Reabrir orden"
+          intro="La orden volverá a «Pendiente por cargar ofertas» con las cotizaciones que ya tiene."
+          label="Motivo de reapertura"
+          onClose={() => setModal({ kind: 'detail', ordenId: modal.orden.id })}
+          onConfirm={async (motivo) => {
+            try {
+              await reabrirOrdenCancelada(modal.orden.id, motivo);
+              await refresh();
+              setFilterEstado('');
+              setModal({ kind: 'detail', ordenId: modal.orden.id });
+              toast('Orden reabierta · Pendiente por cargar ofertas', 'success');
+            } catch (e) {
+              toast(e instanceof Error ? e.message : 'No se pudo reabrir la orden', 'error');
+            }
+          }}
+        />
+      )}
+
       {/* Modal: cancelar */}
       {modal.kind === 'cancel' && (
         <MotivoModal
           title={`Cancelar ${modal.orden.codigo}`}
           confirmText="Cancelar orden"
           danger
-          confirmMessage={`¿Seguro que querés cancelar la orden ${modal.orden.codigo}? Esta acción no se puede deshacer.`}
+          confirmMessage={`¿Seguro que querés cancelar la orden ${modal.orden.codigo}?`}
           intro="Cancelar la orden. Útil cuando el cliente solicita cancelar o la empresa desiste del proyecto."
           label="Motivo"
           onClose={() => setModal({ kind: 'none' })}
@@ -1319,21 +1345,19 @@ export function PedidosPage() {
             try {
               const cancelada = modal.orden;
               await cancelarOrden(cancelada, usuario?.email ?? user?.email ?? 'sistema', motivo);
-              // Servicio con repuestos del inventario: se restituye el stock que se había descontado al crear.
               if (cancelada.clase === 'servicio') {
-                for (const it of (Array.isArray(cancelada.items) ? cancelada.items : [])) {
-                  const qty = Number(it.repuesto_cantidad) || 0;
-                  if (!it.repuesto_producto_id || qty <= 0) continue;
-                  try {
+                try {
+                  for (const repuesto of await repuestosPendientesDeReversa(cancelada.id)) {
                     await registrarMovimiento({
-                      producto_id: it.repuesto_producto_id, tipo: 'entrada', delta: qty,
-                      almacen: it.repuesto_almacen ?? undefined,
+                      ...repuesto, tipo: 'entrada',
                       actor: usuario?.email ?? user?.email ?? 'sistema', actor_name: usuario?.nombre ?? null,
                       ref_tipo: 'servicio_reversa', ref_id: cancelada.id, ref_codigo: cancelada.codigo ?? undefined,
                       detalle: `Reversa de repuesto · servicio ${cancelada.codigo ?? ''} cancelado`,
                       precio_unitario: null,
                     });
-                  } catch { /* la reversa no bloquea la cancelación */ }
+                  }
+                } catch {
+                  toast('La orden se canceló, pero quedaron repuestos pendientes de devolver al inventario.', 'warning');
                 }
               }
               notify(`Orden cancelada: ${modal.orden.codigo}`, 'warning', { link: '#/app/pedidos' });
@@ -1430,7 +1454,7 @@ export function PedidosPage() {
           title={`Anular OC · ${modal.orden.oc_codigo ?? modal.orden.codigo}`}
           confirmText="Anular OC"
           danger
-          confirmMessage={`¿Seguro que querés anular la OC ${modal.orden.oc_codigo ?? modal.orden.codigo}? Esta acción no se puede deshacer.`}
+          confirmMessage={`¿Seguro que querés anular la OC ${modal.orden.oc_codigo ?? modal.orden.codigo}?`}
           intro="La OC pasa a estado ANULADA y no continúa el flujo. No mueve inventario ni caja."
           label="Motivo de la anulación"
           placeholder="Ya no se requiere, error de carga, se reemplaza por otra…"
@@ -3272,6 +3296,7 @@ interface OrdenDetailModalProps {
   onEnviarPagar: () => void;
   /** Corregir el método de pago de una OC que ya está en «Confirmada pagar». */
   onCorregirPago: () => void;
+  onReabrirCancelada: () => void;
   onCancel: () => void;
   onAnular: () => void;
   onModificar: () => void;
@@ -3315,6 +3340,7 @@ function OrdenDetailModal({
   onConfirmOc,
   onEnviarPagar,
   onCorregirPago,
+  onReabrirCancelada,
   onCancel,
   onAnular,
   onModificar,
@@ -3694,6 +3720,9 @@ function OrdenDetailModal({
         >
           📎 {o.factura_path ? 'Reemplazar factura / nota' : 'Cargar factura / nota de entrega'}
         </button>
+      )}
+      {canManageProcurement && (o.estado === 'cancelada' || o.estado === 'anulada') && (
+        <button type="button" className="btn btn-primary" onClick={onReabrirCancelada}>↺ Reabrir orden</button>
       )}
       {canCancel && (
         <button className="btn btn-danger" onClick={onCancel}>Cancelar orden</button>

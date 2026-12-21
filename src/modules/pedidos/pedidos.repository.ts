@@ -3192,6 +3192,32 @@ export async function listAbonos(ordenId: string): Promise<AbonoCredito[]> {
   return (data ?? []) as AbonoCredito[];
 }
 
+
+/** Solo devuelve las salidas de repuestos que todavía no tienen una reversa. */
+export async function repuestosPendientesDeReversa(ordenId: string) {
+  const { data, error } = await supabase.from('movimientos')
+    .select('producto_id, almacen, delta')
+    .eq('ref_id', ordenId).in('ref_tipo', ['servicio', 'servicio_reversa']);
+  if (error) throw error;
+
+  const saldos = new Map<string, { producto_id: string; almacen: string; delta: number }>();
+  for (const movimiento of data ?? []) {
+    if (!movimiento.producto_id || !movimiento.almacen) continue;
+    const key = JSON.stringify([movimiento.producto_id, movimiento.almacen]);
+    const saldo = saldos.get(key) ?? { producto_id: movimiento.producto_id, almacen: movimiento.almacen, delta: 0 };
+    saldo.delta -= Number(movimiento.delta) || 0;
+    saldos.set(key, saldo);
+  }
+  return [...saldos.values()].filter((saldo) => saldo.delta > 0);
+}
+export async function reabrirOrdenCancelada(id: string, motivo: string): Promise<void> {
+  const { error } = await supabase.rpc('reabrir_orden_cancelada', {
+    p_orden_id: id,
+    p_motivo: motivo.trim(),
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function cancelarOrden(
   o: Orden,
   actorEmail: string,
@@ -3208,6 +3234,7 @@ export async function cancelarOrden(
     .from(TABLE)
     .update(patch)
     .eq('id', o.id)
+    .eq('estado', o.estado)
     .select('*')
     .single();
   if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
