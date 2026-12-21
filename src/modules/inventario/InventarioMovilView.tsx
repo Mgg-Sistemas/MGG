@@ -72,6 +72,7 @@ import { AvisoEnvioMaquinaria, CampoParaMantenimiento, enviarSalidaAMaquinaria, 
 import { PreSalidasView } from './PreSalidasView';
 import { listPreSalidas, guardarPreSalida } from './presalidas.repository';
 import { mensajePreSalidaWhatsapp, type PreSalida } from './presalidas';
+import { CargaTelefono } from './CargaTelefono';
 import { PaginacionBarra } from './PaginacionBarra';
 import { ITEMS_POR_PAGINA_INVENTARIO, paginarLista } from './paginacionLista';
 
@@ -272,7 +273,9 @@ export function InventarioMovilView() {
         </div>
       )}
 
-      {loading && <p className="muted">Cargando…</p>}
+      {loading && paso === 'inicio' && (
+        <CargaTelefono acciones={canWrite ? 5 : 3} primeraAncha />
+      )}
       {!loading && !canWrite && (
         <div className="aviso warning sm" style={{ margin: '.75rem 0' }}>
           <span className="aviso-icono">👁</span>
@@ -452,8 +455,8 @@ export function InventarioMovilView() {
           onVolver={volver} onHecho={hecho} />
       )}
 
-      {(paso === 'inicio' || eligiendo) && almacen && (
-        <section className="surt-lista">
+      {(paso === 'inicio' || eligiendo) && (almacen || loading) && (
+        <section className="surt-lista" aria-busy={loading}>
           {eligiendo && (
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', margin: '.5rem 0' }}>
               <strong style={{ fontSize: '1.1rem' }}>
@@ -466,49 +469,55 @@ export function InventarioMovilView() {
           )}
           <input className="input surt-input" type="search" name="inv-movil-buscar" placeholder="🔍 Buscar producto…"
             value={busca} onChange={(e) => setBusca(e.target.value)} autoComplete="off" aria-label="Buscar producto" />
-          <h2>
-            {busca.trim()
-              ? `${lista.length} encontrado(s)`
-              : `Productos de ${nombreAlm} (${productos.length})${productos.length > ITEMS_POR_PAGINA_INVENTARIO ? ` · página ${paginacion.pagina} de ${paginacion.totalPaginas}` : ''}`}
-          </h2>
-          {!loading && !productos.length && (
-            <p className="muted">{nombreAlm} no tiene productos todavía.{puedeMoverAqui ? ' Carga el primero con «Producto nuevo».' : ''}</p>
-          )}
-          {!lista.length && otros.length > 0 && (
-            <div className="surt-lista">
-              <h3>Encontrado en otros almacenes</h3>
-              {otros.map(({ producto, almacen: destino }) => (
-                <button key={producto.id + destino} type="button" className="surt-mov"
-                  onClick={() => { elegirAlmacen(destino); setBusca(busca); }}>
-                  <span>
-                    <span className="titulo">{producto.nombre}</span>
-                    <span className="sub">{producto.sku} · {nombreAlmacenVisible(destino)}</span>
+          {loading ? (
+            <CargaTelefono etiqueta="Cargando productos" />
+          ) : (
+            <>
+              <h2>
+                {busca.trim()
+                  ? `${lista.length} encontrado(s)`
+                  : `Productos de ${nombreAlm} (${productos.length})${productos.length > ITEMS_POR_PAGINA_INVENTARIO ? ` · página ${paginacion.pagina} de ${paginacion.totalPaginas}` : ''}`}
+              </h2>
+              {!loading && !productos.length && (
+                <p className="muted">{nombreAlm} no tiene productos todavía.{puedeMoverAqui ? ' Carga el primero con «Producto nuevo».' : ''}</p>
+              )}
+              {!lista.length && otros.length > 0 && (
+                <div className="surt-lista">
+                  <h3>Encontrado en otros almacenes</h3>
+                  {otros.map(({ producto, almacen: destino }) => (
+                    <button key={producto.id + destino} type="button" className="surt-mov"
+                      onClick={() => { elegirAlmacen(destino); setBusca(busca); }}>
+                      <span>
+                        <span className="titulo">{producto.nombre}</span>
+                        <span className="sub">{producto.sku} · {nombreAlmacenVisible(destino)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {paginacion.items.map((p) => (
+                <button key={p.id} type="button" className="surt-mov"
+                  onClick={() => { if (puedeMoverAqui) { setElegido(p); if (paso === 'inicio') setPaso('entrada'); } }}
+                  disabled={!puedeMoverAqui || (pideStock && !(p.stock_almacen > 0))}>
+                  <span className="icono" aria-hidden>📦</span>
+                  <span style={{ minWidth: 0 }}>
+                    <div className="titulo">{p.nombre}</div>
+                    <div className="sub">{p.sku} · {p.categoria}</div>
                   </span>
+                  <span className="litros">{num(p.stock_almacen)} <small style={{ fontWeight: 600 }}>{p.unidad}</small></span>
                 </button>
               ))}
-            </div>
+              <PaginacionBarra
+                pagina={paginacion.pagina}
+                totalPaginas={paginacion.totalPaginas}
+                totalItems={paginacion.totalItems}
+                desde={paginacion.desde}
+                hasta={paginacion.hasta}
+                onCambiarPagina={setPaginaLista}
+                compacto
+              />
+            </>
           )}
-          {paginacion.items.map((p) => (
-            <button key={p.id} type="button" className="surt-mov"
-              onClick={() => { if (puedeMoverAqui) { setElegido(p); if (paso === 'inicio') setPaso('entrada'); } }}
-              disabled={!puedeMoverAqui || (pideStock && !(p.stock_almacen > 0))}>
-              <span className="icono" aria-hidden>📦</span>
-              <span style={{ minWidth: 0 }}>
-                <div className="titulo">{p.nombre}</div>
-                <div className="sub">{p.sku} · {p.categoria}</div>
-              </span>
-              <span className="litros">{num(p.stock_almacen)} <small style={{ fontWeight: 600 }}>{p.unidad}</small></span>
-            </button>
-          ))}
-          <PaginacionBarra
-            pagina={paginacion.pagina}
-            totalPaginas={paginacion.totalPaginas}
-            totalItems={paginacion.totalItems}
-            desde={paginacion.desde}
-            hasta={paginacion.hasta}
-            onCambiarPagina={setPaginaLista}
-            compacto
-          />
         </section>
       )}
     </div>
