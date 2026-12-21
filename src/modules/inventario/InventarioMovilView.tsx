@@ -1,3 +1,4 @@
+import { coincideBusquedaProducto } from './coincideProducto';
 import { RecepcionTrasladosMovil } from './RecepcionTrasladosMovil';
 import { enviarTrasladoTransito, mensajeTrasladoEnCamino } from './trasladosTransito';
 /* ============================================================
@@ -55,7 +56,7 @@ import {
   pendienteRetorno, stockPorPeriodo, textoRetorno, ultimosDias, type FotoSalida, type MovimientoStock, type SalidaTelefono,
 } from './inventarioTelefono';
 import {
-  archivosFotosSalida, enlacesFotosSalida, listPorRetornar, listSalidasAlmacen, listSolicitudesModulo, listTrasladosTelefono,
+  buscarEnOtrosAlmacenes, archivosFotosSalida, enlacesFotosSalida, listPorRetornar, listSalidasAlmacen, listSolicitudesModulo, listTrasladosTelefono,
   movimientosAlmacenDesde, precioDeSalidaTelefono, productosDeAlmacen,
   registrarSalidaTelefonoLote, reservarCodigoTelefono, retornarSalidaTelefono, subirFotosSalidaLote, trasladarTelefono, urlFotoSalida, type ProductoEnAlmacen,
 } from './inventarioTelefono.repository';
@@ -197,11 +198,20 @@ export function InventarioMovilView() {
   const soloDe = sector.sectorizado ? (user?.email ?? '') : null;
   const destinos = useMemo(() => (almacenes ?? []).filter((a) => a.nombre !== almacen), [almacenes, almacen]);
 
-  const lista = useMemo(() => {
-    const q = sinAcentos(busca.trim());
-    if (!q) return productos;
-    return productos.filter((p) => sinAcentos(`${p.nombre} ${p.sku} ${p.categoria}`).includes(q));
-  }, [productos, busca]);
+  const lista = useMemo(() => productos.filter((p) => coincideBusquedaProducto(p, busca)), [productos, busca]);
+  const [otros, setOtros] = useState<Awaited<ReturnType<typeof buscarEnOtrosAlmacenes>>>([]);
+  useEffect(() => {
+    setOtros([]);
+    const q = busca.trim();
+    if (!q || loading || lista.length) return;
+    let vigente = true;
+    const timer = window.setTimeout(() => {
+      void buscarEnOtrosAlmacenes(q, (visibles ?? []).map((a) => a.nombre).filter((a) => a !== sel))
+        .then((filas) => { if (vigente) setOtros(filas); })
+        .catch(() => {});
+    }, 180);
+    return () => { vigente = false; window.clearTimeout(timer); };
+  }, [busca, lista.length, loading, sel, visibles]);
   const [paginaLista, setPaginaLista] = useState(1);
   useEffect(() => {
     setPaginaLista(1);
@@ -463,6 +473,20 @@ export function InventarioMovilView() {
           </h2>
           {!loading && !productos.length && (
             <p className="muted">{nombreAlm} no tiene productos todavía.{puedeMoverAqui ? ' Carga el primero con «Producto nuevo».' : ''}</p>
+          )}
+          {!lista.length && otros.length > 0 && (
+            <div className="surt-lista">
+              <h3>Encontrado en otros almacenes</h3>
+              {otros.map(({ producto, almacen: destino }) => (
+                <button key={producto.id + destino} type="button" className="surt-mov"
+                  onClick={() => { elegirAlmacen(destino); setBusca(busca); }}>
+                  <span>
+                    <span className="titulo">{producto.nombre}</span>
+                    <span className="sub">{producto.sku} · {nombreAlmacenVisible(destino)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
           )}
           {paginacion.items.map((p) => (
             <button key={p.id} type="button" className="surt-mov"
@@ -1263,9 +1287,8 @@ function LineasMateriales({ id, productos, lineas, setLineas }: {
   const [q, setQ] = useState('');
   const yaEstan = new Set(lineas.map((l) => l.producto.id));
   const candidatos = useMemo(() => {
-    const t = q.trim().toLowerCase();
     return productos
-      .filter((p) => p.stock_almacen > 0 && !yaEstan.has(p.id) && (!t || `${p.nombre} ${p.sku}`.toLowerCase().includes(t)))
+      .filter((p) => p.stock_almacen > 0 && !yaEstan.has(p.id) && coincideBusquedaProducto(p, q))
       .slice(0, 8);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productos, q, lineas]);

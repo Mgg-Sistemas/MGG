@@ -1,3 +1,4 @@
+import { coincideBusquedaProducto } from './coincideProducto';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSearchParams, useParams, Navigate, Link } from 'react-router-dom';
 import { money, num } from '@/shared/lib/format';
@@ -121,7 +122,6 @@ const MOSTRAR_PRESALIDAS = false;
 
 /** Predicado de filtros compartido por inventario general y el detalle de almacén. */
 function coincideFiltros(p: ProductoDecorado, ui: UiState): boolean {
-  const q = ui.filterText.trim().toLowerCase();
   // Un producto dado de baja NO EXISTE: no se ve en el inventario ni en los almacenes.
   // Vive solo en el botón «Productos dados de baja», hasta que alguien lo reactive.
   if (p.estado !== 'activo') return false;
@@ -134,20 +134,7 @@ function coincideFiltros(p: ProductoDecorado, ui: UiState): boolean {
   if (ui.filterStock === 'restock' && !(p._needsRestock && !p._critical)) return false;
   if (ui.filterStock === 'ok' && p._needsRestock) return false;
   if (ui.filterStock === 'sin_mov' && (p.stock ?? 0) > 0) return false;
-  if (q) {
-    // Búsqueda por PALABRAS sobre el nombre + todos los datos del «Detalle del producto»
-    // (alias, marca, modelo, fabricante, color, serial, N°, código, presentación,
-    // descripción, ubicación, categoría, unidad), ignorando acentos y mayúsculas.
-    const normTxt = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const haystack = [
-      p.sku, p.nombre, p.nombre_busqueda, p.marca, p.modelo, p.fabricante,
-      p.color, p.codigo, p.serial, p.numero, p.presentacion, p.descripcion,
-      p.ubicacion_fisica, p.categoria, p.unidad,
-    ].filter(Boolean).map((s) => normTxt(String(s))).join(' ');
-    const tokens = normTxt(q).split(/\s+/).filter(Boolean);
-    if (!tokens.every((t) => haystack.includes(t))) return false;
-  }
-  return true;
+  return coincideBusquedaProducto(p, ui.filterText);
 }
 
 type ModalState =

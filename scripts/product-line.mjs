@@ -4,7 +4,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const rrhh = process.argv[2] === '--check-rrhh' || process.argv[2] === '--sync-rrhh';
-const lockFile = new URL(rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json', root);
+const inventario = ['--check-inventario', '--sync-inventario'].includes(process.argv[2]);
+const lockName = inventario ? 'product-line.inventario.lock.json' : rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json';
+const lockFile = new URL(lockName, root);
 const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
 
 function gitBlob(text) {
@@ -25,10 +27,10 @@ function check() {
 
 const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
 try {
-  if ((action === '--check' || action === '--check-rrhh') && !sourceDirectory) {
+  if ((action === '--check' || action === '--check-rrhh' || action === '--check-inventario') && !sourceDirectory) {
     check();
     console.log(`Los activos coinciden con ${lock.source}@${lock.commit}`);
-  } else if ((action === '--sync' || action === '--sync-rrhh') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
+  } else if ((action === '--sync' || action === '--sync-rrhh' || action === '--sync-inventario') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
     check();
     // Lee todos los activos antes de escribir para detectar revisiones incompletas.
     const contents = Object.keys(lock.assets).map((path) => [
@@ -44,7 +46,7 @@ try {
     check();
     console.log(`Activos compartidos actualizados a ${commit}`);
   } else {
-    throw new Error('Usa --check o --sync <ruta a GT> <commit>, o sus variantes --check-rrhh y --sync-rrhh');
+    throw new Error('Usa --check o --sync <ruta a GT> <commit>, o sus variantes por módulo para rrhh e inventario');
   }
 } catch (error) {
   console.error(error.message);

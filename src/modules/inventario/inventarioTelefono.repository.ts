@@ -7,6 +7,8 @@
    transaccional desde el navegador, así que cada paso que falla después de
    mover stock se COMPENSA (igual que `transferir`).
    ============================================================ */
+import { listProductos } from './inventario.repository';
+import { coincideBusquedaProducto } from './coincideProducto';
 import { supabase } from '@/shared/lib/supabase';
 import { comprimirImagen } from '@/shared/lib/comprimirImagen';
 import { SEGUNDOS_ENLACE_FOTO, nombreFotoCompartir, tipoDeFoto } from '@/shared/lib/fotosWhatsapp';
@@ -65,14 +67,33 @@ export async function productosDeAlmacen(almacen: string): Promise<ProductoEnAlm
     if (error) throw error;
     for (const p of (data ?? []) as Producto[]) prods.set(p.id, p);
   }
-  const { data: hogar, error: hErr } = await supabase.from('productos').select('*').eq('almacen', almacen).eq('estado', 'activo');
-  if (hErr) throw hErr;
+  const hogar = await todasLasFilas<Producto>((desde, hasta) => supabase.from('productos')
+    .select('*').eq('almacen', almacen).eq('estado', 'activo').order('id').range(desde, hasta));
   for (const p of (hogar ?? []) as Producto[]) if (!prods.has(p.id)) prods.set(p.id, p);
   return [...prods.values()]
     .map((p) => ({ ...p, stock_almacen: stock.get(p.id) ?? 0, costo_almacen: costoAlm.get(p.id) ?? 0 }))
     .sort((a, b) => (b.stock_almacen > 0 ? 1 : 0) - (a.stock_almacen > 0 ? 1 : 0) || a.nombre.localeCompare(b.nombre, 'es'));
 }
 
+/** Localiza coincidencias en los almacenes que la pantalla permite consultar. */
+export async function buscarEnOtrosAlmacenes(busca: string, almacenes: string[]) {
+  if (!almacenes.length) return [];
+  const productos = (await listProductos()).filter((p) => p.estado === 'activo' && coincideBusquedaProducto(p, busca));
+  const permitidos = new Set(almacenes);
+  const encontrados = new Map<string, Set<string>>();
+  for (const p of productos) {
+    encontrados.set(p.id, new Set(p.almacen && permitidos.has(p.almacen) ? [p.almacen] : []));
+  }
+  for (let i = 0; i < productos.length; i += 100) {
+    const ids = productos.slice(i, i + 100).map((p) => p.id);
+    const ubicaciones = await todasLasFilas<{ producto_id: string; almacen: string }>((desde, hasta) =>
+      supabase.from('existencias').select('producto_id, almacen').in('producto_id', ids)
+        .in('almacen', almacenes).order('producto_id').order('almacen').range(desde, hasta));
+    for (const e of ubicaciones) encontrados.get(e.producto_id)?.add(e.almacen);
+  }
+  return productos.flatMap((producto) => [...(encontrados.get(producto.id) ?? [])]
+    .map((almacen) => ({ producto, almacen })));
+}
 /** Las salidas que retornan y todavía no volvieron completas (de un almacén, o de todos). */
 export async function listPorRetornar(almacen?: string | null): Promise<SalidaTelefono[]> {
   let q = supabase.from(TABLE).select('*').eq('estado', 'por_retornar').order('created_at', { ascending: true });

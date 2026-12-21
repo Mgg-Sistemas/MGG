@@ -1,0 +1,7 @@
+{
+  "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
+  "commit": "59c255262e58901779123509ce52de4d0dd67e7d",
+  "assets": {
+    "src/modules/inventario/coincideProducto.ts": "94bb3045ef498c6278e5ca0bb9786f1d8a0f838e"
+  }
+}
