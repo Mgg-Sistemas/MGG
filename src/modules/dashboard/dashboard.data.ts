@@ -70,6 +70,7 @@ export interface DashboardSnapshot {
     totalLitros: number;
     tanquesCount: number;
     bajos: number;
+    tanques: Array<{ id: string; nombre: string; saldoLitros: number; capacidadLitros: number }>;
   };
   administracion?: {
     activos: number;
@@ -151,12 +152,13 @@ export async function loadDashboardByPermissions(can: CanFn): Promise<DashboardS
   }
 
   if (can('pedidos', 'lectura')) {
+    const estadosEnGestion = ['revision_almacen', 'pendiente', 'aprobada', 'oc_creada', 'confirmada_metodo', 'oc_aprobada', 'por_recibir'];
     run('compras', async () => {
       const [pendRes, aprobRes, recRes] = await Promise.all([
         supabase
           .from('ordenes')
           .select('id', { count: 'exact', head: true })
-          .in('estado', ['revision_almacen', 'pendiente', 'aprobada', 'oc_creada', 'confirmada_metodo', 'oc_aprobada', 'por_recibir']),
+          .in('estado', estadosEnGestion),
         supabase
           .from('ordenes')
           .select('id', { count: 'exact', head: true })
@@ -164,6 +166,7 @@ export async function loadDashboardByPermissions(can: CanFn): Promise<DashboardS
         supabase
           .from('ordenes')
           .select('id, codigo, oc_codigo, estado, solicitante, proveedor:proveedores(razon_social)')
+          .in('estado', estadosEnGestion)
           .order('created_at', { ascending: false })
           .limit(6),
       ]);
@@ -272,17 +275,20 @@ export async function loadDashboardByPermissions(can: CanFn): Promise<DashboardS
     run('combustible', async () => {
       const { data, error } = await supabase
         .from('combustible_tanques')
-        .select('id, saldo_litros, capacidad_litros, estado');
+        .select('id, nombre, litros, capacidad_litros, estado')
+        .order('nombre', { ascending: true });
       if (error) throw error;
-      const rows = ((data ?? []) as Array<{ saldo_litros?: number | null; capacidad_litros?: number | null; estado?: string | null }>)
+      const rows = ((data ?? []) as Array<{ id?: string; nombre?: string | null; litros?: number | null; capacidad_litros?: number | null; estado?: string | null }>)
         .filter((t) => (t.estado ?? 'activo') !== 'inactivo');
-      const totalLitros = rows.reduce((s, t) => s + (Number(t.saldo_litros) || 0), 0);
-      const bajos = rows.filter((t) => {
-        const cap = Number(t.capacidad_litros) || 0;
-        const sal = Number(t.saldo_litros) || 0;
-        return cap > 0 && sal / cap < 0.2;
-      }).length;
-      snapshot.combustible = { totalLitros, tanquesCount: rows.length, bajos };
+      const tanques = rows.map((t, i) => ({
+        id: String(t.id ?? `tk-${i}`),
+        nombre: String(t.nombre ?? `Tanque ${i + 1}`),
+        saldoLitros: Number(t.litros) || 0,
+        capacidadLitros: Number(t.capacidad_litros) || 0,
+      }));
+      const totalLitros = tanques.reduce((s, t) => s + t.saldoLitros, 0);
+      const bajos = tanques.filter((t) => t.capacidadLitros > 0 && t.saldoLitros / t.capacidadLitros < 0.2).length;
+      snapshot.combustible = { totalLitros, tanquesCount: tanques.length, bajos, tanques };
     });
   }
 

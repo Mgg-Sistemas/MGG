@@ -11,7 +11,7 @@ export type TileWidth = 3 | 4 | 6 | 8 | 9 | 12;
 export type TileHeight = 1 | 2 | 3;
 export type TileAlign = 'left' | 'center' | 'right';
 export type DashboardDensity = 'comfy' | 'compact';
-export type LayoutPresetId = 'bento' | 'tres' | 'dos' | 'procesos' | 'custom';
+export type LayoutPresetId = 'bento' | 'tres' | 'dos' | 'procesos' | 'accesos' | 'custom';
 
 export const VALID_WIDTHS: readonly TileWidth[] = [3, 4, 6, 8, 9, 12];
 export const VALID_HEIGHTS: readonly TileHeight[] = [1, 2, 3];
@@ -69,6 +69,8 @@ export interface DashboardLayout {
   principalId: string;
   density: DashboardDensity;
   mobile: MobileDashboardPrefs;
+  /** IDs de tanques seleccionados para la tarjeta de Combustible (omitido = defecto tanques 1 y 3). */
+  combustibleTanquesIds?: string[];
 }
 
 export type WidgetModuloRef = ModuleKey | 'ANY_TASK' | 'ANY_OPS';

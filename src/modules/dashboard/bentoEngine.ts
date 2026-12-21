@@ -45,6 +45,11 @@ export function widgetPermitido(
   if (w.modulo === 'ANY_TASK' || w.modulo === 'ANY_OPS') {
     return allModuleKeys.some((k) => can(k, 'lectura'));
   }
+  // Los bloques de datos/KPI requieren permiso de LECTURA real para no mostrar tarjetas vacías
+  // a usuarios que solo tienen permiso de escritura sin lectura (p. ej. captura ciega).
+  if (w.minNivel === 'lectura') {
+    return can(w.modulo, 'lectura');
+  }
   return TIER_RANK[nivelEfectivo(can, w.modulo)] >= TIER_RANK[w.minNivel];
 }
 
@@ -78,7 +83,7 @@ export function sanitizeLayout(
     sizes[w.id] = sanitizeSize(r.sizes?.[w.id], def);
   }
 
-  const validPresets: readonly LayoutPresetId[] = ['bento', 'tres', 'dos', 'procesos', 'custom'];
+  const validPresets: readonly LayoutPresetId[] = ['bento', 'tres', 'dos', 'procesos', 'accesos', 'custom'];
   const presetId: LayoutPresetId = r.presetId && validPresets.includes(r.presetId) ? r.presetId : 'custom';
   const density: DashboardDensity = r.density === 'compact' ? 'compact' : 'comfy';
   const principalId = typeof r.principalId === 'string' && idSet.has(r.principalId) ? r.principalId : fallback.principalId;
@@ -93,7 +98,11 @@ export function sanitizeLayout(
     showRecords: typeof rawM?.showRecords === 'boolean' ? rawM.showRecords : fallback.mobile.showRecords,
   };
 
-  return { presetId, orden, ocultos, sizes, principalId, density, mobile };
+  const combustibleTanquesIds = Array.isArray(r.combustibleTanquesIds)
+    ? Array.from(new Set(r.combustibleTanquesIds.filter((x): x is string => typeof x === 'string' && x.length > 0)))
+    : fallback.combustibleTanquesIds;
+
+  return { presetId, orden, ocultos, sizes, principalId, density, mobile, ...(combustibleTanquesIds ? { combustibleTanquesIds } : {}) };
 }
 
 function distribuirFilaExacta(
@@ -144,6 +153,18 @@ export function makePreset(
 
   const orden = baseOrder.map((w) => w.id);
   let ocultos: string[] = [];
+
+  if (kind === 'accesos') {
+    return {
+      presetId: 'accesos',
+      orden,
+      ocultos: allWidgets.map((w) => w.id),
+      sizes,
+      principalId: '',
+      density,
+      mobile,
+    };
+  }
 
   if (kind === 'procesos') {
     ocultos = allWidgets.filter((w) => w.tier === 3).map((w) => w.id);

@@ -69,7 +69,7 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
     accent: '#38bdf8',
     tier: 1,
     kicker: 'Operación financiera',
-    titulo: 'Tesorería y obligaciones',
+    titulo: 'Tesorería',
     descripcion: 'Pagos pendientes, créditos, cuentas por cobrar, nómina y referencia cambiaria.',
     minNivel: 'lectura',
     canPrincipal: true,

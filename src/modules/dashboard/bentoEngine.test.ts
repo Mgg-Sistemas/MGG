@@ -134,4 +134,17 @@ describe('Dashboard Bento Engine (RBAC + 2D)', () => {
     expect(res.sizes['kpi.inventario']).toEqual({ w: 6, h: 2, align: 'left' });
     expect(res.mobile).toEqual(guardado.mobile);
   });
+
+  it('no habilita tarjetas KPI cuando el usuario tiene escritura sin lectura', () => {
+    const soloEscritura = (mod: string, lvl = 'lectura') => mod === 'combustible' && lvl === 'escritura';
+    const comb = DASHBOARD_WIDGETS.find((w) => w.id === 'kpi.combustible')!;
+    expect(widgetPermitido(comb, soloEscritura as never, ['combustible'])).toBe(false);
+  });
+
+  it('la vista accesos oculta todos los bloques sin forzar el primero', () => {
+    const res = makePreset('accesos', DASHBOARD_WIDGETS, new Set(['kpi.compras', 'kpi.inventario']));
+    expect(res.presetId).toBe('accesos');
+    expect(res.ocultos).toHaveLength(DASHBOARD_WIDGETS.length);
+    expect(res.principalId).toBe('');
+  });
 });

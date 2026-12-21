@@ -261,11 +261,15 @@
     inset 4px 0 0 var(--tile-accent, var(--primary)),
     0 16px 38px rgba(0, 0, 0, 0.42),
     0 0 0 1px color-mix(in srgb, var(--tile-accent, var(--primary)) 16%, transparent);
-  padding: calc(var(--d-pad) + 4px) calc(var(--d-pad) + 6px);
+  padding: 22px 24px 22px 26px;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 1.25rem;
   align-items: stretch;
+}
+.dash-root.density-compact .dash-hero-band {
+  padding: 15px 18px 15px 20px;
+  gap: 0.9rem;
 }
 .dash-hero-band::before {
   content: "";
@@ -385,6 +389,15 @@
   align-items: center;
   gap: 2px;
   flex-wrap: wrap;
+}
+.dash-dim-lbl {
+  font-size: 0.6rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-dim);
+  margin-right: 3px;
+  user-select: none;
 }
 .dash-drag-handle {
   display: inline-flex;
