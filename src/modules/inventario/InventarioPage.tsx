@@ -340,6 +340,14 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
 
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
+    const accion = searchParams.get('accion');
+    if (!accion) return;
+    if (accion === 'crear' && canWrite) setModal({ kind: 'crear' });
+    const next = new URLSearchParams(searchParams);
+    next.delete('accion');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, canWrite]);
+  useEffect(() => {
     const id = searchParams.get('detalle');
     if (!id || !productos.length) return;
     const p = productos.find((x) => x.id === id);

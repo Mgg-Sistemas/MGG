@@ -142,7 +142,7 @@ export function CombustiblePage() {
   const { can: canPerm, appUser, soloTelefono, puedeVista, isAdmin, loading: cargandoPermisos } = usePermissions();
   // «🖥 Módulo completo» desde el surtidor llega con ?completo=1: es la única puerta a la PC
   // para quien tiene la pantalla del surtidor dada (13-10).
-  const [paramsUrl] = useSearchParams();
+  const [paramsUrl, setParamsUrl] = useSearchParams();
   const pidioCompleto = paramsUrl.get('completo') === '1';
   const canWrite = canPerm('combustible', 'escritura');
   const actor = user?.email ?? 'sistema';
@@ -155,6 +155,14 @@ export function CombustiblePage() {
   const [transfers, setTransfers] = useState<TransferenciaCombustibleInter[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState<'none' | 'movimiento' | 'movimientos' | 'gestionar' | 'consumo' | 'tanque' | 'catalogo' | 'planta'>('none');
+  useEffect(() => {
+    const accion = paramsUrl.get('accion');
+    if (!accion) return;
+    if (accion === 'mov' && canWrite) setModal('movimiento');
+    const next = new URLSearchParams(paramsUrl);
+    next.delete('accion');
+    setParamsUrl(next, { replace: true });
+  }, [paramsUrl, setParamsUrl, canWrite]);
   const [tanqueEdit, setTanqueEdit] = useState<Tanque | null>(null);
   const [combEdit, setCombEdit] = useState<Combustible | null>(null);
   const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);

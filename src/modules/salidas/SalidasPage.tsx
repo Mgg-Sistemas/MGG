@@ -3,6 +3,7 @@ import { puedeEditarSolicitudEjecutada } from './edicionEjecutada';
 import { useAutorizacionAprobar } from '@/modules/usuarios/autorizados.repository';
 import { useSession } from '@/modules/auth/authStore';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal as ModalUI } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -118,6 +119,17 @@ export function SalidasPage() {
   const tipo: Tipo = 'material';
   const [vista, setVista] = useState<Vista>('kanban');
   const [modal, setModal] = useState<Modal>({ kind: 'none' });
+  const [searchParams, setSearchParams] = useSearchParams();
+  useEffect(() => {
+    const accion = searchParams.get('accion');
+    if (!accion) return;
+    if ((accion === 'crear' || accion === 'nueva') && canWrite) {
+      setModal({ kind: 'salida-material' });
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('accion');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, canWrite]);
   const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   // Filtros del tablero de solicitudes: por USUARIO (quien la hizo, actor) y por SOLICITANTE.

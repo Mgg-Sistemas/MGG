@@ -112,4 +112,26 @@ describe('Dashboard Bento Engine (RBAC + 2D)', () => {
     expect(limpio.density).toBe('comfy');
     expect(limpio.orden).toContain('kpi.compras');
   });
+
+  it('sobrevive cuando un módulo desaparece o aparece uno nuevo sin perder preferencias', () => {
+    const fallback = makePreset('bento', DASHBOARD_WIDGETS, new Set(['kpi.compras', 'kpi.inventario']));
+    const guardado = {
+      presetId: 'custom' as const,
+      orden: ['kpi.modulo_eliminado', 'kpi.inventario'],
+      ocultos: ['kpi.modulo_eliminado'],
+      principalId: 'kpi.modulo_eliminado',
+      density: 'compact' as const,
+      sizes: { 'kpi.inventario': { w: 6 as const, h: 2 as const, align: 'left' as const } },
+      mobile: { maxKpis: 2 as const, kpiLayout: 'list' as const, showHero: true, showTasks: false, showRecords: true },
+    };
+    const res = sanitizeLayout(guardado, DASHBOARD_WIDGETS, fallback);
+    expect(res.orden).not.toContain('kpi.modulo_eliminado');
+    expect(res.ocultos).not.toContain('kpi.modulo_eliminado');
+    expect(res.orden[0]).toBe('kpi.inventario');
+    // Un widget "nuevo" que no estaba en ordenGuardado se añade automáticamente al final.
+    expect(res.orden).toContain('kpi.compras');
+    expect(res.principalId).toBe(fallback.principalId);
+    expect(res.sizes['kpi.inventario']).toEqual({ w: 6, h: 2, align: 'left' });
+    expect(res.mobile).toEqual(guardado.mobile);
+  });
 });

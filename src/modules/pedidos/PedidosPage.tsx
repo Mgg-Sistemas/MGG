@@ -694,6 +694,25 @@ export function PedidosPage() {
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams, soloSolicitud]);
 
+  useEffect(() => {
+    const accion = searchParams.get('accion');
+    if (!accion) return;
+    if (puedeCrearSolicitud) {
+      if (accion === 'nueva_sp') {
+        scopeDefaulted.current = true;
+        setScope('pedidos');
+        setModal({ kind: 'create' });
+      } else if (accion === 'nuevo_servicio') {
+        scopeDefaulted.current = true;
+        setScope('servicio');
+        setModal({ kind: 'create' });
+      }
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('accion');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams, puedeCrearSolicitud]);
+
   // Órdenes de la pestaña actual (Servicios muestra solo clase='servicio'; el resto, solo productos).
   const ordenesDePestana = useMemo(
     () => ordenes.filter((o) => (o.clase === 'servicio') === (scope === 'servicio')

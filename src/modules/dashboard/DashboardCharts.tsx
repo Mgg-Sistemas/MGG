@@ -127,7 +127,7 @@ function useSerie(loader: (rango: RangoFechas) => Promise<SeriePoint[]>) {
   return { preset, setPreset, bucket, setBucket, desde, setDesde, hasta, setHasta, serie, loading };
 }
 
-export function GraficaValorInventario() {
+export function GraficaValorInventario({ embedded = false }: { embedded?: boolean }) {
   const { preset, setPreset, bucket, setBucket, desde, setDesde, hasta, setHasta, serie, loading } =
     useSerie(getSerieValorInventario);
 
@@ -141,8 +141,8 @@ export function GraficaValorInventario() {
   );
 
   return (
-    <div className="card" style={{ padding: '1.25rem' }}>
-      <div className="card-title" style={{ marginBottom: '.5rem' }}>
+    <div className={embedded ? '' : 'card'} style={embedded ? { display: 'flex', flexDirection: 'column', gap: '.4rem', minWidth: 0 } : { padding: '1.25rem' }}>
+      <div className="card-title" style={{ marginBottom: '.35rem' }}>
         <span>Valor del inventario</span>
         <span className="muted mono" style={{ fontSize: '.78rem' }}>
           {loading ? 'cargando…' : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
@@ -155,7 +155,7 @@ export function GraficaValorInventario() {
   );
 }
 
-export function GraficaProduccion() {
+export function GraficaProduccion({ embedded = false }: { embedded?: boolean }) {
   const { preset, setPreset, bucket, setBucket, desde, setDesde, hasta, setHasta, serie, loading } =
     useSerie(getSerieProduccion);
   const [metric, setMetric] = useState<'count' | 'valor'>('count');
@@ -164,18 +164,18 @@ export function GraficaProduccion() {
     () => serie.map((s) => ({
       label: s.label,
       value: metric === 'count' ? s.count : Math.round(s.value),
-      tooltip: `${s.label}: ${metric === 'count' ? `${num(s.count)} und producidas` : money(s.value)}`,
+      tooltip: `${s.label}: ${metric === 'count' ? `${num(s.count)} Kg de casiterita` : money(s.value)}`,
     })),
     [serie, metric],
   );
 
   return (
-    <div className="card" style={{ padding: '1.25rem' }}>
-      <div className="card-title" style={{ marginBottom: '.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem' }}>
-        <span>Fundición finalizada</span>
+    <div className={embedded ? '' : 'card'} style={embedded ? { display: 'flex', flexDirection: 'column', gap: '.4rem', minWidth: 0 } : { padding: '1.25rem' }}>
+      <div className="card-title" style={{ marginBottom: '.35rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem' }}>
+        <span>Producción finalizada</span>
         <div className="view-switch" style={{ marginTop: 0, padding: '.15rem' }}>
-          <button type="button" className={`view-switch-tab${metric === 'count' ? ' active' : ''}`} onClick={() => setMetric('count')} style={{ padding: '.35rem .75rem', fontSize: '.78rem' }}>
-            Unidades
+          <button type="button" className={`view-switch-tab${metric === 'count' ? ' active' : ''}`} onClick={() => setMetric('count')} style={{ padding: '.35rem .75rem', fontSize: '.78rem' }} title="Kg de casiterita producidos (contratos cerrados)">
+            Kg
           </button>
           <button type="button" className={`view-switch-tab${metric === 'valor' ? ' active' : ''}`} onClick={() => setMetric('valor')} style={{ padding: '.35rem .75rem', fontSize: '.78rem' }}>
             Valor $
@@ -185,7 +185,7 @@ export function GraficaProduccion() {
       <span className="muted mono" style={{ fontSize: '.78rem' }}>
         {loading ? 'cargando…' : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
       </span>
-      <div style={{ marginTop: '.5rem' }}>
+      <div style={{ marginTop: '.35rem' }}>
         <FiltroChart preset={preset} bucket={bucket} desde={desde} hasta={hasta}
           setPreset={setPreset} setBucket={setBucket} setDesde={setDesde} setHasta={setHasta} />
         <BarChart data={data} yFormatter={metric === 'count' ? num : money} color="#10b981" />
@@ -194,12 +194,20 @@ export function GraficaProduccion() {
   );
 }
 
-/** Componente combinado lazy. */
-export default function DashboardCharts() {
+/** Componente lazy reutilizable: muestra solo la gráfica pedida para evitar duplicados y respetar permisos. */
+export default function DashboardCharts({
+  mode = 'ambas',
+  embedded = false,
+}: {
+  mode?: 'inventario' | 'produccion' | 'ambas';
+  embedded?: boolean;
+}) {
+  if (mode === 'inventario') return <GraficaValorInventario embedded={embedded} />;
+  if (mode === 'produccion') return <GraficaProduccion embedded={embedded} />;
   return (
-    <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', marginTop: '1rem' }}>
-      <GraficaValorInventario />
-      <GraficaProduccion />
+    <div style={{ display: 'grid', gap: '1rem', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', marginTop: embedded ? 0 : '1rem' }}>
+      <GraficaValorInventario embedded={embedded} />
+      <GraficaProduccion embedded={embedded} />
     </div>
   );
 }

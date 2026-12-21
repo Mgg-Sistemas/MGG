@@ -2040,6 +2040,31 @@ export async function listOrdenesPorPagar(opts?: { soloConMetodo?: boolean }): P
   return res;
 }
 
+/** Conteo rápido de obligaciones por pagar y cuentas a crédito abiertas para el Dashboard. */
+export async function resumenPendientesPorPagar(): Promise<{ porPagar: number; credito: number }> {
+  const head = { count: 'exact' as const, head: true };
+  const [oc, cd, sd, cr] = await Promise.all([
+    supabase.from(TABLE).select('id', head).eq('estado', 'oc_aprobada'),
+    supabase.from('compras_directas').select('id', head).eq('estado', 'por_pagar'),
+    supabase.from('servicios_directos').select('id', head).eq('estado', 'por_pagar'),
+    supabase.from(TABLE).select('id', head).eq('estado', 'cuenta_abierta'),
+  ]);
+  return {
+    porPagar: (oc.count ?? 0) + (cd.count ?? 0) + (sd.count ?? 0),
+    credito: cr.count ?? 0,
+  };
+}
+
+/** Cuántas OC a crédito siguen debiendo dinero (total − abonado > 0). */
+export async function contarCreditosPendientes(): Promise<number> {
+  const { data, error } = await supabase.from(TABLE)
+    .select('total, abonado_total').eq('estado', 'cuenta_abierta');
+  if (error) throw error;
+  return (data ?? [])
+    .filter((o) => (Number((o as Orden).total) || 0) - (Number((o as Orden).abonado_total) || 0) > 0.01)
+    .length;
+}
+
 /** Lista las OC a crédito con cuenta abierta (para la vista de crédito + abonos). */
 export async function listOrdenesEnCredito(): Promise<OrdenPorPagar[]> {
   const [{ data: os, error }, { data: provs }] = await Promise.all([
