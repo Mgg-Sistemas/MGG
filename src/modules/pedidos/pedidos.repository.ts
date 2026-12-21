@@ -2586,11 +2586,12 @@ export async function recibirOrdenParcial(
   const yaEntro = tocaInventario ? await productosYaRecibidos(o.id) : new Set<string>();
   // Entradas al inventario solo por lo recibido (>0), recalculando PMP por ítem.
   // Si la orden está marcada "sin inventario" (carga manual previa), se omite.
-  if (tocaInventario) await Promise.all(o.items.map(async (it) => {
+  // Una OC puede repetir el producto en varios renglones. Cada entrada lee el saldo que dejó la anterior.
+  for (const it of tocaInventario ? o.items : []) {
     // `rec` va en la unidad de COMPRA del renglón (lo que factura el proveedor).
     // Al inventario entra en la unidad de USO: 10 BULTO × 50 = 500 KG (05-10-2026).
     const recCompra = recMap.get(it.sku) ?? 0;
-    if (!it.productoId || recCompra <= 0 || yaEntro.has(String(it.productoId))) return;
+    if (!it.productoId || recCompra <= 0 || yaEntro.has(String(it.productoId))) continue;
     const rec = cantidadEnUso(it, recCompra);
     const { data: prod, error: pErr } = await supabase
       .from('productos')
@@ -2607,12 +2608,13 @@ export async function recibirOrdenParcial(
     // «saldo en Los Pinos: 7» cuando en Los Pinos había 2 (INS-068).
     const stockGlobalAntes = Number(prod?.stock ?? 0);
     const stockGlobalDespues = stockGlobalAntes + rec;
-    const { data: exPrev } = await supabase
+    const { data: exPrev, error: exPrevErr } = await supabase
       .from('existencias')
       .select('stock, costo_promedio')
       .eq('producto_id', it.productoId)
       .eq('almacen', almacenProd)
       .maybeSingle();
+    if (exPrevErr) throw exPrevErr;
     const stockAntes = Number(exPrev?.stock) || 0;
     const stockDespues = Math.round((stockAntes + rec) * 10000) / 10000;
     const precioActual = Number(prod?.precio_promedio ?? prod?.precio ?? 0);
@@ -2695,7 +2697,7 @@ export async function recibirOrdenParcial(
         { onConflict: 'producto_id,almacen' },
       );
     if (exErr) throw exErr;
-  }));
+  }
   } catch (e) {
     await liberarRecepcion(o, apartadaEn).catch(() => undefined);
     throw e;
