@@ -1,362 +1,1746 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { EmptyState } from '@/shared/ui/EmptyState';
-import { toast } from '@/shared/ui/Toast';
-import { date, money, num, relTime } from '@/shared/lib/format';
+import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
-import type { Producto, TipoMovimiento } from '@/shared/lib/types';
-import { listProductos } from '@/modules/inventario/inventario.repository';
-import { ProductoDetail } from '@/modules/inventario/ProductoDetail';
+import { MODULES, type ModuleKey } from '@/modules/usuarios/permisos.repository';
+import { date, money, num } from '@/shared/lib/format';
+import { toast } from '@/shared/ui/Toast';
 import {
-  loadDashboardData,
-  type DashboardKpis,
-  type MovimientoConProducto,
-} from './dashboard.repository';
-import { NombreUsuario } from '@/shared/ui/NombreUsuario';
+  makePreset,
+  nivelEfectivo,
+  packGrid2D,
+  sanitizeSize,
+  widgetPermitido,
+} from './bentoEngine';
+import {
+  cargarLayoutUsuario,
+  getTierColor,
+  guardarLayoutUsuario,
+  loadDashboardByPermissions,
+  tablasRealtimePermitidas,
+  type DashboardSnapshot,
+} from './dashboard.data';
+import {
+  TIER_LABEL,
+  TIER_RANK,
+  TIER_SHORT,
+  VALID_HEIGHTS,
+  VALID_WIDTHS,
+  type DashboardDensity,
+  type DashboardLayout,
+  type DashboardWidgetDef,
+  type LayoutPresetId,
+  type PermTier,
+  type TileAlign,
+  type TileHeight,
+  type TileWidth,
+} from './dashboard.types';
+import { DASHBOARD_WIDGETS, MODULOS_QUICK_META } from './dashboard.widgets';
+import './dashboard.css';
 
 const DashboardCharts = lazy(() => import('./DashboardCharts'));
+const ALL_MODULE_KEYS: readonly ModuleKey[] = MODULES.map((m) => m.key);
 
-const MOV_ICON: Record<TipoMovimiento, string> = {
-  creacion: '+',
-  entrada: '⬇',
-  salida: '⬆',
-  consumo: '⊖',
-  transferencia: '↔',
-  ajuste: '✎',
-  fundicion: '🔥',
-  fin_fundicion: '🏁',
-};
+interface TareaItem {
+  id: string;
+  modulo: ModuleKey;
+  titulo: string;
+  detalle: string;
+  color: string;
+  ruta: string;
+  ctaEscritura: string;
+  ctaLectura: string;
+}
 
-const MOV_LABEL: Record<TipoMovimiento, string> = {
-  creacion: 'Creación',
-  entrada: 'Entrada',
-  salida: 'Salida',
-  consumo: 'Consumo',
-  transferencia: 'Transferencia',
-  ajuste: 'Ajuste',
-  fundicion: 'Fundición',
-  fin_fundicion: 'Fin de fundición',
-};
+interface RegistroMovil {
+  id: string;
+  modulo: ModuleKey;
+  codigo: string;
+  titulo: string;
+  estado: string;
+  badgeCls: string;
+  meta: string;
+  ruta: string;
+}
+
+function verboAccionMovil(accionLabel: string): string {
+  if (/tasas/i.test(accionLabel)) return 'Tasas';
+  if (/emitir/i.test(accionLabel)) return '+ Emitir';
+  if (/despacho/i.test(accionLabel)) return '+ Desp.';
+  if (/recepci|muestra/i.test(accionLabel)) return '+ Recibir';
+  if (/movimiento|informe|bit|entrega|permiso|asignar|registro/i.test(accionLabel)) return '+ Cargar';
+  if (/gasto|doc|comprobante/i.test(accionLabel)) return '+ Cargar';
+  if (/revisar|ver|configurar|permisos/i.test(accionLabel)) return 'Gestionar';
+  return '+ Crear';
+}
+
+function formatBs(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(n)) return '—';
+  return `Bs ${n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
 
 export function DashboardPage() {
-  const [kpis, setKpis] = useState<DashboardKpis | null>(null);
-  const [criticos, setCriticos] = useState<Producto[]>([]);
-  const [movimientos, setMovimientos] = useState<MovimientoConProducto[]>([]);
+  const navigate = useNavigate();
+  const { can, appUser } = usePermissions();
+  const userId = appUser?.id ?? appUser?.email ?? 'anon';
+
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const bentoRef = useRef<HTMLDivElement | null>(null);
+  const flipRectsRef = useRef<Map<string, DOMRect> | null>(null);
+
+  const [containerWidth, setContainerWidth] = useState(1400);
+  const [snap, setSnap] = useState<DashboardSnapshot>({ errors: {} });
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [detalle, setDetalle] = useState<Producto | null>(null);
+  const [editMode, setEditMode] = useState(false);
+  const [catalogOpen, setCatalogOpen] = useState(false);
+  const [opsTab, setOpsTab] = useState<string>('');
+  const [mobTab, setMobTab] = useState<'resumen' | 'accesos'>('resumen');
+  const [mobTrendsOpen, setMobTrendsOpen] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [saveLabel, setSaveLabel] = useState<'saved' | 'saving'>('saved');
 
-  // Abre el detalle/trazabilidad del producto en un modal sobre el dashboard.
-  async function verDetalle(productoId: string) {
-    try {
-      const productos = await listProductos();
-      const p = productos.find((x) => x.id === productoId);
-      if (!p) { toast('El producto ya no está disponible', 'error'); return; }
-      setDetalle(p);
-    } catch (e) {
-      toast(e instanceof Error ? e.message : 'No se pudo abrir el detalle', 'error');
-    }
-  }
+  // Módulos y widgets estrictamente permitidos según permisos efectivos (sin hardcode por rol)
+  const allowedWidgets = useMemo(
+    () => DASHBOARD_WIDGETS.filter((w) => widgetPermitido(w, can, ALL_MODULE_KEYS)),
+    [can],
+  );
+  const allowedIds = useMemo(() => new Set(allowedWidgets.map((w) => w.id)), [allowedWidgets]);
+  const allowedModsMeta = useMemo(
+    () => MODULOS_QUICK_META.filter((m) => can(m.key, 'lectura')),
+    [can],
+  );
 
+  const defaultLayout = useMemo(
+    () => makePreset('bento', DASHBOARD_WIDGETS, allowedIds, 'comfy'),
+    [allowedIds],
+  );
+
+  const [layout, setLayout] = useState<DashboardLayout>(() => cargarLayoutUsuario(userId, defaultLayout));
+
+  // Recargar preferencia si cambia el usuario autenticado
+  useEffect(() => {
+    setLayout(cargarLayoutUsuario(userId, defaultLayout));
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Rebalancear automáticamente si el usuario está en una vista predefinida y cambian sus permisos
+  useEffect(() => {
+    setLayout((prev) => {
+      if (prev.presetId === 'custom') return prev;
+      return makePreset(prev.presetId, DASHBOARD_WIDGETS, allowedIds, prev.density);
+    });
+  }, [allowedIds]);
+
+  // Observar ancho REAL del contenedor `main` (reacciona cuando la sidebar 248px abre o colapsa)
+  useEffect(() => {
+    const el = rootRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (w && w > 0) setContainerWidth(Math.round(w));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Carga de datos aislada por módulo permitido
   const reload = useCallback(async () => {
+    setLoading(true);
     try {
-      const data = await loadDashboardData();
-      setKpis(data.kpis);
-      setCriticos(data.criticos);
-      setMovimientos(data.movimientos);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error al cargar el dashboard');
+      const data = await loadDashboardByPermissions(can);
+      setSnap(data);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [can]);
 
-  useEffect(() => { setLoading(true); void reload(); }, [reload]);
-  // Realtime: el tablero refleja en vivo movimientos, compras, producción y catálogo.
-  useRealtime(['movimientos', 'ordenes', 'produccion', 'productos', 'existencias', 'almacenes'], reload);
+  useEffect(() => { void reload(); }, [reload]);
 
-  return (
-    <div>
-      <div className="page-head">
-        <div>
-          <h1>Dashboard</h1>
-          <p className="hint muted">Resumen operativo del sistema MGG al {date(new Date().toISOString())}.</p>
-        </div>
-      </div>
+  const rtTables = useMemo(() => tablasRealtimePermitidas(can), [can]);
+  useRealtime(rtTables, reload, { enabled: rtTables.length > 0 });
 
-      {error && (
-        <div className="card" style={{ borderColor: 'var(--danger)', marginBottom: '1rem' }}>
-          <strong>Error:</strong> {error}
-        </div>
-      )}
+  // Capturar posiciones antes de un cambio espacial (FLIP sin parpadeo)
+  const runWithFlip = useCallback((updater: (prev: DashboardLayout) => DashboardLayout) => {
+    const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!reduced && bentoRef.current) {
+      const map = new Map<string, DOMRect>();
+      bentoRef.current.querySelectorAll<HTMLElement>('.dash-tile[data-tile-id]').forEach((el) => {
+        const id = el.dataset.tileId;
+        if (id) map.set(id, el.getBoundingClientRect());
+      });
+      flipRectsRef.current = map;
+    }
+    setSaveLabel('saving');
+    setLayout((prev) => {
+      const next = updater(prev);
+      guardarLayoutUsuario(userId, next);
+      return next;
+    });
+    window.setTimeout(() => setSaveLabel('saved'), 450);
+  }, [userId]);
 
-      {loading && !kpis ? (
-        <EmptyState message="Cargando datos del dashboard..." icon="◔" />
-      ) : (
-        <>
-          <KpiGrid kpis={kpis} />
+  useLayoutEffect(() => {
+    const firstRects = flipRectsRef.current;
+    flipRectsRef.current = null;
+    if (!firstRects || !bentoRef.current) return;
 
-          <Suspense fallback={<div className="card" style={{ padding: '1.25rem' }}><p className="hint muted">Cargando gráficas…</p></div>}>
-            <DashboardCharts />
-          </Suspense>
+    const nodes = bentoRef.current.querySelectorAll<HTMLElement>('.dash-tile[data-tile-id]');
+    nodes.forEach((el) => {
+      const id = el.dataset.tileId;
+      if (!id) return;
+      const first = firstRects.get(id);
+      if (!first) return;
+      const last = el.getBoundingClientRect();
+      const dx = first.left - last.left;
+      const dy = first.top - last.top;
+      const sx = last.width > 0 ? first.width / last.width : 1;
+      const sy = last.height > 0 ? first.height / last.height : 1;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < 0.01 && Math.abs(sy - 1) < 0.01) return;
 
-          <div className="card" style={{ marginTop: '1rem' }}>
-            <CriticosTable criticos={criticos} />
-          </div>
+      el.style.transformOrigin = 'top left';
+      el.style.transition = 'none';
+      el.style.transform = `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`;
+      void el.offsetWidth;
+      el.style.transition = 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = '';
+      window.setTimeout(() => {
+        el.style.transition = '';
+        el.style.transformOrigin = '';
+      }, 370);
+    });
+  }, [layout]);
 
-          <div className="card" style={{ marginTop: '1rem' }}>
-            <MovimientosFeed movimientos={movimientos} onVerDetalle={verDetalle} />
-          </div>
-        </>
-      )}
+  const visibles = useMemo(() => {
+    const byId = new Map(DASHBOARD_WIDGETS.map((w) => [w.id, w]));
+    return layout.orden
+      .map((id) => byId.get(id))
+      .filter((w): w is DashboardWidgetDef => Boolean(w && allowedIds.has(w.id) && !layout.ocultos.includes(w.id)));
+  }, [layout.orden, layout.ocultos, allowedIds]);
 
-      {detalle && <ProductoDetail producto={detalle} onClose={() => setDetalle(null)} />}
-    </div>
+  const { placed, gaps } = useMemo(
+    () => packGrid2D(visibles, layout.sizes, containerWidth),
+    [visibles, layout.sizes, containerWidth],
   );
-}
 
-function KpiGrid({ kpis }: { kpis: DashboardKpis | null }) {
-  const navigate = useNavigate();
-  if (!kpis) return null;
-  const restCls = kpis.productosARestablecer > 0 ? 'delta down' : 'delta';
-  const restMsg = kpis.productosARestablecer > 0 ? 'requieren atención' : 'todo en orden';
-  const pendCls = kpis.ordenesPendientes > 0 ? 'delta down' : 'delta';
-
-  return (
-    <div className="kpi-grid">
-      <Kpi
-        icon="⬢"
-        label="Productos activos"
-        value={num(kpis.totalProductosActivos)}
-        deltaClassName="delta"
-        deltaText={`${num(kpis.totalProductosActivos)} SKUs registrados`}
-        onClick={() => navigate('/app/inventario')}
-      />
-      <Kpi
-        icon="⚠"
-        label="A reabastecer"
-        value={num(kpis.productosARestablecer)}
-        deltaClassName={restCls}
-        deltaText={restMsg}
-        onClick={() => navigate('/app/inventario')}
-      />
-      <Kpi
-        icon="✉"
-        label="Órdenes pendientes"
-        value={num(kpis.ordenesPendientes)}
-        deltaClassName={pendCls}
-        deltaText="esperando aprobación"
-        onClick={() => navigate('/app/pedidos?scope=oc_lote')}
-      />
-      <Kpi
-        icon="$"
-        label="Valor del inventario (todas las sedes)"
-        value={money(kpis.valorInventario)}
-        deltaClassName="delta"
-        deltaText={kpis.valorPorSede.length ? (
-          <span style={{ display: 'grid', gap: '.1rem' }}>
-            {kpis.valorPorSede.map((s) => (
-              <span key={s.sede} style={{ display: 'flex', justifyContent: 'space-between', gap: '.75rem' }}>
-                <span>{s.sede}</span><span className="mono">{money(s.valor)}</span>
-              </span>
-            ))}
-          </span>
-        ) : 'stock × precio (activos)'}
-        onClick={() => navigate('/app/inventario')}
-      />
-    </div>
-  );
-}
-
-interface KpiProps {
-  icon: string;
-  label: string;
-  value: string;
-  deltaClassName: string;
-  deltaText: ReactNode;
-  onClick?: () => void;
-}
-
-function Kpi({ icon, label, value, deltaClassName, deltaText, onClick }: KpiProps) {
-  return (
-    <div
-      className="kpi"
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick ? 0 : undefined}
-      onClick={onClick}
-      onKeyDown={(e) => { if (onClick && e.key === 'Enter') onClick(); }}
-      style={onClick ? { cursor: 'pointer' } : undefined}
-    >
-      <div className="icon">{icon}</div>
-      <div className="label">{label}</div>
-      <div className="value">{value}</div>
-      <div className={deltaClassName}>{deltaText}</div>
-    </div>
-  );
-}
-
-const REABASTECER_PAGE_SIZES = [10, 25, 50] as const;
-
-function CriticosTable({ criticos }: { criticos: Producto[] }) {
-  const navigate = useNavigate();
-  const [pageSize, setPageSize] = useState<number>(REABASTECER_PAGE_SIZES[0]);
-  const [page, setPage] = useState(0);
-  const totalPages = Math.max(1, Math.ceil(criticos.length / pageSize));
-  const pageSafe = Math.min(page, totalPages - 1);
-  const visibles = criticos.slice(pageSafe * pageSize, pageSafe * pageSize + pageSize);
-  const desde = criticos.length ? pageSafe * pageSize + 1 : 0;
-  const hasta = Math.min(criticos.length, (pageSafe + 1) * pageSize);
-
-  if (!criticos.length) {
+  const principalWidget = useMemo(() => {
     return (
-      <>
-        <div className="card-title">
-          <span>Productos a reabastecer</span>
-        </div>
-        <EmptyState message="Ningún producto cruzó su umbral de reabastecimiento." icon="✓" />
-      </>
+      visibles.find((w) => w.id === layout.principalId && w.canPrincipal) ??
+      visibles.find((w) => w.canPrincipal) ??
+      allowedWidgets.find((w) => w.canPrincipal) ??
+      null
     );
-  }
+  }, [visibles, layout.principalId, allowedWidgets]);
 
-  return (
-    <>
-      <div className="card-title">
-        <span>Productos a reabastecer</span>
-        <span className="muted mono" style={{ display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
-          {num(criticos.length)} en alerta · click para abrir el detalle
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '.3rem', textTransform: 'none' }}>
-            Mostrar
-            <select className="input" style={{ padding: '.1rem .3rem', width: 'auto' }} value={pageSize}
-              onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}>
-              {REABASTECER_PAGE_SIZES.map((n) => <option key={n} value={n}>{n}</option>)}
-            </select>
-          </label>
-        </span>
-      </div>
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Producto</th>
-              <th>Categoría</th>
-              <th style={{ textAlign: 'right' }}>Stock</th>
-              <th style={{ textAlign: 'right' }}>Mínimo</th>
-              <th>Estado</th>
-              <th>Indicador</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibles.map((p) => {
-              const stock = p.stock ?? 0;
-              const min = p.stock_min ?? 0;
-              const critical = stock < min;
-              const ratio = min > 0 ? Math.min(1, stock / min) : 0;
-              const meterCls = critical ? 'stock-meter crit' : 'stock-meter low';
-              const goToDetalle = () => navigate(`/app/inventario?detalle=${encodeURIComponent(p.id)}`);
+  // Cola de tareas unificada construida solo con módulos permitidos
+  const tareas = useMemo<TareaItem[]>(() => {
+    const out: TareaItem[] = [];
+    if (snap.combustible && snap.combustible.bajos > 0) {
+      out.push({
+        id: 'comb-bajo',
+        modulo: 'combustible',
+        titulo: `${num(snap.combustible.bajos)} tanque(s) bajo 20% de capacidad`,
+        detalle: `Saldo total: ${num(snap.combustible.totalLitros)} L`,
+        color: 'var(--danger)',
+        ruta: '/app/combustible',
+        ctaEscritura: 'Reponer',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.compras && snap.compras.porAprobar > 0) {
+      out.push({
+        id: 'comp-aprob',
+        modulo: 'pedidos',
+        titulo: `${num(snap.compras.porAprobar)} OC esperando aprobación`,
+        detalle: `${num(snap.compras.pendientes)} solicitudes/cotizaciones activas`,
+        color: 'var(--warning)',
+        ruta: '/app/pedidos?tab=oc_lote',
+        ctaEscritura: nivelEfectivo(can, 'pedidos') === 'full' ? 'Aprobar' : 'Revisar',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.inventario && snap.inventario.criticos.length > 0) {
+      out.push({
+        id: 'inv-crit',
+        modulo: 'inventario',
+        titulo: `${num(snap.inventario.criticos.length)} productos bajo stock mínimo`,
+        detalle: snap.inventario.criticos.slice(0, 2).map((p) => p.nombre).join(', '),
+        color: 'var(--danger)',
+        ruta: '/app/inventario',
+        ctaEscritura: 'Reponer',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.administracion && snap.administracion.pendientesPago > 0) {
+      out.push({
+        id: 'adm-pend',
+        modulo: 'administracion',
+        titulo: `${num(snap.administracion.pendientesPago)} servicio(s) administrativo(s) por pagar`,
+        detalle: `${num(snap.administracion.activos)} registrados en total`,
+        color: '#818cf8',
+        ruta: '/app/administracion',
+        ctaEscritura: 'Gestionar',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.acopio && (snap.acopio.abiertas > 0 || snap.acopio.gastosPorAceptar > 0)) {
+      out.push({
+        id: 'aco-pend',
+        modulo: 'acopio',
+        titulo: `${num(snap.acopio.abiertas)} recepción(es) abierta(s) en Casiterita`,
+        detalle: `${num(snap.acopio.gastosPorAceptar)} gasto(s) por aceptar`,
+        color: '#14b8a6',
+        ruta: '/app/acopio',
+        ctaEscritura: 'Atender',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.maquinaria && snap.maquinaria.enTaller > 0) {
+      out.push({
+        id: 'maq-taller',
+        modulo: 'maquinaria',
+        titulo: `${num(snap.maquinaria.enTaller)} equipo(s) en taller o mantenimiento`,
+        detalle: `Flota total: ${num(snap.maquinaria.total)} unidades`,
+        color: '#eab308',
+        ruta: '/app/maquinaria',
+        ctaEscritura: 'Seguimiento',
+        ctaLectura: 'Ver',
+      });
+    }
+    if (snap.delivery && snap.delivery.activos > 0) {
+      out.push({
+        id: 'del-act',
+        modulo: 'delivery',
+        titulo: `${num(snap.delivery.activos)} pedido(s) Delivery en curso`,
+        detalle: 'Pendientes de entrega o ruta',
+        color: '#0ea5e9',
+        ruta: '/app/delivery',
+        ctaEscritura: 'Despachar',
+        ctaLectura: 'Ver',
+      });
+    }
+    return out;
+  }, [snap, can]);
 
-              return (
-                <tr
-                  key={p.id}
-                  onClick={goToDetalle}
-                  onKeyDown={(e) => { if (e.key === 'Enter') goToDetalle(); }}
-                  tabIndex={0}
-                  role="button"
-                  style={{ cursor: 'pointer' }}
-                  title={`Ver detalle de ${p.sku} en Inventario`}
-                >
-                  <td className="mono">{p.sku}</td>
-                  <td>{p.nombre}</td>
-                  <td>{p.categoria}</td>
-                  <td className="mono" style={{ textAlign: 'right' }}>
-                    {num(stock)} {p.unidad}
-                  </td>
-                  <td className="mono muted" style={{ textAlign: 'right' }}>
-                    {num(min)}
-                  </td>
-                  <td>
-                    {critical ? (
-                      <span className="badge danger">⚠ crítico</span>
-                    ) : (
-                      <span className="badge warning">reabastecer</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className={meterCls}>
-                      <div className="fill" style={{ width: `${Math.round(ratio * 100)}%` }} />
+  // Registros resumidos para móvil (sin tablas CRUD)
+  const registrosMovil = useMemo<RegistroMovil[]>(() => {
+    const out: RegistroMovil[] = [];
+    for (const r of snap.compras?.recientes.slice(0, 3) ?? []) {
+      out.push({
+        id: `c-${r.id}`,
+        modulo: 'pedidos',
+        codigo: r.codigo,
+        titulo: r.proveedor,
+        estado: r.estado.replace(/_/g, ' '),
+        badgeCls: 'badge warning',
+        meta: 'Compras',
+        ruta: '/app/pedidos',
+      });
+    }
+    for (const p of snap.inventario?.criticos.slice(0, 3) ?? []) {
+      out.push({
+        id: `i-${p.id}`,
+        modulo: 'inventario',
+        codigo: p.sku,
+        titulo: p.nombre,
+        estado: 'Bajo mínimo',
+        badgeCls: 'badge danger',
+        meta: `Stock: ${num(p.stock ?? 0)} / Mín.: ${num(p.stock_min ?? 0)}`,
+        ruta: `/app/inventario?detalle=${encodeURIComponent(p.id)}`,
+      });
+    }
+    for (const r of snap.retenciones?.recientes.slice(0, 2) ?? []) {
+      out.push({
+        id: `r-${r.id}`,
+        modulo: 'retenciones',
+        codigo: r.comprobante,
+        titulo: r.proveedor,
+        estado: r.tipo,
+        badgeCls: 'badge',
+        meta: r.estado,
+        ruta: '/app/retenciones',
+      });
+    }
+    for (const r of snap.recepciones?.recientes.slice(0, 2) ?? []) {
+      out.push({
+        id: `lab-${r.id}`,
+        modulo: 'recepciones',
+        codigo: 'LAB',
+        titulo: r.procedencia,
+        estado: r.fecha || 'Reciente',
+        badgeCls: 'badge success',
+        meta: 'Laboratorio',
+        ruta: '/app/recepciones',
+      });
+    }
+    return out;
+  }, [snap]);
+
+  // Acciones de personalización
+  const applyPreset = (kind: Exclude<LayoutPresetId, 'custom'>) => {
+    runWithFlip((prev) => makePreset(kind, DASHBOARD_WIDGETS, allowedIds, prev.density));
+    const names: Record<Exclude<LayoutPresetId, 'custom'>, string> = {
+      bento: 'Bento ideal',
+      tres: '3 por fila',
+      dos: '2 por fila',
+      procesos: 'Enfoque procesos',
+    };
+    toast(`Vista "${names[kind]}" ajustada a tus permisos`, 'info');
+  };
+
+  const setDensity = (density: DashboardDensity) => {
+    runWithFlip((prev) => ({ ...prev, density }));
+  };
+
+  const updateMobilePrefs = (patch: Partial<DashboardLayout['mobile']>) => {
+    runWithFlip((prev) => ({ ...prev, mobile: { ...prev.mobile, ...patch } }));
+  };
+
+  const setTileSize = (id: string, w: TileWidth | null, h: TileHeight | null) => {
+    runWithFlip((prev) => {
+      const cur = sanitizeSize(prev.sizes[id], { w: 4, h: 1, align: 'left' });
+      return {
+        ...prev,
+        presetId: 'custom',
+        sizes: {
+          ...prev.sizes,
+          [id]: { w: w ?? cur.w, h: h ?? cur.h, align: cur.align },
+        },
+      };
+    });
+  };
+
+  const setTileAlign = (id: string, align: TileAlign) => {
+    runWithFlip((prev) => {
+      const cur = sanitizeSize(prev.sizes[id], { w: 6, h: 1, align: 'left' });
+      return { ...prev, presetId: 'custom', sizes: { ...prev.sizes, [id]: { ...cur, align } } };
+    });
+  };
+
+  const moveTile = (id: string, dir: -1 | 1) => {
+    const idx = visibles.findIndex((w) => w.id === id);
+    const swap = visibles[idx + dir];
+    if (!swap) return;
+    runWithFlip((prev) => {
+      const arr = [...prev.orden];
+      const a = arr.indexOf(id);
+      const b = arr.indexOf(swap.id);
+      if (a < 0 || b < 0) return prev;
+      [arr[a], arr[b]] = [arr[b], arr[a]];
+      return { ...prev, presetId: 'custom', orden: arr };
+    });
+  };
+
+  const setPrincipal = (id: string) => {
+    runWithFlip((prev) => {
+      const cur = sanitizeSize(prev.sizes[id], { w: 6, h: 1, align: 'left' });
+      const orden = [id, ...prev.orden.filter((x) => x !== id)];
+      return {
+        ...prev,
+        presetId: 'custom',
+        principalId: id,
+        orden,
+        sizes: { ...prev.sizes, [id]: { ...cur, w: cur.w < 6 ? 6 : cur.w, align: 'left' } },
+      };
+    });
+  };
+
+  const hideTile = (id: string) => {
+    runWithFlip((prev) => ({
+      ...prev,
+      presetId: 'custom',
+      ocultos: prev.ocultos.includes(id) ? prev.ocultos : [...prev.ocultos, id],
+    }));
+  };
+
+  const toggleTileVis = (id: string) => {
+    runWithFlip((prev) => ({
+      ...prev,
+      presetId: 'custom',
+      ocultos: prev.ocultos.includes(id) ? prev.ocultos.filter((x) => x !== id) : [...prev.ocultos, id],
+    }));
+  };
+
+  const dropOnTile = (targetId: string) => {
+    if (!draggedId || draggedId === targetId) return;
+    const moving = draggedId;
+    setDraggedId(null);
+    runWithFlip((prev) => {
+      const arr = [...prev.orden];
+      const from = arr.indexOf(moving);
+      const to = arr.indexOf(targetId);
+      if (from < 0 || to < 0) return prev;
+      const [item] = arr.splice(from, 1);
+      arr.splice(to, 0, item);
+      return { ...prev, presetId: 'custom', orden: arr };
+    });
+  };
+
+  const dropInGap = (refId: string | null, side: 'left' | 'right') => {
+    if (!draggedId) return;
+    const moving = draggedId;
+    setDraggedId(null);
+    runWithFlip((prev) => {
+      const arr = prev.orden.filter((x) => x !== moving);
+      if (!refId) return { ...prev, presetId: 'custom', orden: [...arr, moving] };
+      const idx = arr.indexOf(refId);
+      if (idx < 0) return { ...prev, presetId: 'custom', orden: [...arr, moving] };
+      arr.splice(side === 'left' ? idx : idx + 1, 0, moving);
+      return { ...prev, presetId: 'custom', orden: arr };
+    });
+  };
+
+  const BUTTON_WIDTHS: readonly TileWidth[] = [3, 4, 6, 8, 12];
+
+  const expandHorizontal = (tileId: string, span: number) => {
+    runWithFlip((prev) => {
+      const cur = sanitizeSize(prev.sizes[tileId], { w: 6, h: 1, align: 'left' });
+      const sum = cur.w + span;
+      if (!BUTTON_WIDTHS.includes(sum as TileWidth)) return prev;
+      return { ...prev, presetId: 'custom', sizes: { ...prev.sizes, [tileId]: { ...cur, w: sum as TileWidth, align: 'left' } } };
+    });
+  };
+
+  const growVertical = (tileId: string) => {
+    runWithFlip((prev) => {
+      const cur = sanitizeSize(prev.sizes[tileId], { w: 4, h: 1, align: 'left' });
+      const nextH = Math.min(3, cur.h + 1) as TileHeight;
+      return { ...prev, presetId: 'custom', sizes: { ...prev.sizes, [tileId]: { ...cur, h: nextH } } };
+    });
+  };
+
+  // Botón de acción rápida principal en cabecera (derivado del módulo principal si tiene Escritura+)
+  const primaryAction = useMemo(() => {
+    if (principalWidget && principalWidget.modulo !== 'ANY_TASK' && principalWidget.modulo !== 'ANY_OPS') {
+      if (can(principalWidget.modulo, 'escritura') && principalWidget.accionLabel) {
+        return { label: principalWidget.accionLabel, ruta: principalWidget.accionRuta ?? principalWidget.ruta };
+      }
+    }
+    const writable = allowedModsMeta.find((m) => can(m.key, 'escritura'));
+    if (writable) return { label: writable.accionLabel, ruta: writable.accionRuta ?? writable.ruta };
+    return null;
+  }, [principalWidget, allowedModsMeta, can]);
+
+  const nivelWidget = (w: DashboardWidgetDef): PermTier =>
+    w.modulo === 'ANY_TASK' || w.modulo === 'ANY_OPS' ? 'lectura' : nivelEfectivo(can, w.modulo);
+
+  const errorBox = (msg: string) => (
+    <div className="dash-err-box">
+      <strong style={{ color: 'var(--danger)' }}>No se pudo cargar este bloque</strong>
+      <span className="muted">{msg}</span>
+      <button type="button" className="btn btn-xs btn-ghost" onClick={() => void reload()}>↻ Reintentar</button>
+    </div>
+  );
+
+  // Renderizado del cuerpo de cada widget respetando permisos (L / E / F)
+  // Y escalando la información ESTRICTAMENTE según el tamaño real (effectiveW × h):
+  // en 1/4 o 1/3 nunca se muestran listas truncadas ni subgrids apilados.
+  const renderWidgetBody = (w: DashboardWidgetDef, effectiveW: TileWidth, h: TileHeight, _isP: boolean): ReactNode => {
+    const lvl = nivelWidget(w);
+    const canWrite = TIER_RANK[lvl] >= 2;
+    const isFull = lvl === 'full';
+    const isWide = effectiveW >= 6;
+    const isTall = h >= 2;
+    const isLarge = (effectiveW >= 8 && isTall) || h >= 3;
+    const showSubgrid = isTall;
+    const showInlineStats = isWide && !isTall;
+    // Las listas de filas solo aparecen en 2x/3x para mantener los bloques 1x compactos y alineados.
+    // En 2x/3x estrechos (1/4, 1/3) también se muestran con formato apilado para aprovechar el alto vertical.
+    const listCap = !isTall ? 0 : isWide ? (isLarge ? 6 : 4) : h >= 3 ? 5 : 3;
+
+    const modKey = w.modulo === 'ANY_TASK' || w.modulo === 'ANY_OPS' ? null : w.modulo;
+    const modErr = modKey ? snap.errors[modKey] : undefined;
+    if (modErr) return errorBox(modErr);
+
+    if (loading && !Object.keys(snap).some((k) => k !== 'errors')) {
+      return (
+        <>
+          <div className="dash-skel" style={{ height: 34, width: '48%' }} />
+          <div className="dash-skel" style={{ height: 12, width: '75%' }} />
+        </>
+      );
+    }
+
+    switch (w.id) {
+      case 'kpi.compras': {
+        const d = snap.compras;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.5rem', flexWrap: 'wrap' }}>
+              <div className="dash-kpi-num" style={{ color: (d?.pendientes ?? 0) > 0 ? 'var(--warning)' : 'var(--success)' }}>
+                {num(d?.pendientes ?? 0)}
+              </div>
+              <span className={`badge ${(d?.porAprobar ?? 0) > 0 ? 'warning' : 'success'}`}>
+                {(d?.porAprobar ?? 0) > 0 ? `${num(d?.porAprobar ?? 0)} por aprobar` : 'Al día'}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: '.74rem' }}>Solicitudes y órdenes en gestión</div>
+            {showInlineStats && d && (
+              <div className="dash-inline-stats">
+                <span className="dash-inline-chip">Activas: <b>{num(d.pendientes)}</b></span>
+                <span className="dash-inline-chip">Por aprobar: <b>{num(d.porAprobar)}</b></span>
+                <span className="dash-inline-chip">Permiso: <b>{TIER_SHORT[lvl]}</b></span>
+              </div>
+            )}
+            {showSubgrid && d && (
+              <div className="dash-subgrid" style={{ gridTemplateColumns: isWide ? undefined : 'repeat(2, minmax(0, 1fr))' }}>
+                <div className="dash-subbox"><div className="sl">Activas</div><div className="sv">{num(d.pendientes)}</div></div>
+                <div className="dash-subbox"><div className="sl">Por aprobar</div><div className="sv">{num(d.porAprobar)}</div></div>
+                <div className="dash-subbox"><div className="sl">Permiso</div><div className="sv" style={{ fontSize: '.78rem' }}>{TIER_SHORT[lvl]}</div></div>
+              </div>
+            )}
+            {listCap > 0 && d && d.recientes.length > 0 && (
+              <div className="dash-task-list" style={{ marginTop: '.25rem' }}>
+                {d.recientes.slice(0, listCap).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`dash-task-item${isWide ? '' : ' is-narrow'}`}
+                    style={{ gridTemplateColumns: isWide ? 'minmax(0,1fr) auto' : undefined, cursor: 'pointer' }}
+                    onClick={() => navigate('/app/pedidos')}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="dash-task-title mono">{r.codigo}{isWide ? ` · ${r.proveedor}` : ''}</div>
+                      {!isWide && <div className="dash-task-sub">{r.proveedor}</div>}
                     </div>
-                  </td>
-                </tr>
+                    <span className="badge" style={{ justifySelf: isWide ? undefined : 'start' }}>{r.estado.replace(/_/g, ' ')}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_LABEL[lvl]}</span>
+              <button type="button" className={`btn btn-xs ${canWrite ? 'btn-primary' : 'btn-ghost'}`} onClick={() => navigate(w.ruta)}>
+                {isFull ? 'Gestionar / Aprobar →' : canWrite ? 'Cotizar →' : 'Consultar →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.inventario': {
+        const d = snap.inventario;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.45rem', flexWrap: 'wrap' }}>
+              <div className="dash-kpi-num" style={{ color: (d?.criticos.length ?? 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                {num(d?.criticos.length ?? 0)}
+              </div>
+              <span className={`badge ${(d?.criticos.length ?? 0) > 0 ? 'danger' : 'success'}`}>
+                {(d?.criticos.length ?? 0) > 0 ? 'Bajo mínimo' : 'Stock OK'}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>
+              {isFull && d?.valorInventario != null
+                ? `Valorización: ${money(d.valorInventario)}`
+                : `${num(d?.totalActivos ?? 0)} SKUs activos`}
+            </div>
+            {showInlineStats && d && (
+              <div className="dash-inline-stats">
+                <span className="dash-inline-chip">SKUs: <b>{num(d.totalActivos)}</b></span>
+                <span className="dash-inline-chip">Críticos: <b>{num(d.criticos.length)}</b></span>
+                {isFull && d.valorInventario != null && (
+                  <span className="dash-inline-chip">Total: <b>{money(d.valorInventario)}</b></span>
+                )}
+              </div>
+            )}
+            {showSubgrid && d && (
+              <div className="dash-subgrid" style={{ gridTemplateColumns: isWide ? undefined : 'repeat(2, minmax(0, 1fr))' }}>
+                <div className="dash-subbox"><div className="sl">SKUs activos</div><div className="sv">{num(d.totalActivos)}</div></div>
+                <div className="dash-subbox"><div className="sl">Críticos</div><div className="sv">{num(d.criticos.length)}</div></div>
+                {isFull && d.valorInventario != null && (
+                  <div className="dash-subbox"><div className="sl">Valor total</div><div className="sv">{money(d.valorInventario)}</div></div>
+                )}
+              </div>
+            )}
+            {listCap > 0 && d && d.criticos.length > 0 && (
+              <div className="dash-task-list" style={{ marginTop: '.25rem' }}>
+                {d.criticos.slice(0, listCap).map((p) => (
+                  <div
+                    key={p.id}
+                    className={`dash-task-item${isWide ? '' : ' is-narrow'}`}
+                    style={{ gridTemplateColumns: isWide ? 'minmax(0,1fr) auto' : undefined, cursor: 'pointer' }}
+                    onClick={() => navigate(`/app/inventario?detalle=${encodeURIComponent(p.id)}`)}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="dash-task-title">{p.nombre}</div>
+                      <div className="dash-task-sub mono">{p.sku} · Stock {num(p.stock ?? 0)} / Mín. {num(p.stock_min ?? 0)}</div>
+                    </div>
+                    <span className="badge danger" style={{ justifySelf: isWide ? undefined : 'start' }}>Crítico</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{isFull ? 'Incluye valor ($)' : 'Sin montos ($)'}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Ir a Inventario →' : 'Consultar →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.combustible': {
+        const d = snap.combustible;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.45rem', flexWrap: 'wrap' }}>
+              <div className="dash-kpi-num" style={{ color: (d?.bajos ?? 0) > 0 ? 'var(--danger)' : 'var(--success)' }}>
+                {num(d?.totalLitros ?? 0)} L
+              </div>
+              <span className={`badge ${(d?.bajos ?? 0) > 0 ? 'danger' : 'success'}`}>
+                {(d?.bajos ?? 0) > 0 ? `${d?.bajos} bajo 20%` : 'Normal'}
+              </span>
+            </div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>{num(d?.tanquesCount ?? 0)} tanque(s) activo(s)</div>
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Despacho / Ver →' : 'Ver →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.tesoreria': {
+        const d = snap.tesoreria;
+        const spread = d?.usdBcv && d?.usdtVes && d.usdBcv > 0
+          ? ((d.usdtVes / d.usdBcv) - 1) * 100
+          : null;
+        return (
+          <>
+            <div className="dash-subgrid" style={{ marginTop: 0, paddingTop: 0, borderTop: 'none', gridTemplateColumns: isWide ? 'repeat(auto-fit, minmax(150px, 1fr))' : 'repeat(2, minmax(0, 1fr))' }}>
+              <div className="dash-subbox"><div className="sl">USD · BCV</div><div className="sv" style={{ color: 'var(--primary-2)', fontSize: isLarge ? '1.35rem' : undefined }}>{formatBs(d?.usdBcv)}</div></div>
+              <div className="dash-subbox"><div className="sl">USDT · Binance</div><div className="sv" style={{ color: '#fbbf24', fontSize: isLarge ? '1.35rem' : undefined }}>{formatBs(d?.usdtVes)}</div></div>
+              {(isWide || isTall) && (
+                <div className="dash-subbox"><div className="sl">EUR · BCV</div><div className="sv" style={{ fontSize: isLarge ? '1.35rem' : undefined }}>{formatBs(d?.eurBcv)}</div></div>
+              )}
+              {(isTall || isLarge) && (
+                <>
+                  <div className="dash-subbox"><div className="sl">Binance Compra</div><div className="sv">{formatBs(d?.usdtBuy)}</div></div>
+                  <div className="dash-subbox"><div className="sl">Binance Venta</div><div className="sv">{formatBs(d?.usdtSell)}</div></div>
+                  <div className="dash-subbox">
+                    <div className="sl">Brecha USDT vs BCV</div>
+                    <div className="sv" style={{ color: spread != null && spread > 10 ? 'var(--warning)' : 'var(--success)' }}>
+                      {spread != null ? `${spread >= 0 ? '+' : ''}${spread.toFixed(1)}%` : '—'}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+            {(isLarge || (isWide && isTall)) && (
+              <div className="muted" style={{ fontSize: '.74rem', marginTop: '.2rem' }}>
+                Referencia cambiaria consolidada para pagos, cotizaciones y retenciones. Haz clic en <b>Abrir Tesorería</b> para usar la calculadora multimoneda o revisar el historial.
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted mono" style={{ fontSize: '.69rem' }}>{d?.fechaValor ? `Valor: ${d.fechaValor}` : 'Sin fecha'}</span>
+              <div style={{ display: 'flex', gap: '.35rem' }}>
+                {(isWide || isTall) && (
+                  <button type="button" className="btn btn-xs btn-ghost" onClick={() => void reload()}>↻ Refrescar</button>
+                )}
+                <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                  {canWrite ? 'Abrir Tesorería →' : 'Consultar →'}
+                </button>
+              </div>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.retenciones': {
+        const d = snap.retenciones;
+        return (
+          <>
+            <div className="dash-kpi-num">{num(d?.totalRegistradas ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Documentos fiscales registrados (IVA / ISLR)</div>
+            {listCap > 0 && d && d.recientes.length > 0 && (
+              <div className="dash-task-list" style={{ marginTop: '.25rem' }}>
+                {d.recientes.slice(0, listCap).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`dash-task-item${isWide ? '' : ' is-narrow'}`}
+                    style={{ gridTemplateColumns: isWide ? 'minmax(0,1fr) auto' : undefined, cursor: 'pointer' }}
+                    onClick={() => navigate('/app/retenciones')}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="dash-task-title mono">{r.comprobante}</div>
+                      <div className="dash-task-sub">{r.tipo} · {r.proveedor}</div>
+                    </div>
+                    <span className="badge" style={{ justifySelf: isWide ? undefined : 'start' }}>{r.estado}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Gestionar →' : 'Reportes →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.administracion': {
+        const d = snap.administracion;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.45rem', flexWrap: 'wrap' }}>
+              <div className="dash-kpi-num" style={{ color: (d?.pendientesPago ?? 0) > 0 ? 'var(--warning)' : 'var(--success)' }}>
+                {num(d?.pendientesPago ?? 0)}
+              </div>
+              <span className="badge">{num(d?.activos ?? 0)} servicios</span>
+            </div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Servicios directos pendientes por pago</div>
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Gestionar →' : 'Consultar →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.acopio': {
+        const d = snap.acopio;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.45rem', flexWrap: 'wrap' }}>
+              <div className="dash-kpi-num" style={{ color: '#14b8a6' }}>{num(d?.abiertas ?? 0)}</div>
+              {(d?.gastosPorAceptar ?? 0) > 0 && <span className="badge warning">{d?.gastosPorAceptar} gasto(s)</span>}
+            </div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Recepciones abiertas en PERAMANAL</div>
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Abrir Acopio →' : 'Ver →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.recepciones': {
+        const d = snap.recepciones;
+        return (
+          <>
+            <div className="dash-kpi-num" style={{ color: '#06b6d4' }}>{num(d?.totalMes ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Recepciones de laboratorio este mes</div>
+            {listCap > 0 && d && d.recientes.length > 0 && (
+              <div className="dash-task-list" style={{ marginTop: '.25rem' }}>
+                {d.recientes.slice(0, listCap).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`dash-task-item${isWide ? '' : ' is-narrow'}`}
+                    style={{ gridTemplateColumns: isWide ? 'minmax(0,1fr) auto' : undefined, cursor: 'pointer' }}
+                    onClick={() => navigate('/app/recepciones')}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div className="dash-task-title">{r.procedencia}</div>
+                      <div className="dash-task-sub mono">{r.fecha ? date(r.fecha) : '—'}</div>
+                    </div>
+                    <span className="badge mono" style={{ justifySelf: isWide ? undefined : 'start' }}>{num(r.pesoKg)} kg</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>
+                {canWrite ? 'Nueva / Ver →' : 'Ver →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.sp': {
+        const d = snap.solicitud_pedido;
+        return (
+          <>
+            <div className="dash-kpi-num" style={{ color: 'var(--info)' }}>{num(d?.enCurso ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Solicitudes de pedido en curso</div>
+            {listCap > 0 && d && d.recientes.length > 0 && (
+              <div className="dash-task-list" style={{ marginTop: '.25rem' }}>
+                {d.recientes.slice(0, listCap).map((r) => (
+                  <div
+                    key={r.id}
+                    className={`dash-task-item${isWide ? '' : ' is-narrow'}`}
+                    style={{ gridTemplateColumns: isWide ? 'minmax(0,1fr) auto' : undefined, cursor: 'pointer' }}
+                    onClick={() => navigate('/app/pedidos')}
+                  >
+                    <div className="dash-task-title mono">{r.codigo}</div>
+                    <span className="badge" style={{ justifySelf: isWide ? undefined : 'start' }}>{r.estado.replace(/_/g, ' ')}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className={`btn btn-xs ${canWrite ? 'btn-primary' : 'btn-ghost'}`} onClick={() => navigate(w.ruta)}>
+                {canWrite ? '+ Nueva SP' : 'Seguimiento →'}
+              </button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.produccion': {
+        const d = snap.produccion;
+        return (
+          <>
+            <div className="dash-kpi-num" style={{ color: '#fb923c' }}>{num(d?.activos ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Lotes activos · {num(d?.total ?? 0)} históricos</div>
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>Abrir →</button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.maquinaria': {
+        const d = snap.maquinaria;
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'baseline', gap: '.45rem' }}>
+              <div className="dash-kpi-num">{num(d?.total ?? 0)}</div>
+              {(d?.enTaller ?? 0) > 0 && <span className="badge warning">{d?.enTaller} en taller</span>}
+            </div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Equipos y vehículos registrados</div>
+            <div className="dash-t-foot">
+              <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_SHORT[lvl]}</span>
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>Ver flota →</button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.delivery': {
+        return (
+          <>
+            <div className="dash-kpi-num" style={{ color: '#38bdf8' }}>{num(snap.delivery?.activos ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Pedidos en ruta o pendientes</div>
+            <div className="dash-t-foot">
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>Abrir Delivery →</button>
+            </div>
+          </>
+        );
+      }
+      case 'kpi.cocina': {
+        return (
+          <>
+            <div className="dash-kpi-num" style={{ color: '#34d399' }}>{num(snap.cocina?.movimientosHoy ?? 0)}</div>
+            <div className="muted" style={{ fontSize: '.73rem' }}>Movimientos registrados hoy</div>
+            <div className="dash-t-foot">
+              <button type="button" className="btn btn-xs btn-ghost" onClick={() => navigate(w.ruta)}>Abrir Cocina →</button>
+            </div>
+          </>
+        );
+      }
+      case 'act.cola': {
+        if (!tareas.length) {
+          return (
+            <div className="dash-empty-calm">
+              <span className="dash-empty-check">✓</span>
+              <div>
+                <strong style={{ fontSize: '.88rem' }}>Todo al día en tus módulos</strong>
+                <div className="muted" style={{ fontSize: '.74rem' }}>No hay alertas críticas ni tareas pendientes en este momento.</div>
+              </div>
+            </div>
+          );
+        }
+        const max = h >= 3 ? 8 : h === 2 ? 5 : 3;
+        return (
+          <div className="dash-task-list">
+            {tareas.slice(0, max).map((t) => {
+              const wr = can(t.modulo, 'escritura');
+              return (
+                <div key={t.id} className="dash-task-item">
+                  <div className="dash-task-bar" style={{ background: t.color }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="dash-task-title">{t.titulo}</div>
+                    <div className="dash-task-sub">{t.detalle}</div>
+                  </div>
+                  <button type="button" className={`btn btn-xs ${wr ? 'btn-primary' : 'btn-ghost'}`} onClick={() => navigate(t.ruta)}>
+                    {wr ? t.ctaEscritura : t.ctaLectura}
+                  </button>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-      </div>
-      {totalPages > 1 && (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem', padding: '.5rem .2rem 0', flexWrap: 'wrap' }}>
-          <span className="muted mono" style={{ fontSize: '.78rem' }}>{desde}–{hasta} de {num(criticos.length)}</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '.4rem' }}>
-            <button className="btn btn-sm btn-ghost" disabled={pageSafe <= 0} onClick={() => setPage(pageSafe - 1)}>← Anterior</button>
-            <span className="muted mono" style={{ fontSize: '.78rem' }}>{pageSafe + 1} / {totalPages}</span>
-            <button className="btn btn-sm btn-ghost" disabled={pageSafe >= totalPages - 1} onClick={() => setPage(pageSafe + 1)}>Siguiente →</button>
+            {tareas.length > max && (
+              <div className="muted" style={{ fontSize: '.7rem' }}>
+                +{tareas.length - max} pendientes más · usa <b>{h === 1 ? '2x' : '3x'}</b> alto para verlas todas.
+              </div>
+            )}
+          </div>
+        );
+      }
+      case 'chart.inventario':
+      case 'chart.produccion':
+        return (
+          <Suspense fallback={<div className="dash-skel" style={{ height: 140, width: '100%' }} />}>
+            <DashboardCharts />
+          </Suspense>
+        );
+      case 'ops.tabla': {
+        const tabs: Array<{ id: string; label: string }> = [];
+        if (snap.inventario) tabs.push({ id: 'inventario', label: `Stock crítico (${snap.inventario.criticos.length})` });
+        if (snap.compras) tabs.push({ id: 'compras', label: `Compras (${snap.compras.recientes.length})` });
+        if (snap.retenciones) tabs.push({ id: 'retenciones', label: `Retenciones (${snap.retenciones.recientes.length})` });
+        if (snap.recepciones) tabs.push({ id: 'recepciones', label: `Laboratorio (${snap.recepciones.recientes.length})` });
+
+        if (!tabs.length) {
+          return (
+            <div className="dash-empty-calm">
+              <span className="dash-empty-check">✓</span>
+              <div><strong>Sin tablas disponibles</strong><div className="muted" style={{ fontSize: '.74rem' }}>Todos tus módulos están resumidos en las tarjetas superiores.</div></div>
+            </div>
+          );
+        }
+        const activeId = tabs.some((t) => t.id === opsTab) ? opsTab : tabs[0].id;
+        return (
+          <>
+            <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', marginBottom: '.4rem' }}>
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`dash-preset-pill${activeId === t.id ? ' active' : ''}`}
+                  onClick={() => setOpsTab(t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            {activeId === 'inventario' && snap.inventario && (
+              snap.inventario.criticos.length === 0 ? (
+                <div className="dash-empty-calm"><span className="dash-empty-check">✓</span><div><strong>Sin productos bajo stock mínimo</strong></div></div>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead><tr><th>SKU</th><th>Producto</th><th style={{ textAlign: 'right' }}>Stock</th><th style={{ textAlign: 'right' }}>Mínimo</th></tr></thead>
+                    <tbody>
+                      {snap.inventario.criticos.slice(0, 6).map((p) => (
+                        <tr key={p.id} style={{ cursor: 'pointer' }} onClick={() => navigate(`/app/inventario?detalle=${encodeURIComponent(p.id)}`)}>
+                          <td className="mono">{p.sku}</td>
+                          <td>{p.nombre}</td>
+                          <td className="mono" style={{ textAlign: 'right' }}>{num(p.stock ?? 0)} {p.unidad}</td>
+                          <td className="mono muted" style={{ textAlign: 'right' }}>{num(p.stock_min ?? 0)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )
+            )}
+            {activeId === 'compras' && snap.compras && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Código</th><th>Proveedor</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {snap.compras.recientes.map((r) => (
+                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => navigate('/app/pedidos')}>
+                        <td className="mono">{r.codigo}</td>
+                        <td>{r.proveedor}</td>
+                        <td><span className="badge">{r.estado.replace(/_/g, ' ')}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {activeId === 'retenciones' && snap.retenciones && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Comprobante</th><th>Proveedor</th><th>Tipo</th><th>Estado</th></tr></thead>
+                  <tbody>
+                    {snap.retenciones.recientes.map((r) => (
+                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => navigate('/app/retenciones')}>
+                        <td className="mono">{r.comprobante}</td>
+                        <td>{r.proveedor}</td>
+                        <td>{r.tipo}</td>
+                        <td><span className="badge">{r.estado}</span></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {activeId === 'recepciones' && snap.recepciones && (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead><tr><th>Procedencia</th><th>Fecha</th></tr></thead>
+                  <tbody>
+                    {snap.recepciones.recientes.map((r) => (
+                      <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => navigate('/app/recepciones')}>
+                        <td>{r.procedencia}</td>
+                        <td className="mono">{r.fecha ? date(r.fecha) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
+        );
+      }
+      default:
+        return null;
+    }
+  };
+
+  // Valores compactos para la app móvil nativa
+  const mobileKpiChips = useMemo(() => {
+    const out: Array<{ id: string; modulo: ModuleKey; icon: string; accent: string; label: string; value: string; ruta: string }> = [];
+    if (snap.compras) out.push({ id: 'kpi.compras', modulo: 'pedidos', icon: '🛒', accent: '#f59e0b', label: 'OC pendientes', value: num(snap.compras.pendientes), ruta: '/app/pedidos' });
+    if (snap.inventario) out.push({ id: 'kpi.inventario', modulo: 'inventario', icon: '📦', accent: '#10b981', label: 'Bajo mínimo', value: num(snap.inventario.criticos.length), ruta: '/app/inventario' });
+    if (snap.combustible) out.push({ id: 'kpi.combustible', modulo: 'combustible', icon: '⛽', accent: '#f43f5e', label: 'Combustible', value: `${num(snap.combustible.totalLitros)} L`, ruta: '/app/combustible' });
+    if (snap.tesoreria) out.push({ id: 'kpi.tesoreria', modulo: 'tesoreria', icon: '💱', accent: '#38bdf8', label: 'USD · BCV', value: formatBs(snap.tesoreria.usdBcv), ruta: '/app/tesoreria' });
+    if (snap.administracion) out.push({ id: 'kpi.administracion', modulo: 'administracion', icon: '🏢', accent: '#818cf8', label: 'Serv. pend.', value: num(snap.administracion.pendientesPago), ruta: '/app/administracion' });
+    if (snap.acopio) out.push({ id: 'kpi.acopio', modulo: 'acopio', icon: '🪨', accent: '#14b8a6', label: 'Casiterita', value: num(snap.acopio.abiertas), ruta: '/app/acopio' });
+    if (snap.recepciones) out.push({ id: 'kpi.recepciones', modulo: 'recepciones', icon: '🧪', accent: '#06b6d4', label: 'Lab (mes)', value: num(snap.recepciones.totalMes), ruta: '/app/recepciones' });
+    if (snap.retenciones) out.push({ id: 'kpi.retenciones', modulo: 'retenciones', icon: '🧾', accent: '#a78bfa', label: 'Retenciones', value: num(snap.retenciones.totalRegistradas), ruta: '/app/retenciones' });
+    if (snap.solicitud_pedido) out.push({ id: 'kpi.sp', modulo: 'solicitud_pedido', icon: '📝', accent: '#60a5fa', label: 'SP activas', value: num(snap.solicitud_pedido.enCurso), ruta: '/app/pedidos' });
+    return out;
+  }, [snap]);
+
+  const userInitial = (appUser?.nombre || appUser?.email || 'G').trim().charAt(0).toUpperCase();
+  const userName = (appUser?.nombre || '').split(' ')[0] || 'Hola';
+
+  // Agrupación del catálogo por módulo
+  const catalogByMod = useMemo(() => {
+    const map = new Map<string, DashboardWidgetDef[]>();
+    for (const w of allowedWidgets) {
+      const list = map.get(w.labelModulo) ?? [];
+      list.push(w);
+      map.set(w.labelModulo, list);
+    }
+    return Array.from(map.entries());
+  }, [allowedWidgets]);
+
+  return (
+    <div ref={rootRef} className={`dash-root${layout.density === 'compact' ? ' density-compact' : ''}`}>
+      {/* ══════════════ VISTA PC · BENTO GRID 2D ══════════════ */}
+      <div className="dash-pc" style={{ display: 'flex', flexDirection: 'column', gap: layout.density === 'compact' ? '.65rem' : '1rem' }}>
+        <header className="dash-head">
+          <div>
+            <div className="dash-eyebrow">
+              {date(new Date().toISOString())} · {allowedModsMeta.length} módulos con acceso
+            </div>
+            <h1>Tu espacio de trabajo</h1>
+          </div>
+          <div className="dash-head-actions">
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void reload()} title="Actualizar datos">
+              ↻ Actualizar
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCatalogOpen(true)}>
+              + Bloques
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm${editMode ? ' btn-primary' : ''}`}
+              onClick={() => setEditMode((v) => !v)}
+            >
+              {editMode ? '✓ Listo' : 'Personalizar'}
+            </button>
+            {primaryAction && (
+              <button type="button" className="btn btn-primary" onClick={() => navigate(primaryAction.ruta)}>
+                + {primaryAction.label}
+              </button>
+            )}
+          </div>
+        </header>
+
+        <div className="dash-toolbar">
+          <div className="dash-toolbar-group">
+            <span className="muted" style={{ fontSize: '.69rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginRight: '.2rem' }}>
+              Vistas:
+            </span>
+            {([
+              ['bento', 'Bento ideal'],
+              ['tres', '3 por fila'],
+              ['dos', '2 por fila'],
+              ['procesos', 'Enfoque procesos'],
+            ] as Array<[Exclude<LayoutPresetId, 'custom'>, string]>).map(([id, lbl]) => (
+              <button
+                key={id}
+                type="button"
+                className={`dash-preset-pill${layout.presetId === id ? ' active' : ''}`}
+                onClick={() => applyPreset(id)}
+              >
+                {lbl}
+              </button>
+            ))}
+            {layout.presetId === 'custom' && <span className="badge">Personalizado</span>}
+          </div>
+
+          <div className="dash-toolbar-group">
+            <div className="dash-seg" title="Densidad visual del panel">
+              <button type="button" className={layout.density === 'comfy' ? 'active' : ''} onClick={() => setDensity('comfy')}>Cómodo</button>
+              <button type="button" className={layout.density === 'compact' ? 'active' : ''} onClick={() => setDensity('compact')}>Compacto</button>
+            </div>
+            <span className="dash-save-pill">{saveLabel === 'saving' ? '● Guardando…' : '✓ Guardado'}</span>
+            <button type="button" className="btn btn-xs btn-ghost" onClick={() => applyPreset('bento')} title="Volver a la vista recomendada">
+              ↺ Restablecer
+            </button>
           </div>
         </div>
-      )}
-    </>
-  );
-}
 
-function MovimientosFeed({ movimientos, onVerDetalle }: { movimientos: MovimientoConProducto[]; onVerDetalle: (productoId: string) => void }) {
-  return (
-    <>
-      <div className="card-title">
-        <span>Movimientos recientes</span>
-        <span className="muted mono">últimos {movimientos.length}</span>
+        {editMode && (
+          <div className="dash-edit-banner">
+            <span>
+              <strong>Modo edición:</strong> arrastra desde <b>⠿ Mover</b> (incluso a un <b>Espacio libre</b>), cambia ancho (<b>1/4 · 1/3 · 1/2 · 2/3 · Full</b>), alto vertical (<b>1x · 2x · 3x</b>) o usa <b>↔ / ↕</b> en los huecos.
+            </span>
+            <button type="button" className="btn btn-xs btn-primary" onClick={() => setEditMode(false)}>✓ Guardar y salir</button>
+          </div>
+        )}
+
+        {/* Si no hay bloques visibles → Hub de accesos rápidos diferenciando Acción vs Ir al módulo */}
+        {visibles.length === 0 ? (
+          <section className="dash-hub">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '1rem', flexWrap: 'wrap' }}>
+              <div>
+                <div className="dash-eyebrow" style={{ color: 'var(--primary-2)' }}>Inicio limpio · Accesos rápidos</div>
+                <h2 style={{ margin: 0 }}>Listo para operar</h2>
+                <p className="muted" style={{ margin: '.25rem 0 0', fontSize: '.82rem' }}>
+                  Separa claramente <strong>Acción directa</strong> (ejecuta una tarea según tus permisos) de <strong>Ir al módulo</strong> (navega a la vista completa).
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap' }}>
+                {allowedWidgets.length > 0 && (
+                  <>
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCatalogOpen(true)}>+ Añadir bloques</button>
+                    <button type="button" className="btn btn-sm btn-primary" onClick={() => applyPreset('bento')}>Aplicar Bento ideal</button>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="dash-hub-grid">
+              {allowedModsMeta.map((m) => {
+                const lvl = nivelEfectivo(can, m.key);
+                const wr = TIER_RANK[lvl] >= 2;
+                return (
+                  <div key={m.key} className="dash-mod-card" style={{ '--m-accent': m.accent } as CSSProperties}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem' }}>
+                      <span className="dash-mod-icon">{m.icon}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '.9rem' }}>{m.label}</div>
+                        <span className="muted" style={{ fontSize: '.7rem' }}>{TIER_LABEL[lvl]}</span>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '.35rem', marginTop: 'auto' }}>
+                      {wr && (
+                        <button type="button" className="dash-mod-action-btn" onClick={() => navigate(m.accionRuta ?? m.ruta)}>
+                          <span>⚡ {m.accionLabel}</span>
+                          <span style={{ fontSize: '.66rem', opacity: 0.78 }}>Acción</span>
+                        </button>
+                      )}
+                      <button type="button" className="dash-mod-open-btn" onClick={() => navigate(m.ruta)}>
+                        <span>↗ Ir a {m.label}</span>
+                        <span style={{ fontSize: '.66rem' }}>Módulo</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        ) : (
+          <main ref={bentoRef} className="dash-bento">
+            {placed.map(({ widget: w, size, effectiveW, row, col, canAlign }) => {
+              const visIdx = visibles.findIndex((x) => x.id === w.id);
+              const isP = principalWidget?.id === w.id && w.canPrincipal;
+              return (
+                <article
+                  key={w.id}
+                  data-tile-id={w.id}
+                  className={`dash-tile${isP ? ' is-principal' : ''}${editMode ? ' is-editing' : ''}`}
+                  style={{
+                    gridColumn: `${col + 1} / span ${effectiveW}`,
+                    gridRow: `${row + 1} / span ${containerWidth < 740 ? 1 : size.h}`,
+                    '--tile-accent': w.accent,
+                  } as CSSProperties}
+                  onDragOver={(e) => { if (editMode && draggedId && draggedId !== w.id) e.preventDefault(); }}
+                  onDrop={(e) => { e.preventDefault(); dropOnTile(w.id); }}
+                >
+                  {editMode && (
+                    <div className="dash-tile-edit">
+                      <div className="dash-edit-row">
+                        <div className="dash-edit-grp">
+                          <span
+                            className="dash-drag-handle"
+                            draggable
+                            onDragStart={() => setDraggedId(w.id)}
+                            onDragEnd={() => setDraggedId(null)}
+                          >
+                            ⠿ Mover
+                          </span>
+                          <button type="button" className="dash-mc" disabled={visIdx <= 0} onClick={() => moveTile(w.id, -1)}>◀</button>
+                          <button type="button" className="dash-mc" disabled={visIdx >= visibles.length - 1} onClick={() => moveTile(w.id, 1)}>▶</button>
+                        </div>
+                        <div className="dash-edit-grp">
+                          {w.canPrincipal && (
+                            <button type="button" className={`dash-mc${isP ? ' active' : ''}`} onClick={() => setPrincipal(w.id)} title="Destacar como Principal">★</button>
+                          )}
+                          <button type="button" className="dash-mc del" onClick={() => hideTile(w.id)} title="Ocultar bloque">✕</button>
+                        </div>
+                      </div>
+                      <div className="dash-edit-row">
+                        <div className="dash-edit-grp">
+                          {VALID_WIDTHS.filter((v) => v !== 9).map((vw) => (
+                            <button
+                              key={vw}
+                              type="button"
+                              className={`dash-mc${size.w === vw ? ' active' : ''}`}
+                              onClick={() => setTileSize(w.id, vw, null)}
+                            >
+                              {vw === 3 ? '1/4' : vw === 4 ? '1/3' : vw === 6 ? '1/2' : vw === 8 ? '2/3' : 'Full'}
+                            </button>
+                          ))}
+                        </div>
+                        <div className="dash-edit-grp">
+                          {VALID_HEIGHTS.map((vh) => (
+                            <button
+                              key={vh}
+                              type="button"
+                              className={`dash-mc${size.h === vh ? ' active' : ''}`}
+                              onClick={() => setTileSize(w.id, null, vh)}
+                            >
+                              {vh}x
+                            </button>
+                          ))}
+                        </div>
+                        {canAlign && (
+                          <div className="dash-edit-grp">
+                            {(['left', 'center', 'right'] as TileAlign[]).map((a) => (
+                              <button key={a} type="button" className={`dash-mc${size.align === a ? ' active' : ''}`} onClick={() => setTileAlign(w.id, a)}>
+                                {a === 'left' ? 'Izq' : a === 'center' ? 'Centro' : 'Der'}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="dash-t-head">
+                    <div style={{ minWidth: 0 }}>
+                      <div className="dash-t-meta">
+                        <span className="dash-mod-tag">{w.icon} {w.labelModulo}</span>
+                        <span className="dash-t-kicker">{isP ? '★ Principal · ' : ''}{w.kicker}</span>
+                      </div>
+                      <div className="dash-t-title">{w.titulo}</div>
+                    </div>
+                    {w.canPrincipal && !editMode && (
+                      <button type="button" className="dash-pin-btn" onClick={() => setPrincipal(w.id)}>
+                        {isP ? '★ Principal' : '☆ Destacar'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="dash-t-body">
+                    {renderWidgetBody(w, effectiveW, size.h, isP)}
+                  </div>
+                </article>
+              );
+            })}
+
+            {editMode && gaps.map((g, i) => {
+              const left = g.leftId ? placed.find((p) => p.widget.id === g.leftId) : null;
+              const above = g.aboveId ? placed.find((p) => p.widget.id === g.aboveId) : null;
+              const isNarrowGap = g.span <= 2;
+              const canExpH = Boolean(left && BUTTON_WIDTHS.includes((left.size.w + g.span) as TileWidth));
+              const canExpV = Boolean(
+                above &&
+                above.size.h < 3 &&
+                above.col === g.col &&
+                above.effectiveW <= g.span &&
+                (g.span - above.effectiveW === 0 || g.span - above.effectiveW >= 3),
+              );
+              return (
+                <div
+                  key={`gap-${g.row}-${g.col}-${i}`}
+                  className={`dash-empty-slot${isNarrowGap ? ' is-narrow' : ''}`}
+                  style={{ gridColumn: `${g.col + 1} / span ${g.span}`, gridRow: `${g.row + 1} / span 1` }}
+                  title={isNarrowGap ? `Espacio libre (${g.span}/12)` : undefined}
+                  onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }}
+                  onDragLeave={(e) => e.currentTarget.classList.remove('drag-over')}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.classList.remove('drag-over');
+                    dropInGap(g.leftId, g.leftId ? 'right' : 'left');
+                  }}
+                >
+                  <strong style={{ fontSize: isNarrowGap ? '.66rem' : '.74rem', color: 'var(--text-muted)' }}>
+                    {isNarrowGap ? `${g.span}/12` : `Espacio libre (${g.span}/12)`}
+                  </strong>
+                  <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCatalogOpen(true)} title="Añadir bloque">
+                      {isNarrowGap ? '+' : '+ Añadir'}
+                    </button>
+                    {canExpH && left && (
+                      <button type="button" className="btn btn-xs btn-primary" onClick={() => expandHorizontal(left.widget.id, g.span)} title="Expandir bloque izquierdo">
+                        {isNarrowGap ? '↔' : '↔ Expandir'}
+                      </button>
+                    )}
+                    {canExpV && above && (
+                      <button type="button" className="btn btn-xs btn-primary" onClick={() => growVertical(above.widget.id)}>
+                        ↕ Crecer arriba
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </main>
+        )}
       </div>
-      {movimientos.length === 0 ? (
-        <EmptyState message="Sin movimientos registrados aún." icon="◇" />
-      ) : (
-        <div className="feed">
-          {movimientos.map((m) => {
-            const icon = MOV_ICON[m.tipo] ?? '◔';
-            const label = MOV_LABEL[m.tipo] ?? m.tipo;
-            const deltaTxt = m.delta > 0 ? `+${num(m.delta)}` : num(m.delta);
-            const producto = m.producto;
-            const titulo = producto
-              ? `${label} · ${producto.sku} — ${producto.nombre}`
-              : `${label} · producto eliminado`;
-            const unidad = producto?.unidad ?? '';
-            const verTraza = producto
-              ? () => onVerDetalle(producto.id)
-              : undefined;
 
-            return (
-              <div
-                className="feed-item"
-                key={m.id}
-                onClick={verTraza}
-                onKeyDown={verTraza ? (e) => { if (e.key === 'Enter') verTraza(); } : undefined}
-                tabIndex={verTraza ? 0 : undefined}
-                role={verTraza ? 'button' : undefined}
-                style={verTraza ? { cursor: 'pointer' } : undefined}
-                title={producto ? `Ver detalle y trazabilidad de ${producto.sku}` : undefined}
-              >
-                <div className="pin">{icon}</div>
-                <div className="body">
-                  <div className="title">{titulo}</div>
-                  <div className="meta">
-                    <span className="mono">{deltaTxt} {unidad}</span>
-                    {' · '}
-                    {relTime(m.at)}
-                    {m.actor_name ? <> · <NombreUsuario nombre={m.actor_name} /></> : null}
+      {/* ══════════════ APP MÓVIL NATIVA CON PERSONALIDAD ══════════════ */}
+      <div className="dash-mob">
+        <div className="dash-mob-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '.7rem' }}>
+            <span className="dash-mob-avatar">{userInitial}</span>
+            <div>
+              <div className="dash-eyebrow" style={{ marginBottom: 0 }}>{date(new Date().toISOString())}</div>
+              <h1 style={{ margin: 0, fontSize: '1.28rem' }}>{userName}</h1>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '.35rem' }}>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setCatalogOpen(true)} style={{ minHeight: 40 }} title="Personalizar bloques y orden">
+              ✎
+            </button>
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => void reload()} style={{ minHeight: 40 }} title="Actualizar datos">
+              ↻
+            </button>
+          </div>
+        </div>
+
+        <div className="dash-mob-seg" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            className={`dash-mob-seg-btn${mobTab === 'resumen' ? ' active' : ''}`}
+            onClick={() => setMobTab('resumen')}
+          >
+            <span>Resumen</span>
+            {tareas.length > 0 && <span className="dash-mob-pill-cnt">{tareas.length}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={`dash-mob-seg-btn${mobTab === 'accesos' ? ' active' : ''}`}
+            onClick={() => setMobTab('accesos')}
+          >
+            <span>Accesos ({allowedModsMeta.length})</span>
+          </button>
+        </div>
+
+        {mobTab === 'resumen' && (
+          <>
+            {layout.mobile.showHero && (() => {
+              const heroChip = mobileKpiChips.find((c) => c.id === principalWidget?.id) ?? mobileKpiChips[0];
+              if (!heroChip) return null;
+              const wr = can(heroChip.modulo, 'escritura');
+              const meta = MODULOS_QUICK_META.find((m) => m.key === heroChip.modulo);
+              return (
+                <section className="dash-mob-hero" style={{ '--m-accent': heroChip.accent } as CSSProperties}>
+                  <div className="dash-mob-hero-top">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '.55rem' }}>
+                      <span className="dash-mob-app-icon" style={{ '--m-accent': heroChip.accent } as CSSProperties}>{heroChip.icon}</span>
+                      <div>
+                        <div style={{ fontSize: '.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em', color: heroChip.accent }}>
+                          ★ Principal · {heroChip.label}
+                        </div>
+                        <div style={{ fontSize: '.78rem', color: 'var(--text-muted)' }}>
+                          {TIER_LABEL[nivelEfectivo(can, heroChip.modulo)]}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="dash-mob-hero-val">{heroChip.value}</div>
+                  <button
+                    type="button"
+                    className={`dash-mob-hero-cta${wr ? '' : ' ghost'}`}
+                    onClick={() => navigate(heroChip.ruta)}
+                  >
+                    {wr && meta ? `⚡ ${meta.accionLabel}` : `Ver ${meta?.label ?? 'módulo'}`}
+                  </button>
+                </section>
+              );
+            })()}
+
+            {mobileKpiChips.length > 0 && (() => {
+              const ordenados = layout.orden
+                .map((id) => mobileKpiChips.find((c) => c.id === id))
+                .filter((c): c is NonNullable<typeof c> => Boolean(c && !layout.ocultos.includes(c.id)));
+              const visiblesMob = layout.mobile.maxKpis > 0 ? ordenados.slice(0, layout.mobile.maxKpis) : ordenados;
+              if (visiblesMob.length === 0) return null;
+              return (
+                <section>
+                  <div className="dash-mob-sec-title">
+                    <span>Indicadores ({visiblesMob.length}{ordenados.length > visiblesMob.length ? ` de ${ordenados.length}` : ''})</span>
+                    <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCatalogOpen(true)}>Editar</button>
+                  </div>
+                  <div className={`dash-mob-strip${layout.mobile.kpiLayout === 'list' ? ' is-list' : ''}`}>
+                    {visiblesMob.map((c) => (
+                      <div
+                        key={c.id}
+                        className={`dash-mob-kpi${principalWidget?.id === c.id ? ' active' : ''}`}
+                        style={{ '--m-accent': c.accent } as CSSProperties}
+                        onClick={() => setPrincipal(c.id)}
+                      >
+                        {layout.mobile.kpiLayout === 'list' ? (
+                          <>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '.6rem', minWidth: 0 }}>
+                              <span className="dash-mob-kpi-icon">{c.icon}</span>
+                              <div className="muted" style={{ fontSize: '.82rem', fontWeight: 600 }}>{c.label}</div>
+                            </div>
+                            <div className="dash-mob-kpi-val" style={{ fontSize: '1.15rem' }}>{c.value}</div>
+                          </>
+                        ) : (
+                          <>
+                            <span className="dash-mob-kpi-icon">{c.icon}</span>
+                            <div className="dash-mob-kpi-val">{c.value}</div>
+                            <div className="muted" style={{ fontSize: '.73rem' }}>{c.label}</div>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })()}
+
+            {layout.mobile.showTasks && (
+              <section>
+                <div className="dash-mob-sec-title"><span>Por hacer ahora</span><span>{tareas.length}</span></div>
+                {tareas.length === 0 ? (
+                  <div className="dash-mob-card">
+                    <div className="dash-empty-calm" style={{ padding: '.3rem 0' }}>
+                      <span className="dash-empty-check">✓</span>
+                      <div><strong>Todo al día</strong><div className="muted" style={{ fontSize: '.76rem' }}>Sin tareas pendientes en tus módulos.</div></div>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '.6rem' }}>
+                    {tareas.map((t) => {
+                      const wr = can(t.modulo, 'escritura');
+                      return (
+                        <div key={t.id} className="dash-mob-card" style={{ borderLeft: `4px solid ${t.color}`, '--m-accent': t.color } as CSSProperties}>
+                          <div style={{ fontWeight: 700, fontSize: '.88rem' }}>{t.titulo}</div>
+                          <div className="muted" style={{ fontSize: '.76rem' }}>{t.detalle}</div>
+                          <button type="button" className={`dash-mob-card-btn${wr ? '' : ' read'}`} onClick={() => navigate(t.ruta)}>
+                            {wr ? t.ctaEscritura : t.ctaLectura}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
+
+            {layout.mobile.showRecords && registrosMovil.length > 0 && (
+              <section>
+                <div className="dash-mob-sec-title"><span>Registros recientes</span><span>{registrosMovil.length}</span></div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '.55rem' }}>
+                  {registrosMovil.map((r) => (
+                    <div key={r.id} className="dash-mob-card" onClick={() => navigate(r.ruta)} style={{ cursor: 'pointer', padding: '.78rem .88rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.4rem' }}>
+                        <span className="mono muted" style={{ fontSize: '.72rem' }}>{r.codigo}</span>
+                        <span className={r.badgeCls}>{r.estado}</span>
+                      </div>
+                      <div style={{ fontWeight: 700, fontSize: '.88rem' }}>{r.titulo}</div>
+                      <div className="muted" style={{ fontSize: '.74rem' }}>{r.meta}</div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {can('inventario', 'lectura') && (
+              <section>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  style={{ width: '100%', minHeight: 44, justifyContent: 'space-between' }}
+                  onClick={() => setMobTrendsOpen((v) => !v)}
+                >
+                  <span>📈 Tendencias rápidas</span>
+                  <span>{mobTrendsOpen ? 'Ocultar ▴' : 'Ver ▾'}</span>
+                </button>
+                {mobTrendsOpen && (
+                  <div style={{ marginTop: '.55rem' }}>
+                    <Suspense fallback={<div className="dash-skel" style={{ height: 140 }} />}>
+                      <DashboardCharts />
+                    </Suspense>
+                  </div>
+                )}
+              </section>
+            )}
+          </>
+        )}
+
+        {mobTab === 'accesos' && (
+          <section>
+            <div className="dash-mob-sec-title"><span>Accesos por módulo</span><span>{allowedModsMeta.length}</span></div>
+            <div className="dash-mob-appgrid">
+              {allowedModsMeta.map((m) => {
+                const lvl = nivelEfectivo(can, m.key);
+                const wr = TIER_RANK[lvl] >= 2;
+                return (
+                  <div key={m.key} className="dash-mob-app" style={{ '--m-accent': m.accent } as CSSProperties}>
+                    <div className="dash-mob-app-head">
+                      <span className="dash-mob-app-icon">{m.icon}</span>
+                      <span className="dash-mob-app-lvl" style={{ color: getTierColor(lvl), background: getTierColor(lvl) }} title={TIER_LABEL[lvl]} />
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '.86rem', lineHeight: 1.2 }}>{m.label}</div>
+                      <div className="muted" style={{ fontSize: '.68rem', marginTop: 2 }}>{TIER_SHORT[lvl]}</div>
+                    </div>
+                    <div className="dash-mob-app-actions">
+                      {wr ? (
+                        <>
+                          <button type="button" className="dash-mob-app-btn act" onClick={() => navigate(m.accionRuta ?? m.ruta)}>
+                            {verboAccionMovil(m.accionLabel)}
+                          </button>
+                          <button type="button" className="dash-mob-app-btn" onClick={() => navigate(m.ruta)}>
+                            Ver
+                          </button>
+                        </>
+                      ) : (
+                        <button type="button" className="dash-mob-app-btn" onClick={() => navigate(m.ruta)}>
+                          Ver módulo
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* ══════════════ PANEL DE EDICIÓN (DRAWER EN PC / HOJA INFERIOR SIMPLE EN MÓVIL) ══════════════ */}
+      <div className={`dash-drawer-backdrop${catalogOpen ? ' open' : ''}`} onClick={() => setCatalogOpen(false)}>
+        <div className="dash-drawer" onClick={(e) => e.stopPropagation()}>
+          <div className="dash-sheet-grab" aria-hidden="true" />
+          <div className="dash-drawer-head">
+            <strong style={{ fontSize: '1.02rem' }}>Ajustar inicio</strong>
+            <button type="button" className="btn btn-xs btn-ghost" onClick={() => applyPreset('bento')}>↺ Restablecer</button>
+          </div>
+
+          <div className="dash-drawer-scroll">
+            <div>
+              <div className="dash-pref-label">Qué mostrar en móvil</div>
+              <div className="dash-pref-card">
+                <div className="dash-pref-row">
+                  <span>Tarjeta destacada</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={layout.mobile.showHero}
+                    className={`dash-switch${layout.mobile.showHero ? ' on' : ''}`}
+                    onClick={() => updateMobilePrefs({ showHero: !layout.mobile.showHero })}
+                  />
+                </div>
+                <div className="dash-pref-row">
+                  <span>Tareas pendientes</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={layout.mobile.showTasks}
+                    className={`dash-switch${layout.mobile.showTasks ? ' on' : ''}`}
+                    onClick={() => updateMobilePrefs({ showTasks: !layout.mobile.showTasks })}
+                  />
+                </div>
+                <div className="dash-pref-row">
+                  <span>Registros recientes</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={layout.mobile.showRecords}
+                    className={`dash-switch${layout.mobile.showRecords ? ' on' : ''}`}
+                    onClick={() => updateMobilePrefs({ showRecords: !layout.mobile.showRecords })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="dash-pref-label">Indicadores en móvil</div>
+              <div className="dash-pref-card">
+                <div className="dash-pref-row" style={{ flexWrap: 'wrap' }}>
+                  <span>Cantidad</span>
+                  <div className="dash-seg">
+                    {([2, 4, 6, 0] as const).map((n) => (
+                      <button key={n} type="button" className={layout.mobile.maxKpis === n ? 'active' : ''} onClick={() => updateMobilePrefs({ maxKpis: n })}>
+                        {n === 0 ? 'Todos' : n}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="dash-pref-row" style={{ flexWrap: 'wrap' }}>
+                  <span>Vista</span>
+                  <div className="dash-seg">
+                    <button type="button" className={layout.mobile.kpiLayout === 'grid2' ? 'active' : ''} onClick={() => updateMobilePrefs({ kpiLayout: 'grid2' })}>2 por fila</button>
+                    <button type="button" className={layout.mobile.kpiLayout === 'list' ? 'active' : ''} onClick={() => updateMobilePrefs({ kpiLayout: 'list' })}>Lista</button>
                   </div>
                 </div>
               </div>
-            );
-          })}
+            </div>
+
+            {catalogByMod.map(([label, list]) => (
+              <div key={label} style={{ display: 'flex', flexDirection: 'column', gap: '.45rem' }}>
+                <div className="dash-pref-label" style={{ color: 'var(--primary-2)', marginBottom: 0 }}>
+                  {label}
+                </div>
+                {list.map((w) => {
+                  const vis = !layout.ocultos.includes(w.id);
+                  const isP = principalWidget?.id === w.id && w.canPrincipal;
+                  const lvl = nivelWidget(w);
+                  return (
+                    <div key={w.id} className="dash-blk-card" style={{ opacity: vis ? 1 : 0.72 }}>
+                      <div className="dash-blk-top">
+                        <div className="dash-blk-name">
+                          <span>{w.icon}</span>
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{w.titulo}</span>
+                          <span className="badge" style={{ flexShrink: 0 }}>{TIER_SHORT[lvl]}</span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={vis}
+                          aria-label={`${vis ? 'Ocultar' : 'Mostrar'} ${w.titulo}`}
+                          className={`dash-switch${vis ? ' on' : ''}`}
+                          onClick={() => toggleTileVis(w.id)}
+                        />
+                      </div>
+                      {vis && (
+                        <div className="dash-blk-actions">
+                          {w.canPrincipal ? (
+                            <button
+                              type="button"
+                              className={`btn btn-xs${isP ? ' btn-primary' : ' btn-ghost'}`}
+                              onClick={() => setPrincipal(w.id)}
+                            >
+                              {isP ? '★ Principal' : '☆ Destacar'}
+                            </button>
+                          ) : (
+                            <span className="muted" style={{ fontSize: '.72rem', alignSelf: 'center' }}>Orden</span>
+                          )}
+                          <button type="button" className="btn btn-xs btn-ghost" onClick={() => moveTile(w.id, -1)} aria-label="Subir">↑ Subir</button>
+                          <button type="button" className="btn btn-xs btn-ghost" onClick={() => moveTile(w.id, 1)} aria-label="Bajar">↓ Bajar</button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+
+          <div className="dash-drawer-foot">
+            <button type="button" className="btn btn-primary" style={{ width: '100%', minHeight: 44, fontSize: '.9rem' }} onClick={() => setCatalogOpen(false)}>
+              ✓ Listo
+            </button>
+          </div>
         </div>
-      )}
-    </>
+      </div>
+    </div>
   );
 }
