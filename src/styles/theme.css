@@ -471,6 +471,40 @@ body.dock-activo .modal.modal-expandido {
   background: var(--bg-2);
 }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes modalBackdropOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes modalPanelIn {
+  from { opacity: 0; transform: translateY(12px) scale(0.975); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes modalPanelOut {
+  from { opacity: 1; transform: translateY(0) scale(1); }
+  to { opacity: 0; transform: translateY(8px) scale(0.985); }
+}
+.modal-backdrop {
+  animation: modalBackdropIn .18s cubic-bezier(.22,1,.36,1) both;
+}
+.modal-backdrop.is-closing {
+  animation: modalBackdropOut .15s ease-in forwards;
+  pointer-events: none;
+}
+.modal {
+  animation: modalPanelIn .22s cubic-bezier(.22,1,.36,1) both;
+}
+.modal.is-closing {
+  animation: modalPanelOut .15s ease-in forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop, .modal-backdrop.is-closing, .modal, .modal.is-closing {
+    animation-duration: .01ms !important;
+  }
+}
 
 /* Barra de pestañas minimizadas (DockMinimizadas): encima de los modales (9000) */
 .dock-min {

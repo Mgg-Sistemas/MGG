@@ -42,6 +42,75 @@
 .compras-ingreso-reintegro .form-row, .compras-resumen-pago .form-row { display:flex; flex-direction:column; gap:.4rem; min-width:0; }
 .compras-ingreso-reintegro .form-grid { gap:1rem; }
 
-.compras-acciones-cabecera { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.4rem; margin-left:auto; }
+.compras-acciones-cabecera { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.45rem; margin-left:auto; }
 .compras-acciones-cabecera .compras-acceso-reintegros { margin:0; }
-.page-head .compras-acciones-cabecera .btn { min-height:32px; height:auto; padding:.3rem .7rem; font-size:.82rem; line-height:1.2; flex:0 0 auto; }
+.page-head .compras-acciones-cabecera .btn { min-height:34px; height:auto; padding:.34rem .78rem; font-size:.82rem; line-height:1.2; flex:0 0 auto; white-space:nowrap; }
+
+/* ── Transición suave sin parpadeo al cambiar pestañas o vistas (Kanban ↔ Lista) ── */
+@keyframes comprasViewIn {
+  from { opacity: 0.72; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.compras-view-enter {
+  animation: comprasViewIn .18s cubic-bezier(.22,1,.36,1) both;
+}
+
+/* ── Skeletons shimmer para carga de Kanban y Lista ── */
+@keyframes comprasShimmer {
+  0% { background-position: -220% 0; }
+  100% { background-position: 220% 0; }
+}
+.compras-skel {
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(255,255,255,0.035) 25%, rgba(255,255,255,0.09) 50%, rgba(255,255,255,0.035) 75%);
+  background-size: 220% 100%;
+  animation: comprasShimmer 1.35s ease-in-out infinite;
+}
+.compras-skel-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: .85rem;
+}
+.compras-skel-col {
+  background: var(--bg-1, rgba(255,255,255,0.02));
+  border: 1px solid var(--border, #39424c);
+  border-radius: 12px;
+  padding: .75rem;
+  display: flex;
+  flex-direction: column;
+  gap: .65rem;
+}
+.compras-skel-card {
+  background: var(--surface, #1d232c);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 10px;
+  padding: .75rem;
+  display: flex;
+  flex-direction: column;
+  gap: .48rem;
+}
+.compras-skel-table {
+  border: 1px solid var(--border, #39424c);
+  border-radius: 12px;
+  padding: .65rem .85rem;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.compras-skel-row {
+  display: grid;
+  grid-template-columns: 110px 1.6fr 1fr 120px 90px;
+  gap: .75rem;
+  align-items: center;
+  padding: .42rem 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+}
+.compras-skel-row:last-child { border-bottom: none; }
+@media (max-width: 720px) {
+  .compras-skel-row { grid-template-columns: 90px 1fr 78px; }
+  .compras-skel-row > :nth-child(3),
+  .compras-skel-row > :nth-child(4) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .compras-view-enter, .compras-skel { animation: none !important; }
+}

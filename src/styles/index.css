@@ -19,3 +19,66 @@ body,
 #root {
   height: 100%;
 }
+
+/* Menú desplegable estándar de acciones (cabeceras y footers de modales) */
+.gt-menu-wrap {
+  position: relative;
+  display: inline-flex;
+}
+@keyframes gtMenuIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.gt-menu-pop {
+  position: absolute;
+  min-width: 225px;
+  max-width: 90vw;
+  background: var(--surface-2, #182232);
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.16));
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: gtMenuIn .14s cubic-bezier(.22,1,.36,1) both;
+}
+.gt-menu-pop.down { top: calc(100% + 6px); }
+.gt-menu-pop.up { bottom: calc(100% + 8px); }
+.gt-menu-pop.left { left: 0; }
+.gt-menu-pop.right { right: 0; }
+.gt-menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  color: var(--text, #f1f5f9);
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: .82rem;
+  font-weight: 500;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+}
+.gt-menu-item:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+.gt-menu-item:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+.gt-menu-item.danger {
+  color: #fca5a5;
+}
+.gt-menu-badge {
+  background: rgba(255, 138, 0, 0.2);
+  color: var(--brand, #ff8a00);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: .72rem;
+  font-weight: 700;
+}

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MAX_MINIMIZADAS, minimizar, moduloActual, quitarMinimizada, ventanaVisible,
@@ -46,12 +46,31 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
   const id = useId();
   const padreOculto = useContext(PadreOculto);
   const [min, setMin] = useState(false);
+  const [cerrando, setCerrando] = useState(false);
   const [expandido, setExpandido] = useState(false);
   const oculto = min || padreOculto;
   const titulo = title?.trim() || 'Ventana';
   const tituloAlMinimizar = useRef(titulo);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const cierreTimerRef = useRef<number | null>(null);
+
+  useEffect(() => () => {
+    if (cierreTimerRef.current != null) window.clearTimeout(cierreTimerRef.current);
+  }, []);
+
+  const cerrarConAnimacion = useCallback(() => {
+    if (cerrando) return;
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      onCloseRef.current();
+      return;
+    }
+    setCerrando(true);
+    cierreTimerRef.current = window.setTimeout(() => {
+      cierreTimerRef.current = null;
+      onCloseRef.current();
+    }, 150);
+  }, [cerrando]);
   // Solo dentro de la app (con un módulo donde dejarla); las confirmaciones chicas no se minimizan.
   const puedeMinimizar = !!onMinimizar || ((minimizable ?? tam !== 'sm') && moduloActual() !== null);
 
@@ -89,8 +108,8 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
 
   return createPortal(
     <PadreOculto.Provider value={oculto}>
-      <div className={`modal-backdrop${className ? ` ${className}-backdrop` : ''}`} style={oculto ? { display: 'none' } : undefined}>
-        <div className={`modal ${compact ? 'modal-compact' : enVentana ? 'modal-en-ventana' : ''} ${sizeClass}${expandido ? ' modal-expandido' : ''}${className ? ` ${className}` : ''}`.trim()} style={style}>
+      <div className={`modal-backdrop${cerrando ? ' is-closing' : ''}${className ? ` ${className}-backdrop` : ''}`} style={oculto ? { display: 'none' } : undefined}>
+        <div className={`modal${cerrando ? ' is-closing' : ''} ${compact ? 'modal-compact' : enVentana ? 'modal-en-ventana' : ''} ${sizeClass}${expandido ? ' modal-expandido' : ''}${className ? ` ${className}` : ''}`.trim()} style={style}>
           <div className="modal-header">
             <h3 style={{ margin: 0 }}>{title ?? ''}</h3>
             <div style={{ display: 'flex', gap: '.35rem' }}>
@@ -106,7 +125,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
               >
                 {expandido ? '❐' : '⛶'}
               </button>
-              <button type="button" className="btn btn-icon btn-ghost" onClick={onClose} title="Cerrar" aria-label="Cerrar">✕</button>
+              <button type="button" className="btn btn-icon btn-ghost" onClick={cerrarConAnimacion} title="Cerrar" aria-label="Cerrar">✕</button>
             </div>
           </div>
           <div className="modal-body">{children}</div>

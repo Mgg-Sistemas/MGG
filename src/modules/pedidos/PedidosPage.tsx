@@ -7,9 +7,11 @@ import { PendientesCotizar } from './PendientesCotizar';
 import { errorMarcasRecepcion, marcaCambio, textoMarcaRecepcion } from './marcaRecibida';
 import type { RecepcionRenglon } from './pedidos.repository';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
+import { MenuAcciones } from '@/shared/ui/MenuAcciones';
+import './compras-listas.css';
 import { errorMotivoCambio, lineaCambioProveedor, lineaReaperturaOc } from './cambioProveedor';
 import { textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
 import { montoFinalOferta } from './score';
@@ -523,6 +525,7 @@ export function PedidosPage() {
   // «Solicitud de Pedido» ve SOLO la pestaña de SP y sus fases; Compras ve todo lo demás.
   const soloSolicitud = isObrero || !can('pedidos', 'lectura');
   const puedeCrearSolicitud = can('pedidos', 'escritura') || can('solicitud_pedido', 'escritura');
+  const navigate = useNavigate();
 
   // Abrir el detalle de una orden desde el buscador global (?detalle=ID).
   const [searchParams, setSearchParams] = useSearchParams();
@@ -835,79 +838,51 @@ export function PedidosPage() {
           {!soloSolicitud && <ReintegrosProveedor canWrite={canManageProcurement} />}
           {!soloSolicitud && <PendientesCotizar />}
           {!soloSolicitud && (
-          <Link to="/app/pedidos/historico" className="btn btn-ghost" title="Ver histórico filtrable de órdenes">
-            ⌕ Histórico
-          </Link>
+            <MenuAcciones
+              label="Reportes"
+              icon="📊"
+              alinear="right"
+              variant="outline"
+              items={[
+                { id: 'hist', label: 'Histórico', icon: '⌕', onClick: () => navigate('/app/pedidos/historico') },
+                { id: 'moldeable', label: 'Reporte dinámico', icon: '📄', onClick: () => setReporteMoldeableOpen(true) },
+              ]}
+            />
           )}
-          {/* Oculto a pedido del usuario:
-          <button
-            className="btn btn-ghost"
-            onClick={() => setPorPagarOpen(true)}
-            title="Ver todo lo pendiente por pagar (OC, servicios, compras/servicios directos) + cuentas a crédito"
-          >
-            💰 Pendientes por pagar
-          </button>
-          */}
-          {!soloSolicitud && (<>
-          
-          <button
-            className="btn btn-ghost"
-            onClick={() => setReporteMoldeableOpen(true)}
-            title="Reporte de compras moldeable: Consolidado, Detallado y Resumen. Rango de fechas, filtros y analítica (gasto por departamento, ítem más comprado, categorías) · PDF, Excel, CSV y WhatsApp"
-          >
-            📄 Reporte
-          </button>
-          
-          </>)}
-          {soloSolicitud ? (
-            puedeCrearSolicitud && (
-              <button className="btn btn-primary" onClick={() => setModal({ kind: 'create' })}>
-                + Nueva solicitud
-              </button>
-            )
-          ) : scope !== 'compra_directa' && scope !== 'oc_lote' && scope !== 'servicio_directo' && (
-            <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setModal({ kind: 'catalogo' })}
-                title="Gestionar las unidades solicitantes"
-              >
-                📒 Categorías
-              </button>
-              {scope === 'servicio' ? (
-                <button
-                  className="btn btn-primary"
-                  onClick={() => setModal({ kind: 'create-servicio' })}
-                >
-                  + Nuevo servicio
-                </button>
-              ) : (
-                <>
-                  {(scope === 'pedidos' || scope === 'oc') && canManageProcurement && (
-                    <button className="btn btn-ghost" onClick={() => setComprasFijasOpen(true)}
-                      title="Compras que se repiten (Mercado y las que configure Compras): se generan con las cantidades de la última vez">
-                      🔁 Compras fijas{fijasQueTocan.length ? ` · ${fijasQueTocan.length}` : ''}
-                    </button>
-                  )}
-                  {/* 12-11-2026: con la compra fija Mercado, este botón sobra (se genera desde 🔁 Compras fijas). */}
-                  {scope === 'pedidos' && !plantillaMercado && (
-                    <button
-                      className="btn btn-ghost"
-                      onClick={() => setModal({ kind: 'mercado' })}
-                      title="Solicitud de Mercado: víveres y art. de limpieza para la cocina (urgente)"
-                    >
-                      🛒 Solicitud de Mercado
-                    </button>
-                  )}
-                  <button
-                    className="btn btn-primary"
-                    onClick={() => setModal({ kind: 'create' })}
-                  >
-                    + Nueva orden
-                  </button>
-                </>
-              )}
-            </>
+          {!soloSolicitud && scope !== 'compra_directa' && scope !== 'oc_lote' && scope !== 'servicio_directo' && (
+            <MenuAcciones
+              label="Gestión"
+              icon="⚙️"
+              badge={fijasQueTocan.length || null}
+              alinear="right"
+              variant="outline"
+              items={[
+                { id: 'cat', label: 'Categorías', icon: '📒', onClick: () => setModal({ kind: 'catalogo' }) },
+                ...((scope === 'pedidos' || scope === 'oc') && canManageProcurement
+                  ? [{ id: 'fijas', label: 'Compras fijas', icon: '🔁', badge: fijasQueTocan.length || null, onClick: () => setComprasFijasOpen(true) }]
+                  : []),
+                ...(scope === 'pedidos' && !plantillaMercado
+                  ? [{ id: 'mercado', label: 'Solicitud de Mercado', icon: '🛒', onClick: () => setModal({ kind: 'mercado' }) }]
+                  : []),
+              ]}
+            />
+          )}
+          {!soloSolicitud && scope === 'servicio' && (
+            <button
+              className="btn btn-primary"
+              onClick={() => setModal({ kind: 'create-servicio' })}
+            >
+              + Nuevo servicio
+            </button>
+          )}
+          {puedeCrearSolicitud && scope === 'pedidos' && (
+            <button
+              className="btn btn-primary"
+              onClick={() => setModal({ kind: 'create' })}
+              title="Iniciar una Solicitud de Pedido (flujo SP → aprobación → cotización → OC)"
+            >
+              + Nueva SP
+            </button>
           )}
         </div>
       </div>
@@ -1087,33 +1062,64 @@ export function PedidosPage() {
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando órdenes..." icon="◔" />
-      ) : viewMode === 'kanban' ? (
-        <KanbanBoard
-          ordenes={filteredOrdenes}
-          proveedorMap={proveedorMap}
-          personaMap={personaMap}
-          canManageProcurement={canManageProcurement}
-          cols={kanbanCols}
-          columnaDe={scope === 'oc' ? columnaOc : scope === 'servicio' ? columnaServicio : undefined}
-          onOpen={openDetail}
-          onVerWhatsappRetiro={abrirWhatsappRetiro}
-          noLeidos={noLeidos}
-          // En Órdenes de Compra el tablero muestra hasta 10 por columna (el resto se ve en el
-          // Histórico); «Pendiente (cargar ofertas)» queda SIN límite para no ocultar lo que falta cotizar.
-          maxPorColumna={scope === 'oc' ? 10 : undefined}
-          columnasSinLimite={scope === 'oc' ? ['aprobada', 'por_retirar'] : undefined}
-        />
+        viewMode === 'kanban' ? (
+          <div className="compras-skel-board" aria-label="Cargando órdenes">
+            {[0, 1, 2, 3].map((col) => (
+              <div key={col} className="compras-skel-col">
+                <div className="compras-skel" style={{ height: 18, width: '58%' }} />
+                {[0, 1, 2].slice(0, col % 2 === 0 ? 3 : 2).map((card) => (
+                  <div key={card} className="compras-skel-card">
+                    <div className="compras-skel" style={{ height: 13, width: '44%' }} />
+                    <div className="compras-skel" style={{ height: 16, width: '86%' }} />
+                    <div className="compras-skel" style={{ height: 11, width: '62%' }} />
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="compras-skel-table" aria-label="Cargando lista de órdenes">
+            {[0, 1, 2, 3, 4, 5].map((r) => (
+              <div key={r} className="compras-skel-row">
+                <div className="compras-skel" style={{ height: 14, width: '82%' }} />
+                <div className="compras-skel" style={{ height: 14, width: '74%' }} />
+                <div className="compras-skel" style={{ height: 14, width: '64%' }} />
+                <div className="compras-skel" style={{ height: 14, width: '70%' }} />
+                <div className="compras-skel" style={{ height: 22, width: '88%', borderRadius: 99 }} />
+              </div>
+            ))}
+          </div>
+        )
       ) : (
-        <OrdenesTable
-          ordenes={filteredOrdenes}
-          proveedorMap={proveedorMap}
-          personaMap={personaMap}
-          canManageProcurement={canManageProcurement}
-          noLeidos={noLeidos}
-          onView={(id) => setModal({ kind: 'detail', ordenId: id })}
-          onApprove={(o) => setModal({ kind: 'approve', orden: o })}
-        />
+        <div key={`${scope}-${viewMode}`} className="compras-view-enter">
+          {viewMode === 'kanban' ? (
+            <KanbanBoard
+              ordenes={filteredOrdenes}
+              proveedorMap={proveedorMap}
+              personaMap={personaMap}
+              canManageProcurement={canManageProcurement}
+              cols={kanbanCols}
+              columnaDe={scope === 'oc' ? columnaOc : scope === 'servicio' ? columnaServicio : undefined}
+              onOpen={openDetail}
+              onVerWhatsappRetiro={abrirWhatsappRetiro}
+              noLeidos={noLeidos}
+              // En Órdenes de Compra el tablero muestra hasta 10 por columna (el resto se ve en el
+              // Histórico); «Pendiente (cargar ofertas)» queda SIN límite para no ocultar lo que falta cotizar.
+              maxPorColumna={scope === 'oc' ? 10 : undefined}
+              columnasSinLimite={scope === 'oc' ? ['aprobada', 'por_retirar'] : undefined}
+            />
+          ) : (
+            <OrdenesTable
+              ordenes={filteredOrdenes}
+              proveedorMap={proveedorMap}
+              personaMap={personaMap}
+              canManageProcurement={canManageProcurement}
+              noLeidos={noLeidos}
+              onView={(id) => setModal({ kind: 'detail', ordenId: id })}
+              onApprove={(o) => setModal({ kind: 'approve', orden: o })}
+            />
+          )}
+        </div>
       )}
       </>
       )}
