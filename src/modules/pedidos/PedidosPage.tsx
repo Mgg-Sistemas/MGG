@@ -252,6 +252,10 @@ function columnaOc(o: Orden): ColumnaKanban {
   }
 }
 
+function columnaServicio(o: Orden): ColumnaKanban {
+  return o.estado === 'anulada' ? 'cancelada' : o.estado;
+}
+
 const KANBAN_COLS_OC:{ key: ColumnaKanban; label: string }[] = [
   { key: 'aprobada', label: 'Pendiente por cargar ofertas' },   // OP aprobada → cargar cotizaciones
   { key: 'oc_creada', label: 'Pendientes por aprobar' },        // oferta elegida → espera al Gerente
@@ -707,7 +711,8 @@ export function PedidosPage() {
     // El filtro de estado vale en Lista Y en Kanban (17-10-2026: antes en Kanban estaba
     // deshabilitado y la administradora lo reportó como «no funciona»); en Kanban deja solo esa columna.
     const porEstado = ordenesDePestana.filter((o) => !filterEstado || o.estado === filterEstado
-      || (scope === 'oc' && columnaOc(o) === filterEstado));
+      || (scope === 'oc' && columnaOc(o) === filterEstado)
+      || (scope === 'servicio' && columnaServicio(o) === filterEstado));
     // Buscador ampliado (16-10-2026): por cualquier dato de la orden (código, proveedor,
     // solicitante, renglones, estado, monto, fecha, método de pago, quién la hizo…) y el
     // filtro «Realizada por». Ver buscarOrdenes.ts.
@@ -1071,7 +1076,7 @@ export function PedidosPage() {
           personaMap={personaMap}
           canManageProcurement={canManageProcurement}
           cols={kanbanCols}
-          columnaDe={scope === 'oc' ? columnaOc : undefined}
+          columnaDe={scope === 'oc' ? columnaOc : scope === 'servicio' ? columnaServicio : undefined}
           onOpen={openDetail}
           onVerWhatsappRetiro={abrirWhatsappRetiro}
           noLeidos={noLeidos}
