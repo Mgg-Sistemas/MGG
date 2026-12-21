@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { TasaHoy } from '@/shared/lib/types';
 import { useRealtime } from '@/shared/lib/useRealtime';
-import { bustTasasCache, getTasaHoy, getTasasMercado, refrescarBinanceSiVencido, refrescarTasasSiVencido, type TasasMercado } from './tasas.repository';
+import { bustTasasCache, getEuroBcvVigente, getTasaHoy, getTasasMercado, refrescarBinanceSiVencido, refrescarTasasSiVencido, type TasasMercado } from './tasas.repository';
 import { HistorialTasasModal } from './HistorialTasasModal';
 
 /** Tasa (Bs por unidad) con 2 decimales, es-VE. */
@@ -21,10 +21,12 @@ function fechaCorta(iso: string | null): string {
 /** Chip de tasas BCV (USD/EUR del día) en el navbar. Clic → Historial de Tasas. */
 export function TasaChip() {
   const [tasa, setTasa] = useState<TasaHoy | null>(null);
+  const [euroBcv, setEuroBcv] = useState<number | null>(null);
   const [mercado, setMercado] = useState<TasasMercado | null>(null);
   const [open, setOpen] = useState(false);
 
   const cargar = useCallback(() => {
+    getEuroBcvVigente().then(setEuroBcv).catch(() => { /* conserva el último valor oficial visible */ });
     getTasaHoy().then(setTasa).catch(() => { /* offline / sin desplegar */ });
     getTasasMercado().then(setMercado).catch(() => { /* sin función desplegada */ });
   }, []);
@@ -89,7 +91,7 @@ export function TasaChip() {
       >
         <span style={{ color: 'var(--brand, #ff8a00)', fontWeight: 700 }}>BCV</span>
         <span className="mono">$ {r2(tasa.usd)}</span>
-        {tasa.eur != null && <span className="mono tc-eur">€ {r2(tasa.eur)}</span>}
+        {euroBcv != null && <span className="mono tc-eur">€ {r2(euroBcv)}</span>}
         {binance != null && (
           <>
             <span className="tc-sep" style={{ opacity: .35 }}>·</span>

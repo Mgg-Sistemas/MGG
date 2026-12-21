@@ -100,6 +100,16 @@ export async function getTasaHoy(): Promise<TasaHoy> {
   return val;
 }
 
+/** Último euro oficial disponible para la fecha efectiva del BCV. */
+export async function getEuroBcvVigente(): Promise<number | null> {
+  const fecha = infoDiaBancario(hoyVE()).fechaEfectivaBcv;
+  const { data, error } = await supabase.from('tasa_cambio')
+    .select('tasa').eq('moneda', 'EUR').eq('fuente', 'bcv')
+    .lte('fecha', fecha).order('fecha', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  return data ? Number(data.tasa) : null;
+}
+
 async function _resolverTasaHoy(): Promise<TasaHoy> {
   const hoy = hoyVE();
   const info = infoDiaBancario(hoy);
@@ -538,6 +548,17 @@ export async function refrescarBinanceP2P(force = true): Promise<Binance3> {
 
 /** Últimas 3 tasas Binance guardadas (compra/venta/promedio). La manual vigente manda sobre la API. */
 export async function getBinance3(): Promise<Binance3> {
+  const { data: compartida } = await supabase.from('binance_turno_v2')
+    .select('tasa,buy,sell,at').order('fecha', { ascending: false })
+    .order('hora', { ascending: false }).limit(1).maybeSingle();
+  if (compartida) {
+    return {
+      buy: compartida.buy == null ? null : Number(compartida.buy),
+      sell: compartida.sell == null ? null : Number(compartida.sell),
+      promedio: Number(compartida.tasa),
+      at: compartida.at,
+    };
+  }
   const [{ data }, manualUsdt] = await Promise.all([
     supabase
       .from('tasa_snapshot')
@@ -613,16 +634,13 @@ export async function getTasasMercado(): Promise<TasasMercado> {
 }
 
 async function _resolverTasasMercado(): Promise<TasasMercado> {
-  // USDT/VES: el promedio Binance vive en `tasa_snapshot` (USDT_VES) y es la MISMA
-  // fuente que muestra el modal "Tasas Binance"; se prefiere por encima de la fila
-  // de `tasa_cambio` (que puede quedar vieja) para que el navbar y el modal coincidan.
-  const [bcv, usdtSnap, usdtCambio, cop] = await Promise.all([
+  const [bcv, binance, usdtDia, cop] = await Promise.all([
     getTasaHoy().catch(() => ({ usd: null, eur: null, fecha: null } as TasaHoy)),
-    ultimoSnapshot('USDT_VES'),
+    getBinance3(),
     ultimaTasaMoneda('USDT'),
     ultimaTasaMoneda('COP'),
   ]);
-  let usdtVes = usdtCambio?.fuente === 'manual' ? usdtCambio.tasa : (usdtSnap?.tasa ?? usdtCambio?.tasa ?? null);
+  let usdtVes = binance.promedio ?? usdtDia?.tasa ?? null;
   if (usdtVes == null) {
     try { usdtVes = (await refrescarBinanceP2P()).promedio; } catch { /* sin función desplegada */ }
   }
@@ -634,7 +652,7 @@ async function _resolverTasasMercado(): Promise<TasasMercado> {
     bcvUsd: bcv.usd,
     usdtVes,
     copUsd,
-    fecha: bcv.fecha ?? usdtCambio?.fecha ?? cop?.fecha ?? null,
+    fecha: bcv.fecha ?? usdtDia?.fecha ?? cop?.fecha ?? null,
   };
 }
 
