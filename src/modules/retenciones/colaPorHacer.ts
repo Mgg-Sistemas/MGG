@@ -471,12 +471,14 @@ export interface OrigenSeleccionableRegistro {
 export function desglosarColaParaRegistro(
   cola: ItemColaPorHacer[],
   directosExtra?: Map<string, DatosDirectoExtra>,
+  pendientesOrdenes?: RetencionItem[],
 ): {
   comprasYServicios: OrigenSeleccionableRegistro[];
   buzon: FacturaBuzon[];
 } {
   const comprasYServicios: OrigenSeleccionableRegistro[] = [];
   const buzon: FacturaBuzon[] = [];
+  const ocIdsCubiertas = new Set<string>();
 
   for (const item of cola) {
     if (item.origen === 'buzon') {
@@ -492,6 +494,7 @@ export function desglosarColaParaRegistro(
       ? rawFc.origen.id
       : rawOrd?.orden.id ?? '';
     if (!docId) continue;
+    if (docKind === 'oc') ocIdsCubiertas.add(docId);
     const extra = docKind !== 'oc' ? directosExtra?.get(docId) : undefined;
     const archivoOrden = rawOrd ? resolverArchivoFacturaOrden(rawOrd.orden) : null;
     const etiquetaTipo = docKind === 'servicio_directo'
@@ -519,6 +522,36 @@ export function desglosarColaParaRegistro(
       impuestosPendientes: item.impuestosPendientes,
       ordenItem: rawOrd,
       facturaOrigen: rawFc,
+    });
+  }
+
+  // Órdenes con comprobante_tipo='factura' aún sin archivo de factura adjunto (ej. solo pago de Tesorería):
+  // no entran a la cola «Por hacer» pero sí deben poder seleccionarse en el modal para adjuntarles la factura ahí mismo.
+  for (const item of pendientesOrdenes ?? []) {
+    const o = item?.orden;
+    if (!o?.id || ocIdsCubiertas.has(o.id)) continue;
+    if (ESTADOS_NUNCA_RETENCION.includes(o.estado) || o.retencion_finalizada) continue;
+    ocIdsCubiertas.add(o.id);
+    const archivoOrden = resolverArchivoFacturaOrden(o);
+    comprasYServicios.push({
+      id: `orden-${o.id}`,
+      docKind: 'oc',
+      docId: o.id,
+      adjuntoId: null,
+      codigo: o.oc_codigo ?? o.codigo,
+      etiquetaTipo: 'OC',
+      proveedorId: o.proveedor_id ?? null,
+      proveedorNombre: item.proveedorNombre || 'Proveedor por definir',
+      proveedorRif: null,
+      fecha: (o.metodo_pago_en ?? o.created_at ?? '').slice(0, 10) || null,
+      moneda: o.total_moneda === 'Bs' ? 'Bs' : 'USD',
+      total: Number(o.total) || 0,
+      ivaMonto: Number(o.iva_monto) || 0,
+      archivoNombre: archivoOrden?.nombre || 'Sin factura adjunta (cargar aquí)',
+      archivoBucket: archivoOrden?.bucket ?? null,
+      archivoPath: archivoOrden?.path ?? null,
+      impuestosPendientes: ['iva', 'islr', 'municipal'],
+      ordenItem: item,
     });
   }
 

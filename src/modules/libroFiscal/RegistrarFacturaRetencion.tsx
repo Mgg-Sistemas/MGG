@@ -189,7 +189,7 @@ const nuevaLinea = (over: Partial<LineaUI> = {}): LineaUI => ({
 // esManual…) se deja intacto a propósito: «recibida» sigue existiendo para ventas.
 const OFRECER_DIRECCION: boolean = false;
 
-export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra, buzonActivo = true }: {
+export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, onClose, onHecho, proveedorIdsPendientes, impuestosActivos, fichasImpuesto, empresaId = null, empresaFicha = null, colaPendientes, directosExtra, pendientesOrdenes, buzonActivo = true }: {
   semilla?: SemillaFactura;
   /** En una practicada, solo se ofrecen los proveedores con retenciones por realizar (si se pasa). */
   proveedorIdsPendientes?: Set<string>;
@@ -209,6 +209,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   colaPendientes?: ItemColaPorHacer[];
   /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
   directosExtra?: Map<string, DatosDirectoExtra>;
+  /** Órdenes pendientes de retención (incluye las que aún no tienen factura adjunta en Compras). */
+  pendientesOrdenes?: RetencionItem[];
   /** Si el Buzón Móvil / Vista teléfono está activado en Parámetros. */
   buzonActivo?: boolean;
 }) {
@@ -333,6 +335,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [empresaFicha, buzonHabilitado, modoOrigen]);
   const [fallbackCola, setFallbackCola] = useState<ItemColaPorHacer[]>([]);
   const [fallbackDirectos, setFallbackDirectos] = useState<Map<string, DatosDirectoExtra>>(new Map());
+  const [fallbackPendientes, setFallbackPendientes] = useState<RetencionItem[]>([]);
   const [origenSeleccionadoId, setOrigenSeleccionadoId] = useState<string>(s.docKind === 'oc' && s.docId ? s.docId : '');
   const [buzonSeleccionadaId, setBuzonSeleccionadaId] = useState<string>(s.buzonId ?? '');
   const [confirmoFueraSistema, setConfirmoFueraSistema] = useState(false);
@@ -483,6 +486,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             impuestosActivos: impuestosActivos?.claves ?? null,
           });
           setFallbackDirectos(directos);
+          setFallbackPendientes(pend);
           setFallbackCola(cola);
 
           if (s.docKind === 'oc' && s.docId) {
@@ -504,8 +508,8 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [colaPendientes, direccion, empresaId, esPrincipalRegistro, configBase.estadosKanbanRetencion, impuestosActivos]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { comprasYServicios, buzon: buzonPendientes } = useMemo(
-    () => desglosarColaParaRegistro(colaPendientes ?? fallbackCola, directosExtra ?? fallbackDirectos),
-    [colaPendientes, fallbackCola, directosExtra, fallbackDirectos],
+    () => desglosarColaParaRegistro(colaPendientes ?? fallbackCola, directosExtra ?? fallbackDirectos, pendientesOrdenes ?? fallbackPendientes),
+    [colaPendientes, fallbackCola, directosExtra, fallbackDirectos, pendientesOrdenes, fallbackPendientes],
   );
 
   useEffect(() => {

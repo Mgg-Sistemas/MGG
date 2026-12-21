@@ -25,6 +25,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Modal } from '@/shared/ui/Modal';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { mensajeRetencion, datosMensajeDeRetenciones } from '@/modules/retenciones/mensajeRetencion';
+import type { RetencionItem } from '@/modules/retenciones/retenciones.repository';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
 import { notify } from '@/shared/lib/notify';
@@ -173,7 +174,7 @@ export interface FocoLibro {
   titulo?: string;
 }
 
-export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null, colaPendientes, directosExtra, onRegistrarBuzon }: {
+export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, actor, actorName, vistaInicial = 'factura', empresaId = null, empresaFicha = null, foco = null, colaPendientes, directosExtra, pendientesOrdenes, onRegistrarBuzon }: {
   reportesEnPestana?: boolean;
   canWrite?: boolean; actor: string; actorName: string | null; vistaInicial?: VistaLibro;
   /** Foco opcional desde la cola de Retenciones. null = apertura normal del libro. */
@@ -187,6 +188,8 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
   colaPendientes?: ItemColaPorHacer[];
   /** Datos de compras y servicios directos para prellenar desde el selector unificado. */
   directosExtra?: Map<string, DatosDirectoExtra>;
+  /** Órdenes pendientes de retención (incluye las que aún no tienen factura adjunta en Compras). */
+  pendientesOrdenes?: RetencionItem[];
 }) {
   const { can } = usePermissions();
   // Abrir el documento de origen en Pedidos: Impuestos conserva `pedidos` (base).
@@ -1728,7 +1731,7 @@ export function LibroFiscalView({ reportesEnPestana = false, canWrite = true, ac
 
       {facturaVarias && (
         <RegistrarFacturaRetencion actor={actor} actorName={actorName} impuestosActivos={impuestosActivos} fichasImpuesto={fichasImpuesto} empresaId={empresaId} empresaFicha={empresaFicha}
-          colaPendientes={colaPendientes} directosExtra={directosExtra} buzonActivo={config.buzonActivo !== false}
+          colaPendientes={colaPendientes} directosExtra={directosExtra} pendientesOrdenes={pendientesOrdenes} buzonActivo={config.buzonActivo !== false}
           semilla={retenerSobre ? { documento: retenerSobre, adjunto: retenerSobreAdjunto } : semillaCompra}
           onClose={() => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); }}
           onHecho={async () => { setFacturaVarias(false); setRetenerSobre(null); setRetenerSobreAdjunto(null); setSemillaCompra(undefined); await reload().catch(() => { /* se reintenta al filtrar */ }); }} />

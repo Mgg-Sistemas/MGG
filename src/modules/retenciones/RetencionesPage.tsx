@@ -685,6 +685,7 @@ export function RetencionesPage() {
           onRegistrarBuzon={abrirDesdeBuzon}
           colaPendientes={colaPorHacer}
           directosExtra={directosExtra}
+          pendientesOrdenes={pendientes}
         />
       )}
 
@@ -948,6 +949,7 @@ export function RetencionesPage() {
           empresaFicha={buzonEnRegistro ? fichaDeBuzon(buzonEnRegistro.empresaId) : empresaFicha}
           colaPendientes={colaPorHacer}
           directosExtra={directosExtra}
+          pendientesOrdenes={pendientes}
           buzonActivo={configFiscal.buzonActivo !== false}
           onClose={() => { setRegistrarFactura(null); setBuzonEnRegistro(null); }}
           onHecho={async () => {
