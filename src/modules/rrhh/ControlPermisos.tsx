@@ -165,7 +165,10 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
         </div>
       )}
       {reporteAbierto && (
-        <Suspense fallback={<p role="status" className="muted">Abriendo reporte de permisos…</p>}>
+        <Suspense fallback={<Modal title="📊 Reporte dinámico de permisos" size="lg" onClose={() => setReporteAbierto(false)}>
+          <CargaModulo tipo="formulario" etiqueta="Abriendo reporte de permisos…" />
+          <CargaModulo tipo="tabla" etiqueta="Cargando vista previa de permisos…" />
+        </Modal>}>
           <ReportePermisosModal empresa={empresa} eventos={permisos} personal={personal} anios={anios} anioInicial={anio}
             onClose={() => setReporteAbierto(false)} />
         </Suspense>

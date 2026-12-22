@@ -224,7 +224,7 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
           <div className="muted" style={{ fontSize: '.8rem' }}>
-            {cargando ? <CargaEnLinea etiqueta={"Cargando datos de casiterita…"} /> : `${totales.registros} registro(s) · ${fmtNum(totales.pesoCasiteritaKg)} Kg Casiterita`}
+            {cargando ? <CargaEnLinea etiqueta={"Cargando datos de casiterita…"} /> : datos && `${totales.registros} registro(s) · ${fmtNum(totales.pesoCasiteritaKg)} Kg Casiterita`}
           </div>
           <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
@@ -246,7 +246,7 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
               const cnt = datos?.porAmbito[a.id]?.length ?? 0;
               return (
                 <button key={a.id} type="button" className={`btn btn-xs ${ambito === a.id ? 'btn-primary' : 'btn-ghost'}`} onClick={() => cambiarAmbito(a.id)}>
-                  {a.icon} {a.label} <span style={{ opacity: 0.78 }}>({cnt})</span>
+                  {a.icon} {a.label} {cargando ? <CargaEnLinea etiqueta="Cargando registros del ámbito…" /> : datos && <span style={{ opacity: 0.78 }}>({cnt})</span>}
                 </button>
               );
             })}
@@ -258,10 +258,10 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
 
         {/* 2. KPIs dinámicos en vivo */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.5rem' }}>
-          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>REGISTROS</div><strong style={{ fontSize: '1.05rem' }}>{totales.registros}</strong><div className="muted" style={{ fontSize: '.7rem' }}>{grupos.length} grupo(s)</div></div>
-          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PESO NETO</div><strong className="mono" style={{ fontSize: '1.05rem' }}>{fmtNum(totales.pesoNetoKg)} Kg</strong>{totales.taraKg !== 0 && <div className="muted" style={{ fontSize: '.7rem' }}>Tara: {fmtNum(totales.taraKg)} Kg</div>}</div>
-          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PESO CASITERITA</div><strong className="mono" style={{ fontSize: '1.05rem', color: 'var(--primary, #f97316)' }}>{fmtNum(totales.pesoCasiteritaKg)} Kg</strong>{totales.tenorPromPonderadoPct != null && <div className="muted" style={{ fontSize: '.7rem' }}>Tenor Sn prom: {fmtNum(totales.tenorPromPonderadoPct)} %</div>}</div>
-          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PURO SN / VALOR</div><strong className="mono" style={{ fontSize: '1.05rem', color: '#22c55e' }}>{totales.valorUsd > 0 ? fmtUsd(totales.valorUsd) : `${fmtNum(totales.pesoPuroSnKg)} Kg Sn`}</strong>{totales.pesoPuroSnKg > 0 && totales.valorUsd > 0 && <div className="muted" style={{ fontSize: '.7rem' }}>{fmtNum(totales.pesoPuroSnKg)} Kg Sn puro</div>}</div>
+          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>REGISTROS</div><strong style={{ fontSize: '1.05rem' }}>{cargando ? <CargaEnLinea etiqueta="Cargando total de registros…" /> : datos ? totales.registros : '—'}</strong>{!cargando && datos && <div className="muted" style={{ fontSize: '.7rem' }}>{grupos.length} grupo(s)</div>}</div>
+          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PESO NETO</div><strong className="mono" style={{ fontSize: '1.05rem' }}>{cargando ? <CargaEnLinea etiqueta="Cargando peso neto…" /> : datos ? `${fmtNum(totales.pesoNetoKg)} Kg` : '—'}</strong>{totales.taraKg !== 0 && <div className="muted" style={{ fontSize: '.7rem' }}>Tara: {fmtNum(totales.taraKg)} Kg</div>}</div>
+          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PESO CASITERITA</div><strong className="mono" style={{ fontSize: '1.05rem', color: 'var(--primary, #f97316)' }}>{cargando ? <CargaEnLinea etiqueta="Cargando peso de casiterita…" /> : datos ? `${fmtNum(totales.pesoCasiteritaKg)} Kg` : '—'}</strong>{totales.tenorPromPonderadoPct != null && <div className="muted" style={{ fontSize: '.7rem' }}>Tenor Sn prom: {fmtNum(totales.tenorPromPonderadoPct)} %</div>}</div>
+          <div style={surf2}><div className="muted" style={{ fontSize: '.72rem' }}>PURO SN / VALOR</div><strong className="mono" style={{ fontSize: '1.05rem', color: '#22c55e' }}>{cargando ? <CargaEnLinea etiqueta="Cargando valor y peso de estaño…" /> : datos ? (totales.valorUsd > 0 ? fmtUsd(totales.valorUsd) : `${fmtNum(totales.pesoPuroSnKg)} Kg Sn`) : '—'}</strong>{totales.pesoPuroSnKg > 0 && totales.valorUsd > 0 && <div className="muted" style={{ fontSize: '.7rem' }}>{fmtNum(totales.pesoPuroSnKg)} Kg Sn puro</div>}</div>
         </div>
 
         {verWhatsapp && (
@@ -333,10 +333,11 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
               </button>
             ))}
           </div>
-          {seccionFiltro === 'recepciones' && renderPills(catalogos.recepciones, recepcionesSel, setRecepcionesSel, 'Sin recepciones.')}
-          {seccionFiltro === 'aliados' && renderPills(catalogos.aliados, aliadosSel, setAliadosSel, 'Sin aliados.')}
-          {seccionFiltro === 'estados' && renderPills(catalogos.estados, estadosSel, setEstadosSel, 'Sin estados.')}
-          {seccionFiltro === 'categorias' && renderPills(catalogos.categorias, categoriasSel, setCategoriasSel, 'Sin categorías.')}
+          {cargando && <CargaEnLinea etiqueta="Cargando opciones de filtro…" />}
+          {!cargando && datos && seccionFiltro === 'recepciones' && renderPills(catalogos.recepciones, recepcionesSel, setRecepcionesSel, 'Sin recepciones.')}
+          {!cargando && datos && seccionFiltro === 'aliados' && renderPills(catalogos.aliados, aliadosSel, setAliadosSel, 'Sin aliados.')}
+          {!cargando && datos && seccionFiltro === 'estados' && renderPills(catalogos.estados, estadosSel, setEstadosSel, 'Sin estados.')}
+          {!cargando && datos && seccionFiltro === 'categorias' && renderPills(catalogos.categorias, categoriasSel, setCategoriasSel, 'Sin categorías.')}
         </div>
 
         {/* 6. Selector dinámico de columnas */}
@@ -365,10 +366,12 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
         {/* 7. Vista previa en vivo */}
         <div style={surf2}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.4rem' }}>
-            <span style={tituloSec}>👁 Vista previa en vivo ({filtradas.length} registro(s))</span>
+            <span style={tituloSec}>👁 Vista previa en vivo{!cargando && datos && ` (${filtradas.length} registro(s))`}</span>
           </div>
           {cargando ? (
             <CargaModulo tipo={formato === 'tabla' ? 'tabla' : 'tarjetas'} etiqueta="Cargando datos…" />
+          ) : !datos ? (
+            <p role="alert">No se pudieron cargar los datos del reporte.</p>
           ) : !filtradas.length ? (
             <p className="muted" style={{ margin: 0, fontSize: '.8rem' }}>Sin registros para este ámbito o filtros. Prueba seleccionar «Todo» en fechas o cambiar de ámbito.</p>
           ) : (

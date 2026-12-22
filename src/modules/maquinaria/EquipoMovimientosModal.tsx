@@ -5,6 +5,7 @@ import { lecturaVigenteEquipo, listOrdenesServicio, ultimoSurtidoEquipo, type Or
 import { avisoDeEquipo } from './avisoEquipo';
 import { ORDEN_ESTADOS, etiquetaServicio } from './flota';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -290,7 +291,7 @@ export function EquipoMovimientosModal({ equipo, onClose }: { equipo: Maquinaria
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => rangoRapido('mes')}>Este mes</button>
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => rangoRapido('30d')}>Últimos 30 días</button>
         {(desde || hasta) && <button className="btn btn-sm btn-ghost" onClick={() => { setDesde(''); setHasta(''); }}>✕ Fechas</button>}
-        <span className="muted" style={{ fontSize: '.78rem', marginLeft: 'auto' }}>{rowsFiltradas.length} movimiento(s){loading ? ' · cargando…' : ''}</span>
+        <span className="muted" style={{ fontSize: '.78rem', marginLeft: 'auto' }}>{loading ? <CargaEnLinea etiqueta="Cargando movimientos de bitácora…" /> : !errorCarga && `${rowsFiltradas.length} movimiento(s)`}</span>
       </div>
 
       <div className="form-grid">
@@ -316,7 +317,7 @@ export function EquipoMovimientosModal({ equipo, onClose }: { equipo: Maquinaria
         <button type="button" className={`btn btn-${formato === 'ficha' ? 'primary' : 'ghost'}`} aria-pressed={formato === 'ficha'} onClick={() => setFormato('ficha')}>Ficha técnica</button>
       </div>
       {errorCarga && <div role="alert" className="card">No se pudo cargar la bitácora o las órdenes del equipo. <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {whatsapp && <CompartirWhatsapp texto={[`*Bitácora · ${equipo.equipo}*`, filtros, ...rowsFiltradas.map((r) => `🔧 ${fmtDate(diaReporte(r.fecha))} · ${r.tipo} · ${r.detalle}${r.repuesto ? ' · ' + r.repuesto : ''}`)].join('\n')} />}
+      {whatsapp && !loading && !errorCarga && <CompartirWhatsapp texto={[`*Bitácora · ${equipo.equipo}*`, filtros, ...rowsFiltradas.map((r) => `🔧 ${fmtDate(diaReporte(r.fecha))} · ${r.tipo} · ${r.detalle}${r.repuesto ? ' · ' + r.repuesto : ''}`)].join('\n')} />}
       {formato === 'ficha' && <div className="card">
         <h3>Datos del equipo</h3>
         <dl className="form-grid">
@@ -331,7 +332,7 @@ export function EquipoMovimientosModal({ equipo, onClose }: { equipo: Maquinaria
         <div className="muted" style={{ fontSize: '.74rem', marginBottom: '.4rem' }}>
           QUÉ CONSUME ESTE EQUIPO · repuestos declarados en sus servicios
         </div>
-        {!consumo.length ? (
+        {loading ? <CargaModulo tipo="tabla" etiqueta="Cargando consumo del equipo…" /> : errorCarga ? null : !consumo.length ? (
           <div className="muted" style={{ fontSize: '.8rem' }}>
             Todavía ningún servicio de este equipo declaró qué repuesto del inventario llevó.
             {sinDeclarar > 0 && <> Hay <strong>{sinDeclarar}</strong> servicio(s) sin contestar esa pregunta.</>}
@@ -372,7 +373,8 @@ export function EquipoMovimientosModal({ equipo, onClose }: { equipo: Maquinaria
         )}
       </div>
 
-      {formato === 'tabla' ? <div className="table-wrap" style={{ maxHeight: 460, overflow: 'auto' }}>
+      {loading ? <CargaModulo tipo={formato === 'tabla' ? 'tabla' : 'tarjetas'} etiqueta="Cargando reporte de bitácora…" />
+      : errorCarga ? null : formato === 'tabla' ? <div className="table-wrap" style={{ maxHeight: 460, overflow: 'auto' }}>
         <table className="table" style={{ fontSize: '.82rem' }}>
           <thead><tr><th>Fecha</th><th>Origen</th><th>Tipo</th><th>Detalle / consumo</th><th>Repuesto</th></tr></thead>
           <tbody>

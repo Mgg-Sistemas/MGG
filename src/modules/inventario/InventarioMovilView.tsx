@@ -227,6 +227,12 @@ export function InventarioMovilView() {
   const prodActual = elegido ? productos.find((p) => p.id === elegido.id) ?? elegido : null;
 
   function elegirAlmacen(n: string) {
+    if (n !== sel) {
+      ++turno.current;
+      setLoading(true);
+      setProductos([]);
+      setPorRetornar([]);
+    }
     setSel(n); guardarAlmacen(n);
     setPaso('inicio'); setElegido(null); setBusca('');
   }
