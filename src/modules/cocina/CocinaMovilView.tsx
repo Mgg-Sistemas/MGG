@@ -13,7 +13,7 @@
    instante en la PC (realtime), donde lo verifica y lo corrige.
    ============================================================ */
 import { CargaModulo } from '@/shared/ui/CargaModulo';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -64,6 +64,9 @@ export function CocinaMovilView() {
   const [comidas, setComidas] = useState<CocinaComida[]>([]);
   const [fotos, setFotos] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
+  const [cocinaLeida, setCocinaLeida] = useState<string | null>(null);
+  const [errorComidas, setErrorComidas] = useState<string | null>(null);
+  const turnoComidas = useRef(0);
   const [form, setForm] = useState<{ tipo: TipoComida; comida: CocinaComida | null } | null>(null);
   const [detalleId, setDetalleId] = useState<string | null>(null);
 
@@ -74,11 +77,20 @@ export function CocinaMovilView() {
   }, []);
 
   const reloadComidas = useCallback(async (id: string) => {
-    if (!id) { setComidas([]); setFotos(new Map()); return; }
-    const ultimas = await listComidas({ cocinaId: id, limite: ULTIMAS_COMIDAS_TELEFONO });
-    setComidas(ultimas);
-    try { setFotos(await contarFotos(ultimas.map((c) => c.id), MODULO_ADJUNTO_COMIDA)); }
-    catch { /* el contador de fotos es adorno */ }
+    const turno = ++turnoComidas.current;
+    if (!id) { setComidas([]); setFotos(new Map()); setCocinaLeida(null); return; }
+    try {
+      const ultimas = await listComidas({ cocinaId: id, limite: ULTIMAS_COMIDAS_TELEFONO });
+      if (turno !== turnoComidas.current) return;
+      setComidas(ultimas);
+      setFotos(new Map());
+      setErrorComidas(null);
+      setCocinaLeida(id);
+      const adjuntas = await contarFotos(ultimas.map((c) => c.id), MODULO_ADJUNTO_COMIDA).catch(() => null);
+      if (adjuntas && turno === turnoComidas.current) setFotos(adjuntas);
+    } catch {
+      if (turno === turnoComidas.current) setErrorComidas(id);
+    }
   }, []);
 
   useEffect(() => {
@@ -95,7 +107,8 @@ export function CocinaMovilView() {
 
   const sel = useMemo(() => cocinas.find((c) => c.cocina.id === selId) ?? null, [cocinas, selId]);
   const esResguardoSel = esResguardo(sel?.cocina);
-  const detalle = detalleId ? comidas.find((c) => c.id === detalleId) ?? null : null;
+  const cargandoComidas = cocinaLeida !== selId && errorComidas !== selId;
+  const detalle = !cargandoComidas && errorComidas !== selId && detalleId ? comidas.find((c) => c.id === detalleId) ?? null : null;
 
   return (
     <div className="surtidor">
@@ -180,7 +193,9 @@ export function CocinaMovilView() {
       {sel && (
         <section className="surt-lista">
           <h2>{esResguardoSel ? `Últimas ${ULTIMAS_COMIDAS_TELEFONO} salidas · ${sel.cocina.nombre}` : `Últimas ${ULTIMAS_COMIDAS_TELEFONO} comidas · ${sel.cocina.nombre}`}</h2>
-          {!comidas.length && (
+          {cargandoComidas && <CargaModulo tipo="telefono" etiqueta="Cargando comidas de la cocina seleccionada…" />}
+          {errorComidas === selId && <p role="alert">No se pudieron cargar las comidas. <button className="btn btn-ghost" onClick={() => void reloadComidas(selId)}>Reintentar</button></p>}
+          {!cargandoComidas && errorComidas !== selId && !comidas.length && (
             <div className="card" style={{ padding: '1.4rem 1rem', textAlign: 'center', background: 'var(--surface-2)', border: '1px dashed var(--border)', borderRadius: 'var(--r-md)', margin: '.5rem 0' }}>
               <span style={{ fontSize: '1.8rem', display: 'block', marginBottom: '.35rem' }}>{esResguardoSel ? '📦' : '🍳'}</span>
               <div style={{ fontWeight: 600, fontSize: '.95rem', color: 'var(--text)' }}>
@@ -191,7 +206,7 @@ export function CocinaMovilView() {
               </small>
             </div>
           )}
-          {comidas.map((c) => {
+          {!cargandoComidas && errorComidas !== selId && comidas.map((c) => {
             const n = fotos.get(c.id) ?? 0;
             return (
               <button key={c.id} type="button" className="surt-mov" onClick={() => setDetalleId(c.id)}>
