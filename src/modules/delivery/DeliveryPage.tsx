@@ -23,7 +23,7 @@
    ============================================================ */
 import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { etiquetaSedeEntrega } from '@/shared/lib/types';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { listProveedores } from '@/modules/pedidos/pedidos.repository';
@@ -112,14 +112,20 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   const [pedidos, setPedidos] = useState<PedidoDelivery[]>([]);
   const [rechazos, setRechazos] = useState<RechazoDelivery[]>([]);
   const [deHoy, setDeHoy] = useState<FilaHistorialDelivery[]>([]);
-  const [cargando, setCargando] = useState(true);
+  const claveTablero = JSON.stringify([canal, verCerrados, hoy]);
+  const [tableroLeido, setTableroLeido] = useState<string | null>(null);
+  const turnoTablero = useRef(0);
+  const cargando = tableroLeido !== claveTablero;
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
 
   /* ── Histórico / Por delivery: rango compartido ── */
   const [desde, setDesde] = useState(() => rangoDelivery('semana', hoy).desde);
   const [hasta, setHasta] = useState(hoy);
   const [historial, setHistorial] = useState<FilaHistorialDelivery[]>([]);
-  const [cargandoHist, setCargandoHist] = useState(false);
+  const claveHistorial = JSON.stringify([canal, desde, hasta]);
+  const [historialLeido, setHistorialLeido] = useState<string | null>(null);
+  const turnoHistorial = useRef(0);
+  const cargandoHist = historialLeido !== claveHistorial;
   const [errorHist, setErrorHist] = useState<string | null>(null);
   const [proveedores, setProveedores] = useState<Map<string, string>>(new Map());
 
@@ -130,35 +136,51 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
   }, []);
 
   const recargarTablero = useCallback(async () => {
+    const turno = ++turnoTablero.current;
     try {
       const [ps, hh] = await Promise.all([listPedidosDelivery(verCerrados, canal), listHistorialDelivery(hoy, hoy, canal)]);
-      // Los «No disponible» de lo que se ve (no frenan el tablero si fallan).
-      setRechazos(await listRechazosDelivery(ps.map((p) => p.orden_id)).catch(() => []));
+      const rs = await listRechazosDelivery(ps.map((p) => p.orden_id)).catch(() => []);
+      if (turno !== turnoTablero.current) return;
+      setRechazos(rs);
       setPedidos(ps);
       setDeHoy(filasConNombres(hh, proveedores));
       setErrorCarga(null);
     } catch (e) {
+      if (turno !== turnoTablero.current) return;
+      setPedidos([]); setDeHoy([]); setRechazos([]);
       setErrorCarga(msgError(e, 'No se pudieron leer los pedidos de Delivery.'));
-    } finally { setCargando(false); }
-  }, [verCerrados, hoy, proveedores, canal]);
-  useEffect(() => { void recargarTablero(); }, [recargarTablero]);
+    } finally {
+      if (turno === turnoTablero.current) setTableroLeido(claveTablero);
+    }
+  }, [verCerrados, hoy, proveedores, canal, claveTablero]);
+  useEffect(() => {
+    void recargarTablero();
+    return () => { ++turnoTablero.current; };
+  }, [recargarTablero]);
 
   const enHistorico = vista === 'historico' || vista === 'por_delivery' || vista === 'trazabilidad';
   const recargarHistorial = useCallback(async () => {
+    const turno = ++turnoHistorial.current;
     if (!desde || !hasta || desde > hasta) {
       setHistorial([]);
       setErrorHist('Selecciona un período válido: la fecha inicial debe ser anterior o igual a la final.');
+      setHistorialLeido(claveHistorial);
       return;
     }
-    setCargandoHist(true);
     setErrorHist(null);
     try {
-      setHistorial(filasConNombres(await listHistorialDelivery(desde, hasta, canal), proveedores));
+      const filas = filasConNombres(await listHistorialDelivery(desde, hasta, canal), proveedores);
+      if (turno === turnoHistorial.current) setHistorial(filas);
     } catch (e) {
-      setErrorHist(msgError(e, 'No se pudo leer el histórico.'));
-    } finally { setCargandoHist(false); }
-  }, [desde, hasta, proveedores, canal]);
-  useEffect(() => { if (enHistorico) void recargarHistorial(); }, [enHistorico, recargarHistorial]);
+      if (turno === turnoHistorial.current) setErrorHist(msgError(e, 'No se pudo leer el histórico.'));
+    } finally {
+      if (turno === turnoHistorial.current) setHistorialLeido(claveHistorial);
+    }
+  }, [desde, hasta, proveedores, canal, claveHistorial]);
+  useEffect(() => {
+    if (enHistorico) void recargarHistorial();
+    return () => { ++turnoHistorial.current; };
+  }, [enHistorico, recargarHistorial]);
 
   // Tiempo real: lo que hace el motorizado en su teléfono (o Tesorería al pagar) se ve sin recargar.
   // Las ubicaciones las escucha el propio mapa: llegan seguido y no cambian las listas.
@@ -243,7 +265,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
         </div>
       </div>
 
-      {vista === 'tablero' && (
+      {vista === 'tablero' && (cargando ? <CargaModulo tipo="tablero" etiqueta="Cargando tablero de despacho…" /> : !errorCarga && (
         <TableroTab
           pedidos={pedidos}
           rechazos={rechazos}
@@ -257,8 +279,8 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
           repartidorEnfocar={repartidorEnfocar}
           setRepartidorEnfocar={setRepartidorEnfocar}
         />
-      )}
-      {vista === 'repartidores' && (
+      ))}
+      {vista === 'repartidores' && (cargando ? <CargaModulo tipo="tarjetas" etiqueta="Cargando conductores y entregas…" /> : !errorCarga && (
         <RepartidoresTab
           canal={canal}
           pedidos={pedidos}
@@ -268,12 +290,12 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
             setVista('tablero');
           }}
         />
-      )}
+      ))}
       {enHistorico && (
         <BarraRango hoy={hoy} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} cargando={cargandoHist} />
       )}
-      {enHistorico && cargandoHist && <CargaModulo tipo="tabla" etiqueta={"Cargando registros del período…"} />}
-      {enHistorico && errorHist && <div className="aviso warning" role="alert">{errorHist}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void recargarHistorial()}>Reintentar</button></div>}
+      {enHistorico && cargandoHist && <CargaModulo tipo={vista === 'historico' ? 'tabla' : 'tarjetas'} etiqueta="Cargando registros del período…" />}
+      {enHistorico && !cargandoHist && errorHist && <div className="aviso warning" role="alert">{errorHist}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void recargarHistorial()}>Reintentar</button></div>}
       {!cargandoHist && !errorHist && vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
       {!cargandoHist && !errorHist && vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
       {!cargandoHist && !errorHist && vista === 'por_delivery' && <PorDeliveryTab filas={historial} desde={desde} hasta={hasta} />}
@@ -1187,7 +1209,7 @@ function RepartidoresTab({
       <CabeceraAnalista titulo="Repartidores conectados" descripcion="Ubicación compartida y carga de trabajo actual. Un GPS sin señal reciente no significa que el conductor esté libre.">
         <button className="btn btn-ghost" onClick={()=>void cargar()}>Actualizar ubicaciones</button>
       </CabeceraAnalista>
-      <IndicadoresAnalista items={[{titulo:'Conductores registrados',valor:filas.length},{titulo:'GPS reciente',valor:filas.filter(gpsReciente).length,tono:'verde'},{titulo:'Con pedidos en curso',valor:filas.filter(r=>r.enCurso.length).length,tono:'azul'},{titulo:'Sin GPS reciente',valor:filas.filter(r=>!gpsReciente(r)).length,tono:'amber'}]}/>
+      {cargando ? <CargaModulo tipo="tarjetas" etiqueta="Cargando indicadores de conductores…" /> : <IndicadoresAnalista items={[{titulo:'Conductores registrados',valor:filas.length},{titulo:'GPS reciente',valor:filas.filter(gpsReciente).length,tono:'verde'},{titulo:'Con pedidos en curso',valor:filas.filter(r=>r.enCurso.length).length,tono:'azul'},{titulo:'Sin GPS reciente',valor:filas.filter(r=>!gpsReciente(r)).length,tono:'amber'}]}/>}
       <div className="dlva-panel dlva-filtros"><label className="dlva-busqueda">Buscar conductor o pedido<input className="input" placeholder="Nombre, unidad u orden…" value={busqueda} onChange={e=>setBusqueda(e.target.value)}/></label><label>Mostrar<select className="select" value={filtro} onChange={e=>setFiltro(e.target.value)}><option value="todos">Todos los conductores</option><option value="gps">GPS reciente</option><option value="sin_gps">Sin GPS reciente</option><option value="en_curso">Con pedidos en curso</option></select></label></div>
       {errorUbic && <div className="aviso warning" role="alert">{errorUbic} Puedes reintentar con «Actualizar ubicaciones».</div>}
       {cargando && <CargaModulo tipo="tablero" etiqueta={"Cargando ubicaciones…"} />}

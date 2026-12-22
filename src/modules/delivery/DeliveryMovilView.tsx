@@ -3,7 +3,7 @@
    Lienzo nocturno con mapa como protagonista, navegación giro a giro,
    fases claras con fotos obligatorias y ergonomía a un pulgar.
    ============================================================ */
-import { CargaModulo } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '@/modules/auth/authStore';
@@ -248,7 +248,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   const [histHasta, setHistHasta] = useState(hoy);
   const [histBuscar, setHistBuscar] = useState('');
   const [histFilas, setHistFilas] = useState<FilaHistorialDelivery[]>([]);
-  const [cargandoHist, setCargandoHist] = useState(false);
+  const claveHistorial = JSON.stringify([canal, histDesde, histHasta, actor]);
+  const [historialLeido, setHistorialLeido] = useState<string | null>(null);
+  const cargandoHist = !!histDesde && !!histHasta && histDesde <= histHasta && historialLeido !== claveHistorial;
   const [provsNombre, setProvsNombre] = useState<Map<string, string>>(new Map());
 
   useEffect(() => {
@@ -329,7 +331,6 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
   useEffect(() => {
     if (tab !== 'entregados' || !histDesde || !histHasta || histDesde > histHasta) return;
     let vivo = true;
-    setCargandoHist(true);
     listHistorialDelivery(histDesde, histHasta, canal)
       .then((rows) => {
         if (!vivo) return;
@@ -342,9 +343,9 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
         setHistFilas(filas);
       })
       .catch(() => { if (vivo) setHistFilas([]); })
-      .finally(() => { if (vivo) setCargandoHist(false); });
+      .finally(() => { if (vivo) setHistorialLeido(claveHistorial); });
     return () => { vivo = false; };
-  }, [tab, histDesde, histHasta, canal, provsNombre, actor, actorName]);
+  }, [tab, histDesde, histHasta, canal, provsNombre, actor, actorName, claveHistorial]);
 
   const histFiltrado = useMemo(() => {
     const q = histBuscar.trim().toLowerCase();
@@ -552,7 +553,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                     </span>
                   </>
                 ) : (
-                  <span>📦 {cuenta.por_tomar} pedido(s) disponible(s)</span>
+                  <span>📦 {loading ? <CargaEnLinea etiqueta="Cargando cantidad de pedidos…" /> : `${cuenta.por_tomar} pedido(s) disponible(s)`}</span>
                 )}
               </div>
               <span className="dlv-sheet-peek-hint">▲ Ver pedidos</span>
@@ -582,7 +583,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                   onClick={() => { setTab('por_tomar'); }}
                 >
                   <span>📦 Disponibles</span>
-                  <span className="dlv-tab-badge">{cuenta.por_tomar}</span>
+                  <span className="dlv-tab-badge">{loading ? <CargaEnLinea etiqueta="Cargando cantidad de pedidos disponibles…" /> : cuenta.por_tomar}</span>
                 </button>
 
                 <button
@@ -591,7 +592,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                   onClick={() => { setTab('entregados'); }}
                 >
                   <span>✅ Entregas</span>
-                  <span className="dlv-tab-badge">{cuenta.entregados}</span>
+                  <span className="dlv-tab-badge">{loading ? <CargaEnLinea etiqueta="Cargando cantidad de entregas…" /> : cuenta.entregados}</span>
                 </button>
               </div>
 
@@ -1084,7 +1085,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       placeholder="🔎 Buscar pedido, proveedor o producto…"
                     />
 
-                    <div style={{
+                    {!cargandoHist && <div style={{
                       display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '.4rem',
                       padding: '.45rem .6rem', borderRadius: 10, background: 'var(--surface-2)',
                       border: '1px solid var(--border)', textAlign: 'center', fontSize: '.74rem',
@@ -1092,7 +1093,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                       <div><strong style={{ display: 'block', color: 'var(--success)', fontFamily: 'var(--font-mono)', fontSize: '.95rem' }}>{histFiltrado.filter((x) => x.estado === 'entregado').length}</strong>Entregas</div>
                       <div><strong style={{ display: 'block', color: 'var(--danger)', fontFamily: 'var(--font-mono)', fontSize: '.95rem' }}>{histFiltrado.filter((x) => x.estado === 'cancelado').length}</strong>Cancelados</div>
                       <div><strong style={{ display: 'block', color: 'var(--primary)', fontFamily: 'var(--font-mono)', fontSize: '.95rem' }}>{minutosTxt(minutosPromedio(histFiltrado))}</strong>Prom.</div>
-                    </div>
+                    </div>}
 
                     {cargandoHist ? (
                       <CargaModulo tipo="telefono" etiqueta={"Cargando historial…"} />

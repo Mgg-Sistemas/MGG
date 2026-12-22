@@ -117,7 +117,7 @@ export function ReporteFacturasCargadas({
       </div>
       {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
       {!datos && !error && <CargaModulo tipo="tabla" etiqueta={"Cargando facturas…"} />}
-      <p>{filas.length} documento(s) · {resumen}</p>
+      {datos && !error && <p>{filas.length} documento(s) · {resumen}</p>}
       <div className="table-wrap" style={{ overflowX: 'auto' }}>
         <table className="table">
           <thead>

@@ -6,7 +6,7 @@
    cuando llega una factura. Los reportes están en la pestaña Reportes.
    ============================================================ */
 
-import { CargaModulo } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -319,7 +319,7 @@ export function BuzonFacturasExternasView({
             onClick={() => setModalEmpresas(true)}
             title={canWrite ? 'Ver, agregar y editar las empresas que reciben facturas y su ficha fiscal' : 'Ver las empresas que reciben facturas'}
           >
-            🏢 Empresas ({empresas.length})
+            🏢 Empresas {loading ? <CargaEnLinea etiqueta="Cargando cantidad de empresas…" /> : !errorCarga && `(${empresas.length})`}
           </button>
 
           <Link
@@ -440,7 +440,7 @@ export function BuzonFacturasExternasView({
                     if (val !== 'todas' && onEmpresaChange) onEmpresaChange(val);
                   }}
                 >
-                  <option value="todas">Todas las empresas ({facturas.length})</option>
+                  <option value="todas">Todas las empresas {!loading && !errorCarga && `(${facturas.length})`}</option>
                   {empresas.map((emp) => (
                     <option key={emp.id} value={emp.id}>
                       {emp.nombreCorto || emp.nombre}{emp.activo ? '' : ' (desactivada)'} ({facturas.filter((f) => f.empresaId === emp.id).length})
@@ -686,7 +686,9 @@ export function BuzonFacturasExternasView({
       )}
 
       {modalEmpresas && (
-        <ModalGestionEmpresas
+        (loading ? <Modal title="Empresas que reciben facturas y su ficha fiscal" size="lg" onClose={() => setModalEmpresas(false)}>
+          <CargaModulo tipo="tabla" etiqueta="Cargando empresas receptoras…" />
+        </Modal> : <ModalGestionEmpresas
           empresas={empresas}
           facturas={facturas}
           canWrite={canWrite}
@@ -696,7 +698,7 @@ export function BuzonFacturasExternasView({
             setModalEmpresas(false);
             setEmpresaFichaEditar(emp);
           }}
-        />
+        />)
       )}
 
       {empresaFichaEditar && canWrite && (
