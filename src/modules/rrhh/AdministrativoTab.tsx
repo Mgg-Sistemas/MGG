@@ -1,4 +1,4 @@
-import { CargaFilas } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaFilas } from '@/shared/ui/CargaModulo';
 import { duracionGuardada, ResumenControlPermisos } from './ControlPermisos';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/shared/ui/Modal';
@@ -216,7 +216,7 @@ export function AdministrativoTab({ canWrite, actor, actorName, empresa = EMPRES
       </div>
       {hayFiltroFecha && (
         <div className="muted" style={{ fontSize: '.78rem', marginBottom: '.4rem' }}>
-          Mostrando registros que caen en {fDesde ? <strong>{date(fDesde)}</strong> : '…'} → {fHasta ? <strong>{date(fHasta)}</strong> : '…'} · {visibles.length} resultado(s).
+          Mostrando registros que caen en {fDesde ? <strong>{date(fDesde)}</strong> : '…'} → {fHasta ? <strong>{date(fHasta)}</strong> : '…'} · {loading ? <CargaEnLinea etiqueta="Cargando cantidad de registros administrativos…" /> : `${visibles.length} resultado(s).`}
         </div>
       )}
 

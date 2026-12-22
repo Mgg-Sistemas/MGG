@@ -1063,6 +1063,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
           )}
         </div>
       )}
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta="Cargando indicadores de inventario…" /> : (
       <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
         <div className="kpi">
           <div className="icon">⬢</div>
@@ -1100,6 +1101,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
         </a>
         )}
       </div>
+      )}
 
       <AlertasStock productos={decoratedScope} onVerProducto={openVer} />
       </>

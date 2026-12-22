@@ -762,7 +762,7 @@ function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeri
     <Modal title={`Nómina · ${nombreNomina(periodo)}`} size="xl" onClose={onClose} footer={
       <>
         <button className="btn btn-primary" onClick={() => void imprimir(aImprimir)} disabled={!aImprimir.length}>
-          🖨 Imprimir {aImprimir.length} trabajador{aImprimir.length === 1 ? '' : 'es'} · 2 recibos c/u
+          {loading ? 'Imprimir recibos' : `🖨 Imprimir ${aImprimir.length} trabajador${aImprimir.length === 1 ? '' : 'es'} · 2 recibos c/u`}
         </button>
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>

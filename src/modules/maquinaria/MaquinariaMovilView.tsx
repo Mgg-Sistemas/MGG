@@ -10,7 +10,7 @@
    - Consultar marcas de filtros (Donaldson, Fleetguard, OEM)
    - Envío inmediato de reportes por WhatsApp de CADA movimiento
    ============================================================ */
-import { CargaModulo } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReporteDiaMaquinariaAcceso } from './ReporteDiarioMaquinariaModal';
@@ -2009,7 +2009,7 @@ export function MaquinariaMovilView() {
       <div style={{ marginTop: '1.25rem' }}>
         <div style={{ fontSize: '.86rem', fontWeight: 600, marginBottom: '.5rem', display: 'flex', justifyContent: 'space-between' }}>
           <span>📋 Últimos movimientos</span>
-          <span className="muted" style={{ fontSize: '.75rem' }}>{ordenes.length + lavados.length} registros</span>
+          <span className="muted" style={{ fontSize: '.75rem' }}>{loading ? <CargaEnLinea etiqueta="Cargando cantidad de movimientos…" /> : `${ordenes.length + lavados.length} registros`}</span>
         </div>
 
         {loading ? (
