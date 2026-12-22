@@ -1241,7 +1241,9 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
   const [movs, setMovs] = useState<MovimientoCaja[]>([]);
   const [loading, setLoading] = useState(true);
   const [lotesDe, setLotesDe] = useState<{ moneda: string; cuenta: CuentaCaja } | null>(null);
-  const [lotes, setLotes] = useState<CajaLote[]>([]);
+  const [lotes, setLotes] = useState<CajaLote[] | null>(null);
+  const [errorLotes, setErrorLotes] = useState(false);
+  const turnoLotes = useRef(0);
   const [monedas, setMonedas] = useState<string[]>([...MONEDAS_CAJA]);
   const [nuevaMonedaOpen, setNuevaMonedaOpen] = useState(false);
   const [nuevaMoneda, setNuevaMoneda] = useState('');
@@ -1303,9 +1305,16 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
   }
 
   async function verLotes(s: CajaSaldo) {
+    const turno = ++turnoLotes.current;
     setLotesDe({ moneda: s.moneda, cuenta: s.cuenta });
-    try { setLotes(await listLotes({ cajaId: caja.id, moneda: s.moneda, cuenta: s.cuenta })); }
-    catch { setLotes([]); }
+    setLotes(null);
+    setErrorLotes(false);
+    try {
+      const filas = await listLotes({ cajaId: caja.id, moneda: s.moneda, cuenta: s.cuenta });
+      if (turno === turnoLotes.current) setLotes(filas);
+    } catch {
+      if (turno === turnoLotes.current) setErrorLotes(true);
+    }
   }
 
   // Crea una billetera/cuenta vacía (saldo 0) para que aparezca por separado en los
@@ -1445,8 +1454,10 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
             <table className="table" style={{ fontSize: '.82rem' }}>
               <thead><tr><th>Fecha</th><th style={{ textAlign: 'right' }}>Monto</th><th style={{ textAlign: 'right' }}>Tasa (Bs)</th><th>Origen</th><th>Registró</th></tr></thead>
               <tbody>
-                {!lotes.length && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Sin lotes</td></tr>}
-                {lotes.map((l) => (
+                {errorLotes ? <tr><td colSpan={5} role="alert">No se pudo cargar la trazabilidad.</td></tr>
+                  : lotes === null ? <CargaFilas columnas={5} etiqueta="Cargando trazabilidad de la caja…" />
+                  : !lotes.length && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Sin lotes</td></tr>}
+                {lotes?.map((l) => (
                   <tr key={l.id}>
                     <td>{dateTime(l.created_at)}</td>
                     <td className="mono" style={{ textAlign: 'right' }}>{monto(l.monto, lotesDe.moneda)}</td>
@@ -1456,7 +1467,7 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
                   </tr>
                 ))}
               </tbody>
-              {lotes.length > 0 && (() => {
+              {lotes && lotes.length > 0 && (() => {
                 const tot = lotes.reduce((a, l) => a + (Number(l.monto) || 0), 0);
                 const prom = tot > 0 ? lotes.reduce((a, l) => a + (Number(l.monto) || 0) * (Number(l.tasa_bs) || 0), 0) / tot : 0;
                 return (

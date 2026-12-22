@@ -1,3 +1,4 @@
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 /* ============================================================
    MGG · Tesorería · 💬 Resumen por WhatsApp de las órdenes por pagar (04-11-2026)
 
@@ -67,9 +68,10 @@ export function ResumenPorPagarModal({ rows, directos, creditosCompras = [], onC
     })) : []),
   ], [rows, directos, creditosCompras, creditos]);
 
-  const [tasa, setTasa] = useState(0);
+  const [tasa, setTasa] = useState<number | null>(null);
   useEffect(() => { getTasaHoy().then((t) => setTasa(Number(t.usd) || 0)).catch(() => setTasa(0)); }, []);
-  const enUsd = (f: Fila) => (esBs(f.moneda) ? (tasa > 0 ? round2(f.monto / tasa) : 0) : round2(f.monto));
+  const valorTasa = tasa ?? 0;
+  const enUsd = (f: Fila) => (esBs(f.moneda) ? (valorTasa > 0 ? round2(f.monto / valorTasa) : 0) : round2(f.monto));
 
   const [marcadas, setMarcadas] = useState<Set<string>>(() => new Set(filas.map((f) => f.id)));
   const [motivos, setMotivos] = useState<Record<string, MotivoPagoLote>>({});
@@ -78,7 +80,8 @@ export function ResumenPorPagarModal({ rows, directos, creditosCompras = [], onC
 
   const todas = filas.length > 0 && filas.every((f) => marcadas.has(f.id));
   const seleccionadas = filas.filter((f) => marcadas.has(f.id));
-  const hayBsSinTasa = tasa <= 0 && seleccionadas.some((f) => esBs(f.moneda));
+  const esperandoTasa = tasa === null && seleccionadas.some((f) => esBs(f.moneda));
+  const hayBsSinTasa = valorTasa <= 0 && seleccionadas.some((f) => esBs(f.moneda));
   const totalSel = round2(seleccionadas.reduce((a, f) => a + enUsd(f), 0));
 
   function toggle(id: string) {
@@ -105,7 +108,7 @@ export function ResumenPorPagarModal({ rows, directos, creditosCompras = [], onC
   return (
     <Modal title={creditos ? '💬 Resumen por WhatsApp · Cuentas a crédito' : '💬 Resumen por WhatsApp · Órdenes por pagar'} size="lg" onClose={onClose} footer={<>
       <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
-      <button className="btn btn-primary" disabled={filas.length > 0 && !seleccionadas.length} onClick={generar}>
+      <button className="btn btn-primary" disabled={esperandoTasa || (filas.length > 0 && !seleccionadas.length)} onClick={generar}>
         {filas.length ? `💬 Generar resumen (${seleccionadas.length})` : creditos ? '💬 Generar «Sin créditos pendientes»' : '💬 Generar «Tesorería al día»'}
       </button>
     </>}>
@@ -147,7 +150,7 @@ export function ResumenPorPagarModal({ rows, directos, creditosCompras = [], onC
                   </td>
                   <td>{f.proveedor}</td>
                   <td className="mono" style={{ textAlign: 'right' }}>
-                    {esBs(f.moneda) && tasa <= 0 ? '—' : `$${enUsd(f).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    {esBs(f.moneda) && tasa === null ? <CargaEnLinea etiqueta="Cargando saldo convertido…" /> : esBs(f.moneda) && valorTasa <= 0 ? '—' : `$${enUsd(f).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
                   </td>
                   <td>
                     <select className="input" style={{ minWidth: 200 }} value={m} disabled={!marcada}
@@ -168,13 +171,13 @@ export function ResumenPorPagarModal({ rows, directos, creditosCompras = [], onC
           {seleccionadas.length > 0 && (
             <tfoot><tr>
               <td colSpan={3} style={{ textAlign: 'right', fontWeight: 700 }}>Total ({seleccionadas.length})</td>
-              <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>${totalSel.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+              <td className="mono" style={{ textAlign: 'right', fontWeight: 700 }}>{esperandoTasa ? <CargaEnLinea etiqueta="Cargando total en dólares…" /> : hayBsSinTasa ? '—' : `${totalSel.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}</td>
               <td></td>
             </tr></tfoot>
           )}
         </table>
       </div>
-      {hayBsSinTasa && <p className="hint" style={{ color: 'var(--danger)' }}>Falta la tasa BCV del día para pasar a $ las órdenes en Bs.</p>}
+      {!esperandoTasa && hayBsSinTasa && <p className="hint" style={{ color: 'var(--danger)' }}>Falta la tasa BCV del día para pasar a $ las órdenes en Bs.</p>}
       {texto && <MensajeWhatsappModal titulo={creditos ? 'Resumen · Cuentas a crédito' : 'Resumen · Órdenes por pagar'} texto={texto} onClose={() => setTexto(null)} />}
     </Modal>
   );

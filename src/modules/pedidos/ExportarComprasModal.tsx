@@ -162,7 +162,9 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   const [tiposSel, setTiposSel] = useState<TipoCompra[]>([]);
   const [seccionFiltro, setSeccionFiltro] = useState<'departamentos' | 'proveedores' | 'categorias' | 'estados' | 'tipos'>('departamentos');
 
-  const [cargando, setCargando] = useState(true);
+  const claveRango = JSON.stringify([desde, hasta]);
+  const [rangoResuelto, setRangoResuelto] = useState<string | null>(null);
+  const cargando = rangoResuelto !== claveRango;
   const [ocupado, setOcupado] = useState<'pdf' | 'xlsx' | 'csv' | null>(null);
   const [datos, setDatos] = useState<DatosReporteCompras | null>(null);
   const [soloOrdenesIds, setSoloOrdenesIds] = useState<Set<string> | null>(null);
@@ -180,19 +182,21 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
   useEffect(() => {
     let cancelado = false;
     async function cargar() {
-      setCargando(true);
       try {
         const d = await cargarDatosReporteCompras(desde, hasta);
         if (!cancelado) setDatos(d);
       } catch (e) {
-        if (!cancelado) toast(mensajeError(e, 'No se pudieron cargar las compras'), 'error');
+        if (!cancelado) {
+          setDatos(null);
+          toast(mensajeError(e, 'No se pudieron cargar las compras'), 'error');
+        }
       } finally {
-        if (!cancelado) setCargando(false);
+        if (!cancelado) setRangoResuelto(claveRango);
       }
     }
     void cargar();
     return () => { cancelado = true; };
-  }, [desde, hasta]);
+  }, [desde, hasta, claveRango]);
 
   const filasOrdenes = datos?.filasOrdenes ?? [];
   const filasItems = datos?.filasItems ?? [];
@@ -649,12 +653,14 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
             ))}
           </div>
           <div className="muted" style={{ fontSize: '.73rem', marginTop: '.4rem', fontStyle: 'italic' }}>{FORMATOS.find((f) => f.id === formato)?.hint}</div>
+          {cargando ? <CargaModulo tipo="tarjetas" etiqueta="Cargando totales de OC y servicios…" /> : datos && (
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.55rem', marginTop: '.55rem' }}>
             <div style={surf2}><div className="muted">Total de OC</div><strong>{resumenPendientes.ordenes.length}</strong></div>
             <div style={surf2}><div className="muted">Total OC ($)</div><strong>{fmtUsd(resumenPendientes.totalOcUsd)}</strong></div>
             <div style={surf2}><div className="muted">Total de servicios</div><strong>{resumenPendientes.servicios.length}</strong></div>
             <div style={surf2}><div className="muted">Total servicios ($)</div><strong>{fmtUsd(resumenPendientes.totalServiciosUsd)}</strong></div>
           </div>
+          )}
           {formato === 'pendientes_bloques' && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '.35rem', flexWrap: 'wrap', marginTop: '.6rem', paddingTop: '.55rem', borderTop: '1px dashed var(--border)' }}>
               <span className="muted" style={{ fontSize: '.74rem', fontWeight: 600 }}>Separar reporte por:</span>
@@ -663,21 +669,21 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 className={`btn btn-xs ${alcanceBloques === 'todas' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setAlcanceBloques('todas')}
               >
-                📋 Todas ({filasPendientesBloques.length})
+                📋 Todas {!cargando && datos && `(${filasPendientesBloques.length})`}
               </button>
               <button
                 type="button"
                 className={`btn btn-xs ${alcanceBloques === 'compras' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setAlcanceBloques('compras')}
               >
-                🧾 Solo Compras ({filasPendientesBloquesComprasCount})
+                🧾 Solo Compras {!cargando && datos && `(${filasPendientesBloquesComprasCount})`}
               </button>
               <button
                 type="button"
                 className={`btn btn-xs ${alcanceBloques === 'servicios' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setAlcanceBloques('servicios')}
               >
-                🛠️ Solo Servicios ({filasPendientesBloquesServiciosCount})
+                🛠️ Solo Servicios {!cargando && datos && `(${filasPendientesBloquesServiciosCount})`}
               </button>
               <span className="muted" style={{ fontSize: '.72rem', marginLeft: 'auto' }}>
                 En PDF incluye fichas completas estilo WhatsApp + todas las cotizaciones y selección del analista.
@@ -693,7 +699,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
               <span style={{ ...tituloSec, display: 'flex', alignItems: 'center', gap: '.4rem' }}>
                 ☑️ OC y CS pendientes por pagar en DETALLADO + COTIZACIONES
                 <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(249, 115, 22, 0.2)', color: '#fb923c' }}>
-                  {cantidadOrdenesSel} de {ordenesDisponibles.length}
+                  {cargando ? <CargaEnLinea etiqueta="Cargando cantidad de órdenes…" /> : datos && `${cantidadOrdenesSel} de ${ordenesDisponibles.length}`}
                 </span>
               </span>
               <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap' }}>
@@ -702,14 +708,14 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                   className={`btn btn-xs ${!filtrarPendientesPorFecha ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => setFiltrarPendientesPorFecha(false)}
                 >
-                  Todas ({filasPendientesPorPagarTodas.length})
+                  Todas {!cargando && datos && `(${filasPendientesPorPagarTodas.length})`}
                 </button>
                 <button
                   type="button"
                   className={`btn btn-xs ${filtrarPendientesPorFecha ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => setFiltrarPendientesPorFecha(true)}
                 >
-                  📅 Solo del rango ({filasPendientesPorPagarRango.length})
+                  📅 Solo del rango {!cargando && datos && `(${filasPendientesPorPagarRango.length})`}
                 </button>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(null)}>Marcar todas</button>
                 <button type="button" className="btn btn-ghost btn-xs" onClick={() => setSoloOrdenesIds(new Set())}>Ninguna</button>
@@ -722,21 +728,21 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
                 className={`btn btn-xs ${filtroTipoDetallado === 'todas' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setFiltroTipoDetallado('todas')}
               >
-                📋 Todas ({filasPendientesDetalladoBase.length})
+                📋 Todas {!cargando && datos && `(${filasPendientesDetalladoBase.length})`}
               </button>
               <button
                 type="button"
                 className={`btn btn-xs ${filtroTipoDetallado === 'orden' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setFiltroTipoDetallado('orden')}
               >
-                🧾 Órdenes de Compra ({filasPendientesOcCount})
+                🧾 Órdenes de Compra {!cargando && datos && `(${filasPendientesOcCount})`}
               </button>
               <button
                 type="button"
                 className={`btn btn-xs ${filtroTipoDetallado === 'servicio' ? 'btn-primary' : 'btn-ghost'}`}
                 onClick={() => setFiltroTipoDetallado('servicio')}
               >
-                🛠️ Órdenes de Servicio ({filasPendientesOsCount})
+                🛠️ Órdenes de Servicio {!cargando && datos && `(${filasPendientesOsCount})`}
               </button>
             </div>
             <div style={{ position: 'relative', margin: '.65rem 0' }}>
@@ -929,6 +935,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
         </div>
 
         {/* KPIs */}
+        {cargando ? <CargaModulo tipo="tarjetas" etiqueta="Cargando indicadores de compras…" /> : datos && (
         <div style={{ background: 'var(--surface-1, #0f172a)', border: '1px solid var(--border)', borderRadius: '8px', padding: '.5rem .8rem', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.5rem' }}>
           <div><div className="muted" style={{ fontSize: '.68rem', fontWeight: 600 }}>TOTAL DE COMPRAS</div><div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#f59e0b' }}>{resumen.totalCompras}</div><div className="muted" style={{ fontSize: '.68rem' }}>{dinero(resumen.totalUsd, resumen.totalBs)}</div></div>
           <div><div className="muted" style={{ fontSize: '.68rem', fontWeight: 600 }}>FINALIZADAS</div><div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#22c55e' }}>{resumen.finalizadasCount}</div><div className="muted" style={{ fontSize: '.68rem' }}>{dinero(resumen.finalizadasUsd, resumen.finalizadasBs)}</div></div>
@@ -944,6 +951,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
           )}
           <div><div className="muted" style={{ fontSize: '.68rem', fontWeight: 600 }}>MÁS GASTÓ</div><div style={{ fontSize: '1.05rem', fontWeight: 700, color: '#38bdf8' }}>{resumenMostrado.deptoQueMasGasto ?? '—'}</div><div className="muted" style={{ fontSize: '.68rem' }}>no incluye compras directas</div></div>
         </div>
+        )}
 
         {/* Vista previa del listado */}
         {incluyeDetalle && (
@@ -951,12 +959,12 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.5rem', flexWrap: 'wrap', gap: '.4rem' }}>
               <span style={{ ...tituloSec, display: 'flex', alignItems: 'center', gap: '.4rem' }}>
                 👁️ Vista previa del listado
-                <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>{filas.length} {filas.length === 1 ? 'fila' : 'filas'}</span>
+                <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>{cargando ? <CargaEnLinea etiqueta="Cargando cantidad de filas…" /> : datos && `${filas.length} ${filas.length === 1 ? 'fila' : 'filas'}`}</span>
               </span>
             </div>
             {cargando ? (
               <CargaModulo tipo="tabla" etiqueta={"Cargando compras..."} />
-            ) : filas.length === 0 ? (
+            ) : !datos ? <p role="alert">No se pudieron cargar las compras del período.</p> : filas.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '1.2rem', color: '#94a3b8', fontSize: '.82rem' }}>No hay compras para el período o los filtros seleccionados.</div>
             ) : (
               <div style={{ maxHeight: '260px', overflow: 'auto', border: '1px solid var(--border)', borderRadius: '6px' }}>

@@ -1,5 +1,5 @@
-import { CargaFilas } from '@/shared/ui/CargaModulo';
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { CargaEnLinea, CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -286,7 +286,7 @@ export function CombustiblePage() {
       </div>
 
       {/* Pantalla inicial: dos tarjetas grandes por sede */}
-      {sedeActiva === null && (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta="Cargando sedes de combustible…" /> : sedeActiva === null && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem', marginTop: '1rem' }}>
           {totalesPorSede.map((s) => (
             <div
@@ -345,7 +345,7 @@ export function CombustiblePage() {
         </div>
       )}
 
-      {sedeActiva !== null && (
+      {!loading && sedeActiva !== null && (
       <>{/* ── Vista de la sede activa ── */}
 
       {/* Litros pendientes por recepción (puente inter-sistema) */}
@@ -919,9 +919,12 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
   tanques: Tanque[]; vehiculos: VehiculoMaquina[]; tanqueId: string | null; actor: string; actorName?: string | null; canWrite: boolean;
   onChanged?: () => void | Promise<void>; onClose: () => void;
 }) {
-  const [movs, setMovs] = useState<TanqueMovimiento[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [carga, setCarga] = useState<{ tanque: string; filas: TanqueMovimiento[]; error?: boolean } | null>(null);
+  const turno = useRef(0);
   const [filtroTanque, setFiltroTanque] = useState<string>(tanqueId ?? '');
+  const datos = carga?.tanque === filtroTanque ? carga : null;
+  const loading = datos === null;
+  const movs = useMemo(() => datos?.filas ?? [], [datos]);
   const mesActual = new Date().toLocaleDateString('en-CA').slice(0, 7); // YYYY-MM
   const [mes, setMes] = useState<string>(mesActual);
   const [editMov, setEditMov] = useState<TanqueMovimiento | null>(null);
@@ -929,15 +932,20 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
   const [errorBorrarMov, setErrorBorrarMov] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const recargar = useCallback(() => {
-    listTanqueMovimientos(filtroTanque ? { tanqueId: filtroTanque } : undefined).then(setMovs).catch(() => {});
+  const recargar = useCallback(async () => {
+    const solicitud = ++turno.current;
+    try {
+      const filas = await listTanqueMovimientos(filtroTanque ? { tanqueId: filtroTanque } : undefined);
+      if (solicitud === turno.current) setCarga({ tanque: filtroTanque, filas });
+    } catch {
+      if (solicitud === turno.current) setCarga({ tanque: filtroTanque, filas: [], error: true });
+    }
   }, [filtroTanque]);
 
   useEffect(() => {
-    setLoading(true);
-    listTanqueMovimientos(filtroTanque ? { tanqueId: filtroTanque } : undefined)
-      .then(setMovs).catch(() => setMovs([])).finally(() => setLoading(false));
-  }, [filtroTanque]);
+    void recargar();
+    return () => { ++turno.current; };
+  }, [recargar]);
   useRealtime([
     'combustible_tanque_movimientos',
     'maquinaria_lecturas',
@@ -992,7 +1000,7 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
           </div>
         )}
         <div className="muted" style={{ marginLeft: 'auto', alignSelf: 'flex-end', fontSize: '.82rem' }}>
-          {delMes.length} mov. · entra <strong className="mono" style={{ color: 'var(--success)' }}>+{num(totalIng)} L</strong> · sale <strong className="mono" style={{ color: 'var(--danger)' }}>−{num(totalSal)} L</strong>
+          {loading ? <CargaEnLinea etiqueta="Cargando totales de movimientos…" /> : !datos?.error && <>{delMes.length} mov. · entra <strong className="mono" style={{ color: 'var(--success)' }}>+{num(totalIng)} L</strong> · sale <strong className="mono" style={{ color: 'var(--danger)' }}>−{num(totalSal)} L</strong></>}
         </div>
       </div>
       <div className="table-wrap" style={{ maxHeight: 460, overflowY: 'auto' }}>
@@ -1005,7 +1013,8 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
           </tr></thead>
           <tbody>
             {loading && <CargaFilas columnas={canWrite ? 14 : 13} etiqueta={"Cargando…"} />}
-            {!loading && !delMes.length && <tr><td colSpan={canWrite ? 14 : 13} className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Sin movimientos en este mes.</td></tr>}
+            {datos?.error && <tr><td colSpan={canWrite ? 14 : 13} role="alert">No se pudieron cargar los movimientos. <button className="btn btn-ghost" onClick={() => void recargar()}>Reintentar</button></td></tr>}
+            {!loading && !datos?.error && !delMes.length && <tr><td colSpan={canWrite ? 14 : 13} className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Sin movimientos en este mes.</td></tr>}
             {delMes.map((m) => {
               const suma = m.tipo === 'ingreso' || m.tipo === 'retorno';
               const hrs = m.horometro_inicial != null && m.horometro_final != null ? Math.round((Number(m.horometro_final) - Number(m.horometro_inicial)) * 100) / 100 : null;

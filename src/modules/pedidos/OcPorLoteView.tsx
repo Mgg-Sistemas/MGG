@@ -1,4 +1,4 @@
-import { CargaFilas } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -134,10 +134,10 @@ export function OcPorLoteView() {
           {isAdmin && (
             <>
               {soloAdmin && (
-                <button className="btn btn-primary" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setConfirmAprob(true); }}>✔ Aprobar en lote ({porConfirmar(rows).length})</button>
+                <button className="btn btn-primary" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setConfirmAprob(true); }}>✔ Aprobar en lote {!loading && `(${porConfirmar(rows).length})`}</button>
               )}
-              <button className="btn btn-ghost" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setConfirmModificar(true); }} title="Reabrir las OC seleccionadas para re-elegir oferta">✎ Modificar ({porConfirmar(rows).length})</button>
-              <button className="btn btn-danger" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setAnularOpen(true); }} title="Anular las OC seleccionadas">⊘ Anular ({porConfirmar(rows).length})</button>
+              <button className="btn btn-ghost" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setConfirmModificar(true); }} title="Reabrir las OC seleccionadas para re-elegir oferta">✎ Modificar {!loading && `(${porConfirmar(rows).length})`}</button>
+              <button className="btn btn-danger" onClick={() => { if (!porConfirmar(rows).length) { toast('Seleccioná al menos una OC por confirmar', 'error'); return; } setAnularOpen(true); }} title="Anular las OC seleccionadas">⊘ Anular {!loading && `(${porConfirmar(rows).length})`}</button>
             </>
           )}
           <button className="btn btn-ghost" onClick={pdf}>↓ PDF ({sel.size})</button>
@@ -147,7 +147,7 @@ export function OcPorLoteView() {
           </label>
         </div>
         <div className="muted" style={{ fontSize: '.85rem' }}>
-          {rows.length} orden(es) · Total <strong className="mono">{money(total)}</strong>
+          {loading ? <CargaEnLinea etiqueta="Cargando totales de órdenes por confirmar…" /> : <>{rows.length} orden(es) · Total <strong className="mono">{money(total)}</strong></>}
         </div>
       </div>
 

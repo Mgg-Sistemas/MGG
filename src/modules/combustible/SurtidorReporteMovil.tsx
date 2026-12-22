@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 /* ============================================================
    MGG · Combustible · Reporte del surtidor (teléfono)
 
@@ -134,7 +135,7 @@ export function SurtidorReporteMovil({ tanques, tanqueInicial, onClose }: {
         </select>
       </div>
 
-      {cargando && <p className="muted">Armando el reporte…</p>}
+      {cargando && <CargaModulo tipo="telefono" etiqueta="Cargando reporte con fotos…" />}
       {!cargando && !grupos.length && <EmptyState icon="📊" message="Sin movimientos en ese rango." />}
 
       {!cargando && grupos.map((g) => (
