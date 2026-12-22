@@ -159,7 +159,10 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
   const [seccionFiltro, setSeccionFiltro] = useState<'cajas' | 'monedas' | 'tipos' | 'categorias' | 'contrapartes' | 'estados'>('categorias');
 
   // Datos crudos + contexto de tasas
-  const [cargando, setCargando] = useState(true);
+  const consulta = useMemo(() => ({}), [ambito, desde, hasta, ordenesSeleccionadas, soloConversiones]);
+  const [resultadoCarga, setResultadoCarga] = useState<{ consulta: object; error: boolean } | null>(null);
+  const cargando = resultadoCarga?.consulta !== consulta;
+  const errorCarga = !cargando && resultadoCarga?.error;
   const [ocupado, setOcupado] = useState<'pdf' | 'xlsx' | 'csv' | null>(null);
   const [movs, setMovs] = useState<MovimientoCaja[]>([]);
   const [pagoPorOrden, setPagoPorOrden] = useState<Map<string, string>>(new Map());
@@ -172,7 +175,6 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
   useEffect(() => {
     let cancelado = false;
     async function cargar() {
-      setCargando(true);
       try {
         const tasaHoy = await getTasaHoy().catch(() => ({ usd: null, eur: null, fecha: null }));
         const tasaBcvHoy = Number(tasaHoy?.usd) || 0;
@@ -239,15 +241,17 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
             setCtx({ tasaBcvHoy, tasaFecha });
           }
         }
+        if (!cancelado) setResultadoCarga({ consulta, error: false });
       } catch (e) {
-        if (!cancelado) toast(mensajeError(e, 'No se pudieron cargar los datos de Tesorería'), 'error');
-      } finally {
-        if (!cancelado) setCargando(false);
+        if (!cancelado) {
+          setResultadoCarga({ consulta, error: true });
+          toast(mensajeError(e, 'No se pudieron cargar los datos de Tesorería'), 'error');
+        }
       }
     }
     void cargar();
     return () => { cancelado = true; };
-  }, [ambito, desde, hasta, ordenesSeleccionadas, soloConversiones]);
+  }, [ambito, desde, hasta, ordenesSeleccionadas, soloConversiones, consulta]);
 
   // Normalización a filas de detalle según el ámbito
   const filasDetalle = useMemo<FilaReporteTesoreria[]>(() => {
@@ -414,10 +418,10 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
           <div className="muted" style={{ fontSize: '.8rem' }}>{cargando ? <CargaEnLinea etiqueta={"Cargando datos..."} /> : (agrupacion === 'detallado' ? `${filas.length} fila(s) a exportar` : `${filas.length} grupo(s) · agrupado por ${nombreDimension}`)}</div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
             <button className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
-            <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || cargando || filas.length === 0 || marcadosVisibles.length === 0}>{ocupado === 'csv' ? 'Generando...' : '📝 CSV'}</button>
-            <button className="btn btn-ghost" onClick={() => void descargar('xlsx')} disabled={!!ocupado || cargando || filas.length === 0 || marcadosVisibles.length === 0}>{ocupado === 'xlsx' ? 'Generando...' : '📊 Excel'}</button>
-            <button className="btn btn-ghost" onClick={() => setVerWhatsapp(true)} disabled={!!ocupado || cargando || (filas.length === 0 && !alDia)}>💬 WhatsApp</button>
-            <button className="btn btn-primary" onClick={() => void descargar('pdf')} disabled={!!ocupado || cargando || (filas.length === 0 ? !alDia : marcadosVisibles.length === 0)}>{ocupado === 'pdf' ? 'Generando...' : '📄 PDF'}</button>
+            <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || cargando || errorCarga || filas.length === 0 || marcadosVisibles.length === 0}>{ocupado === 'csv' ? 'Generando...' : '📝 CSV'}</button>
+            <button className="btn btn-ghost" onClick={() => void descargar('xlsx')} disabled={!!ocupado || cargando || errorCarga || filas.length === 0 || marcadosVisibles.length === 0}>{ocupado === 'xlsx' ? 'Generando...' : '📊 Excel'}</button>
+            <button className="btn btn-ghost" onClick={() => setVerWhatsapp(true)} disabled={!!ocupado || cargando || errorCarga || (filas.length === 0 && !alDia)}>💬 WhatsApp</button>
+            <button className="btn btn-primary" onClick={() => void descargar('pdf')} disabled={!!ocupado || cargando || errorCarga || (filas.length === 0 ? !alDia : marcadosVisibles.length === 0)}>{ocupado === 'pdf' ? 'Generando...' : '📄 PDF'}</button>
           </div>
         </div>
       }
@@ -777,6 +781,7 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
         </div>
 
         {/* KPIs */}
+        {cargando ? <CargaModulo tipo="tarjetas" etiqueta="Cargando totales de Tesorería…" /> : !errorCarga && (
         {/* Barra de Totales Ejecutivos con máximo protagonismo */}
         <div style={{
           background: 'linear-gradient(135deg, var(--surface-1, #0f172a) 0%, rgba(30, 41, 59, 0.75) 100%)',
@@ -854,18 +859,22 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
           </div>
         </div>
 
+        )}
+
         {/* Vista previa */}
         <div style={surf2}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.5rem', flexWrap: 'wrap', gap: '.4rem' }}>
             <span style={{ ...tituloSec, display: 'flex', alignItems: 'center', gap: '.4rem' }}>
               👁️ Vista previa
-              <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>{filas.length} {filas.length === 1 ? 'fila' : 'filas'}</span>
+              <span className="badge" style={{ fontSize: '.7rem', background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>{cargando ? <CargaEnLinea etiqueta="Cargando cantidad de filas…" /> : !errorCarga && `${filas.length} ${filas.length === 1 ? 'fila' : 'filas'}`}</span>
             </span>
             <span className="muted" style={{ fontSize: '.75rem' }}>{formatoPresentacion === 'fichas' ? 'Tarjetas ejecutivas' : 'Cuadrícula tabular'}</span>
           </div>
 
           {cargando ? (
-            <CargaModulo tipo="tabla" etiqueta={"Cargando datos de Tesorería..."} />
+            <CargaModulo tipo={formatoPresentacion === 'fichas' ? 'tarjetas' : 'tabla'} etiqueta="Cargando datos de Tesorería…" />
+          ) : errorCarga ? (
+            <p role="alert">No se pudieron cargar los datos del reporte.</p>
           ) : filas.length === 0 && alDia ? (
             <div style={{ textAlign: 'center', padding: '1.2rem', border: '1px solid #16a34a', borderRadius: 8, background: 'rgba(22,163,74,.08)' }}>
               <div style={{ fontWeight: 800, fontSize: '1rem' }}>📋 {alDiaCreditos ? CREDITOS_OC_OS_CERO : POR_PAGAR_CERO}</div>
