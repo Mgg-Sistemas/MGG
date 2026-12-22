@@ -161,7 +161,7 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                 <span className="muted" style={{ flex: 1 }}>Tipos configurables sin tocar el código.</span>
                 {canWrite && <button type="button" className="btn btn-primary btn-sm" onClick={() => setTipoEdit('nuevo')}>+ Nuevo tipo</button>}
               </div>
-              {tipos.map((t) => (
+              {cargando ? <CargaModulo tipo="tabla" etiqueta="Cargando tipos de vehículo…" /> : tipos.map((t) => (
                 <div key={t.id} className="dlv-veh-row">
                   <span className="dlv-veh-ico">{t.icono}</span>
                   <div className="dlv-veh-tx"><b>{t.nombre}</b><span>{t.activo ? 'Activo' : 'Inactivo'} · orden {t.orden}</span></div>
@@ -184,7 +184,7 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                 <span className="muted" style={{ flex: 1 }}>Opcionales: un vehículo pertenece a un solo grupo o a ninguno.</span>
                 {canWrite && <button type="button" className="btn btn-primary btn-sm" onClick={() => setGrupoEdit('nuevo')}>+ Nuevo grupo</button>}
               </div>
-              {grupos.map((g) => (
+              {cargando ? <CargaModulo tipo="tabla" etiqueta="Cargando grupos de vehículos…" /> : grupos.map((g) => (
                 <div key={g.id} className="dlv-veh-row">
                   <span className="dlv-veh-ico" style={{ background: `${g.color}22`, borderColor: `${g.color}77` }}>🚩</span>
                   <div className="dlv-veh-tx"><b>{g.nombre}</b><span>{g.descripcion || 'Sin descripción'} · {g.color}</span></div>

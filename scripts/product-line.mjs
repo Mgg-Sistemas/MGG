@@ -17,7 +17,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!(carga ? /^src\/shared\/ui\/CargaModulo\.(css|tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
+    if (!(carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {

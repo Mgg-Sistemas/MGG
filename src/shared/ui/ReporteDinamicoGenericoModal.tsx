@@ -7,7 +7,7 @@
    4) Footer: conteo de filas a exportar + Cerrar / CSV / Excel / PDF
    ============================================================ */
 
-import { CargaEnLinea } from '@/shared/ui/CargaModulo';
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -424,7 +424,7 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
               ))}
             </div>
             <p className="muted" style={{ fontSize: '.76rem', margin: '.55rem 0 0' }}>
-              {dimension === 'detallado'
+              {loading ? <CargaEnLinea etiqueta="Cargando agrupación del reporte…" /> : dimension === 'detallado'
                 ? `Vista detallada: ${filasAgrupadas.length} registro(s) individuales.`
                 : `Agrupando ${dimensionLabel}: ${grupos.length} grupo(s) en el reporte.`}
             </p>
@@ -628,9 +628,9 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
               ℹ Criterio del reporte: {rangoLabel} · Agrupación: {dimensionLabel}
             </div>
             <div className="muted">
-              {kpis.map((k) => `${k.label}: ${k.value}`).join(' · ')}
+              {loading ? <CargaModulo tipo="tarjetas" etiqueta="Cargando indicadores del reporte…" /> : kpis.map((k) => `${k.label}: ${k.value}`).join(' · ')}
             </div>
-            {hayFiltros && (
+            {!loading && hayFiltros && (
               <div style={{ color: '#fbbf24' }}>
                 ⚠ Filtros activos ({filtrosResumen}): mostrando {filasAgrupadas.length} de {enRango.length} registro(s) del período.
               </div>
