@@ -1,8 +1,9 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "847535541dc3a8fce305e83052478b2cc718f03e",
+  "commit": "7a1565f95c20594ed69b7d14572c8055b9722217",
   "assets": {
     "src/modules/inventario/coincideProducto.ts": "94bb3045ef498c6278e5ca0bb9786f1d8a0f838e",
-    "src/modules/inventario/CargaTelefono.tsx": "fad74bd0546cc8f71fdcbe1692fde0b0a4f6abe1"
+    "src/modules/inventario/CargaTelefono.tsx": "fad74bd0546cc8f71fdcbe1692fde0b0a4f6abe1",
+    "src/modules/inventario/ReporteDinamicoCasiteritaModal.tsx": "646650ee3e670c5b6f8b21fd6ce146ab485b844e"
   }
 }

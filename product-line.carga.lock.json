@@ -1,0 +1,8 @@
+{
+  "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
+  "commit": "7a1565f95c20594ed69b7d14572c8055b9722217",
+  "assets": {
+    "src/shared/ui/CargaModulo.tsx": "79099de9310e5444888d712aeca49d3ff0acd537",
+    "src/shared/ui/CargaModulo.css": "bb448fcb305d6857236b64bd1722ee042397950f"
+  }
+}
