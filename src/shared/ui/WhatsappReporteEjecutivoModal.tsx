@@ -1,3 +1,4 @@
+import { CargaModulo } from './CargaModulo';
 /* ============================================================
    Mineral Group Guayana · Modal Ejecutivo de Reportes para WhatsApp
    Diseño compacto (max-width 780px), con cabecera ejecutiva,
@@ -99,9 +100,7 @@ export function WhatsappReporteEjecutivoModal({
         {sugerencia && <div className="wsp-exec-sugerencia">{sugerencia}</div>}
 
         {cargando ? (
-          <div className="wsp-exec-controls" style={{ alignItems: 'center', padding: '1.5rem' }}>
-            <span className="muted">Calculando resumen de la jornada…</span>
-          </div>
+          <CargaModulo tipo="telefono" etiqueta="Cargando vista previa del reporte diario…" />
         ) : (
           <CompartirWhatsapp texto={texto} onAccion={onAccionWhatsapp} />
         )}

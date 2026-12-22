@@ -99,7 +99,7 @@ export function HistoricoRepartosModal({ cocinaNombre, onClose }: { cocinaNombre
                 onPdf={() => void pdf([r])} onWhatsapp={() => setWhatsapp({ titulo: `Distribución ${r.codigo} · WhatsApp`, texto: mensajeReparto(r) })} />
             ))}
           </tbody>
-          {visibles.length > 0 && (
+          {!cargando && visibles.length > 0 && (
             <tfoot><tr>
               <td colSpan={5} style={{ textAlign: 'right', fontWeight: 700 }}>Total ({visibles.length})</td>
               <td className="mono" style={{ textAlign: 'right' }}>{visibles.reduce((a, r) => a + r.lineas.length, 0)}</td>

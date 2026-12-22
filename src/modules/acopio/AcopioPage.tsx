@@ -81,6 +81,7 @@ function AcopioModulo({ centro }: { centro: string }) {
 
   const [productos, setProductos] = useState<Producto[]>([]);
   const [cajas, setCajas] = useState<CajaCierre[]>([]);
+  const [centroLeido, setCentroLeido] = useState<string | null>(null);
   const [editar, setEditar] = useState<RecepcionAcopio | null>(null);
   const [nuevo, setNuevo] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -112,7 +113,8 @@ function AcopioModulo({ centro }: { centro: string }) {
   const [listarMovs, setListarMovs] = useState(false);
   // Resumen único que alimenta TODAS las tarjetas (misma fuente que la tabla de movimientos).
   const [resumen, setResumen] = useState<ResumenAcopio>({ saldoKg: 0, tasa: 0, usdEntregado: 0, saldoUsd: 0, gastos: 0, nominas: 0, facturado: 0, trasladoCaja: 0 });
-  const onResumenAcopio = useCallback((r: ResumenAcopio) => { setResumen(r); }, []);
+  const [falloResumen, setFalloResumen] = useState<string | null>(null);
+  const [resumenLeido, setResumenLeido] = useState<string | null>(null);
 
   // Tendencia de la TASA: ▲ verde si subió, ▼ rojo si bajó (vs. el último valor visto).
   const [tasaTrend, setTasaTrend] = useState<'up' | 'down' | null>(null);
@@ -130,12 +132,16 @@ function AcopioModulo({ centro }: { centro: string }) {
     }
   }, [resumen.tasa]);
 
+  const turnoCentro = useRef(0);
   const reload = useCallback(async () => {
+    const turno = ++turnoCentro.current;
     const [ps, cjs] = await Promise.all([
       listProductos(), listCajas(centro),
     ]);
+    if (turno !== turnoCentro.current) return;
     setProductos(ps);
     setCajas(cjs);
+    setCentroLeido(centro);
   }, [centro]);
 
   useEffect(() => {
@@ -147,6 +153,14 @@ function AcopioModulo({ centro }: { centro: string }) {
 
   // Caja a la que se asocian los movimientos nuevos (la ACTUALMENTE ABIERTA).
   const cajaActual = useMemo(() => cajas.find((c) => c.estado === 'abierta') ?? cajas[0] ?? null, [cajas]);
+  const claveCaja = JSON.stringify([centro, cajaActual?.id ?? null]);
+  const resumenListo = (centroLeido === centro) && resumenLeido === claveCaja;
+  const onResumenAcopio = useCallback((r: ResumenAcopio) => {
+    setResumen(r);
+    setResumenLeido(claveCaja);
+    setFalloResumen(null);
+  }, [claveCaja]);
+  const onErrorResumen = useCallback(() => setFalloResumen(claveCaja), [claveCaja]);
 
   // Vista «Aliados» (en PERAMANAL ENDER MEJIAS se titula «Compra de ORO»): pantalla propia.
   if (vistaAliados) {
@@ -183,7 +197,7 @@ function AcopioModulo({ centro }: { centro: string }) {
         <button className="btn btn-ghost" onClick={() => setResumenCaja(true)}>📊 Resumen caja</button>
         <button className="btn btn-ghost" onClick={() => setReporteCaja(true)}>📲 Reporte diario</button>
         <button className="btn btn-ghost" onClick={() => setCierresOpen(true)}>🗂 Cierres de caja</button>
-        {canWrite && <button className="btn btn-ghost" onClick={() => setCerrarCajaOpen(true)}>🔒 Cerrar caja</button>}
+        {canWrite && <button className="btn btn-ghost" disabled={!resumenListo} onClick={() => setCerrarCajaOpen(true)}>🔒 Cerrar caja</button>}
         <button className="btn btn-ghost" onClick={() => setCategorias(true)}>🏷 Categorías</button>
         {centro !== 'GLOBAL MINERAL TIN' && !esEsmeralda && <button className="btn btn-ghost" onClick={() => setVistaAliados(true)}>{centro === 'PERAMANAL ENDER MEJIAS' ? '🪙 Compra de ORO' : '🤝 Aliados'}</button>}
         {centro === 'PERAMANAL ENDER MEJIAS' && <button className="btn btn-ghost" onClick={() => setVistaCuentas(true)}>📥 Cuentas por Cobrar</button>}
@@ -204,6 +218,7 @@ function AcopioModulo({ centro }: { centro: string }) {
       {reporteCaja && <ReporteDiarioAcopioModal centroFijo={centro} onClose={() => setReporteCaja(false)} />}
 
       {/* Tarjeta protagonista: TASA ACTUAL DEL MATERIAL (varía con los gastos) */}
+      {falloResumen === claveCaja ? <p role="alert">No se pudieron cargar los saldos del centro de costo.</p> : !resumenListo ? <CargaModulo tipo="tarjetas" etiqueta="Cargando saldos del centro de costo…" /> : (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         <div className="card" style={{ borderColor: 'var(--primary)', background: 'linear-gradient(135deg, var(--surface-2), var(--surface))' }}>
           <div className="card-title"><span>💲 Tasa actual del material</span></div>
@@ -231,10 +246,11 @@ function AcopioModulo({ centro }: { centro: string }) {
         {/* Traspaso de Caja = Σ de la columna «Traspaso de Caja» del centro. */}
         <div className="card"><div className="card-title"><span>Traspaso de Caja</span></div><div style={{ fontSize: '1.4rem', fontWeight: 700, color: 'var(--primary-3)' }} className="mono">{money(Number(resumen.trasladoCaja) || 0)}</div><div className="muted" style={{ fontSize: '.72rem' }}>sumatoria de la columna Traspaso de Caja</div></div>
       </div>
+      )}
 
       {/* La vista se mantiene montada (oculta cuando el switch está apagado) para que sus
           cálculos sigan alimentando las tarjetas de arriba vía onResumen. */}
-      <MovimientosAcopioView onResumen={onResumenAcopio} visible={listarMovs} centro={centro} cajaId={cajaActual?.id ?? null} />
+      {centroLeido === centro && <MovimientosAcopioView key={claveCaja} onResumen={onResumenAcopio} onErrorResumen={onErrorResumen} visible={listarMovs} centro={centro} cajaId={cajaActual?.id ?? null} />}
 
       {categorias && <CategoriasModal canWrite={canWrite} onClose={() => setCategorias(false)} />}
 

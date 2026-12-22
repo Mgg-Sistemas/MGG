@@ -436,6 +436,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
         </details>
       )}
 
+      {loading || extLoading ? <CargaModulo tipo="tarjetas" etiqueta="Cargando totales de recepción general…" /> : (
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: '1rem', marginBottom: '1.25rem' }}>
         <div className="card" style={{ margin: 0 }}>
           <div className="muted" style={{ fontSize: '.78rem' }}>Total recibido (MGG + externo)</div>
@@ -450,6 +451,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <div className="mono" style={{ fontSize: '1.5rem', fontWeight: 800 }}>{centrosConRecep}</div>
         </div>
       </div>
+      )}
 
       {/* ───────── MGG (todos los centros) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
@@ -464,7 +466,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <button className="btn btn-sm btn-ghost" onClick={() => void cargarExterno()} disabled={extLoading}>{extLoading ? 'Trayendo…' : '↻ Actualizar'}</button>
         </div>
         {extLoading ? (
-          <p className="hint muted">Trayendo datos del sistema externo…</p>
+          <CargaModulo tipo="tabla" etiqueta="Cargando recepciones del sistema externo…" />
         ) : extError ? (
           <div className="card" style={{ borderColor: 'var(--warning, #d19a00)', margin: 0 }}>
             <strong>⚠ Sistema externo no disponible.</strong>
