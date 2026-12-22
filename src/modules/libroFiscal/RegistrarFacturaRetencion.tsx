@@ -1607,9 +1607,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const res = documento
         ? await retenerDespues(documento, lineasNuevas, { periodo, actorName, valorUt: configEfectiva.valorUt })
         : await registrarFactura(facturaNueva, lineasNuevas);
+      let adjuntoSubido: { path: string; nombre: string } | null = null;
       if (respaldo && res.lineas?.length) {
         try {
           const { path, nombre } = await adjuntarComprobante(res.lineas[0].id, respaldo, 'Factura');
+          adjuntoSubido = { path, nombre };
           const restantes = res.lineas.slice(1).map((l) => l.id);
           if (restantes.length > 0) {
             await vincularComprobanteExistente(restantes, path, nombre);
@@ -1626,11 +1628,16 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       }
       notify(`${etiquetaDoc} · ${res.lineas.length} línea(s) retenida(s) · ${money(totalRetenido, moneda)}`, 'success', { link: '#/app/retenciones' });
       if (finalDocKind === 'oc' && finalDocId) {
-        void supabase.from('ordenes').update({
+        const patchOrden: Record<string, unknown> = {
           retencion_finalizada: true,
           retencion_finalizada_por: actorName || actor,
           retencion_finalizada_en: new Date().toISOString(),
-        }).eq('id', finalDocId);
+        };
+        if (adjuntoSubido && !ordenSeleccionadaObj?.factura_recepcion_path) {
+          patchOrden.factura_recepcion_path = adjuntoSubido.path;
+          patchOrden.factura_recepcion_nombre = adjuntoSubido.nombre;
+        }
+        void supabase.from('ordenes').update(patchOrden).eq('id', finalDocId);
       }
       if (modoOrigen === 'buzon' && buzonSeleccionadaId) {
         void actualizarEstatusFacturaBuzon(buzonSeleccionadaId, 'retenida').catch(() => {});
@@ -1717,7 +1724,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         <>
           <button type="button" className="btn btn-ghost" onClick={pedirCierre} disabled={saving}>Cancelar</button>
           <button type="button" className="btn btn-primary" onClick={() => void emitir()} disabled={saving || !lineas.length}>
-            {saving ? 'Guardando…' : `${documento ? 'Retener' : 'Registrar'} · ${money(totalRetenido, moneda)}`}
+            {saving
+              ? 'Guardando…'
+              : moneda !== 'Bs' && tasa > 0
+                ? `${documento ? 'Retener' : 'Registrar'} · ${money(totalRetenidoBs, 'Bs')} (${money(totalRetenido, moneda)})`
+                : `${documento ? 'Retener' : 'Registrar'} · ${money(totalRetenido, moneda)}`}
           </button>
         </>
       )}>
@@ -2944,6 +2955,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   )}
                   <span style={{ color: 'var(--primary)', fontWeight: 700 }}> = Base gravable sujeta a retención: </span>
                   <strong className="mono" style={{ color: 'var(--primary)', fontSize: '.95rem' }}>{money(baseNetaGravable, moneda)}</strong>
+                  {moneda !== 'Bs' && tasa > 0 && (
+                    <span className="mono" style={{ marginLeft: '.5rem', color: 'var(--text-normal)', fontSize: '.8rem' }}>
+                      (En Bs a tasa {tasa.toLocaleString('es-VE', { maximumFractionDigits: 4 })}: Total <strong>{money(enBolivares(totalFacturaNum, moneda, tasa), 'Bs')}</strong> · Base <strong>{money(enBolivares(baseNetaGravable, moneda, tasa), 'Bs')}</strong>)
+                    </span>
+                  )}
                 </div>
                 <small className="muted" style={{ fontSize: '.75rem' }}>
                   ⚖️ Decreto 1.808: el ISLR se deduce sobre la <strong>Base Gravable ({money(baseNetaGravable, moneda)})</strong>.
@@ -3302,6 +3318,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </div>
                   <input className="input mono" value={l.baseStr} onChange={(e) => setLinea(l.id, { baseStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal" />
                   <SeLeyo texto={l.baseStr} />
+                  {moneda !== 'Bs' && tasa > 0 && nDec(l.baseStr) > 0 && (
+                    <small className="mono muted" style={{ fontSize: '.72rem' }}>
+                      ≈ {money(enBolivares(nDec(l.baseStr), moneda, tasa), 'Bs')}
+                    </small>
+                  )}
                   {(l.tipo === 'islr' || l.tipo === 'municipal') && baseNetaGravable > 0 && Math.abs(nDec(l.baseStr) - baseNetaGravable) > 0.01 && (
                     <button
                       type="button"
@@ -3310,7 +3331,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       onClick={() => setLinea(l.id, { baseStr: numeroATexto(baseNetaGravable) })}
                       title="Usar la base gravable neta de la factura (descontando IVA)"
                     >
-                      💡 Usar base sin IVA (Bs {numeroATexto(baseNetaGravable)})
+                      💡 Usar base sin IVA ({money(baseNetaGravable, moneda)})
                     </button>
                   )}
                 </div>
@@ -3319,6 +3340,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                     <label>IVA de la factura</label>
                     <input className="input mono" value={l.ivaStr} onChange={(e) => setLinea(l.id, { ivaStr: limpiarEntradaMonto(e.target.value) })} inputMode="decimal" />
                     <SeLeyo texto={l.ivaStr} />
+                    {moneda !== 'Bs' && tasa > 0 && nDec(l.ivaStr) > 0 && (
+                      <small className="mono muted" style={{ fontSize: '.72rem' }}>
+                        ≈ {money(enBolivares(nDec(l.ivaStr), moneda, tasa), 'Bs')}
+                      </small>
+                    )}
                   </div>
                 )}
                 {esManual && (
@@ -3343,6 +3369,11 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 <div className="form-row" style={{ margin: 0, flex: '1 1 135px', textAlign: 'right' }}>
                   <label>Retenido ({calc.porcentaje}%)</label>
                   <div className="mono" style={{ fontWeight: 700, paddingTop: '.42rem', color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
+                  {moneda !== 'Bs' && tasa > 0 && (
+                    <div className="mono" style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--text-normal)', marginTop: '.15rem' }}>
+                      ≈ {money(enBolivares(monto, moneda, tasa), 'Bs')}
+                    </div>
+                  )}
                   {!esManual && calc.sustraendo > 0 && (
                     <div className="mono muted" style={{ fontSize: '.72rem', marginTop: '.2rem', lineHeight: 1.35 }}>
                       <div>Bruto: {money(Math.round((monto + calc.sustraendo) * 100) / 100, moneda)}</div>
@@ -3421,9 +3452,36 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           placeholder={sinDocumento ? 'De dónde viene esta factura (obligatorio fuera del sistema)' : 'P. ej.: la compra incluye 2 facturas'} />
       </div>
       {moneda !== 'Bs' && tasa > 0 && (
-        <small className="hint muted">
-          Total retenido en bolívares: Bs {totalRetenidoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (a {tasa} Bs por $).
-        </small>
+        <div
+          style={{
+            marginTop: '.55rem',
+            padding: '.65rem .85rem',
+            borderRadius: '8px',
+            background: 'rgba(245, 158, 11, 0.09)',
+            border: '1px solid rgba(245, 158, 11, 0.35)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '.5rem',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '.82rem', fontWeight: 700, color: 'var(--primary)' }}>
+              💱 Conversión fiscal a Bolívares (el comprobante se emitirá en Bs)
+            </div>
+            <div className="muted" style={{ fontSize: '.76rem', marginTop: '.15rem' }}>
+              Tasa aplicada: <strong className="mono">{tasa.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} Bs/{moneda}</strong>
+              {' · '}Base gravable: <strong className="mono">{money(enBolivares(baseNetaGravable, moneda, tasa), 'Bs')}</strong>
+            </div>
+          </div>
+          <div style={{ textAlign: 'right' }}>
+            <div className="muted" style={{ fontSize: '.72rem' }}>Total retenido en Bs</div>
+            <div className="mono" style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--primary)' }}>
+              {money(totalRetenidoBs, 'Bs')}
+            </div>
+          </div>
+        </div>
       )}
       {avisoRecibida && <div className="lfv8-alerta-media" style={{ marginTop: '.5rem' }}><span>⚠️ {avisoRecibida}</span></div>}
 

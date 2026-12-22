@@ -98,6 +98,59 @@ describe('el equivalente en bolívares', () => {
     expect(lineaEquivalenteBs({ moneda: 'Bs', montoBs: 120, tasa: null })).toBeNull();
     expect(lineaEquivalenteBs({ moneda: 'USD', montoBs: null, tasa: null })).toBeNull();
   });
+
+  it('valoresDeColumnas convierte importes en USD a Bs cuando hay tasa BCV', () => {
+    const fila = valoresDeColumnas({
+      id: '1',
+      tipo: 'iva',
+      direccion: 'practicada',
+      estado: 'registrada',
+      docKind: 'oc',
+      docId: null,
+      docCodigo: null,
+      contraparteId: null,
+      contraparteNombre: 'PROV',
+      contraparteRif: 'J-1',
+      contraparteSujeto: 'pj_domiciliada',
+      facturaNumero: '000123',
+      facturaFecha: '2026-12-22',
+      facturaControl: '00-001',
+      tipoDocumento: 'factura',
+      facturaAfectadaNro: null,
+      facturaTotal: 121.86,
+      exento: 0,
+      baseImponible: 105.05,
+      alicuota: 16,
+      impuesto: 16.81,
+      sustraendo: 0,
+      porcentaje: 75,
+      montoRetenido: 12.61,
+      moneda: 'USD',
+      tasa: 948.46,
+      montoBs: 11960.08,
+      conceptoId: null,
+      conceptoNombre: 'IVA',
+      contraparteActividadCodigo: null,
+      periodo: '202612',
+      quincena: 2,
+      numeroComprobante: '20261200000320',
+      comprobantePath: null,
+      comprobanteNombre: null,
+      anulada: false,
+      anuladaMotivo: null,
+      anuladaEn: null,
+      createdAt: '2026-12-22',
+      actor: 'test',
+      actorName: 'Test',
+      observacion: null,
+      declaradaEn: null,
+      declaradaPor: null,
+      updatedAt: null,
+    } as Parameters<typeof valoresDeColumnas>[0]);
+    expect(fila.base).toContain('Bs');
+    expect(fila.monto).toContain('Bs');
+    expect(fila.monto).toContain('11.960,08');
+  });
 });
 
 describe('dirección fiscal del sujeto retenido', () => {
