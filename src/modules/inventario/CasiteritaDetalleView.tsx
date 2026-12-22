@@ -6,6 +6,7 @@
    · CasiteritaDetalleView → la vista completa (con «← Volver»): tabla con precinto,
                           # análisis, prom, peso puro SN, tasa y valor, editable.
    ============================================================ */
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -409,7 +410,7 @@ export function CasiteritaDetalleView({ actor, actorName, canWrite, onClose }: {
             </tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={COLS_REC + (canWrite ? 1 : 0)} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>
+                <CargaFilas columnas={COLS_REC + (canWrite ? 1 : 0)} etiqueta={"Cargando…"} />
               ) : !visibles.length ? (
                 <tr><td colSpan={COLS_REC + (canWrite ? 1 : 0)}><EmptyState
                   message={buscando ? `Ninguna fila coincide con el filtro actual.` : 'Sin mercancía cargada. Usá «+ Agregar» o «Traer desde recepción».'}
@@ -533,7 +534,7 @@ export function CasiteritaDetalleView({ actor, actorName, canWrite, onClose }: {
             </tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={COLS_PROC + (canWrite ? 1 : 0)} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>
+                <CargaFilas columnas={COLS_PROC + (canWrite ? 1 : 0)} etiqueta={"Cargando…"} />
               ) : !visibles.length ? (
                 <tr><td colSpan={COLS_PROC + (canWrite ? 1 : 0)}><EmptyState
                   message={buscando ? `Ninguna fila coincide con el filtro actual.` : 'Sin mercancía cargada. Usá «+ Agregar» o «Traer desde recepción».'}
@@ -808,7 +809,7 @@ function TraerRecepcionModal({ actor, actorName, onClose, onSaved }: {
         </select>
         <small className="hint muted" style={{ marginTop: '.25rem' }}>Se trae Peso Neto (seco), Prom SN y la tasa por procedencia; completá categoría y precinto. Incluye recepciones ya <strong>cerradas</strong>.</small>
       </div>
-      {cargando ? <p className="muted">Leyendo recepción…</p> : filas.length > 0 && (
+      {cargando ? <CargaModulo tipo="panel" etiqueta={"Leyendo recepción…"} /> : filas.length > 0 && (
         <div className="table-wrap">
           <table className="table" style={{ fontSize: '.8rem', margin: 0 }}>
             <thead><tr>

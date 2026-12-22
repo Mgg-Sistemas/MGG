@@ -1,3 +1,4 @@
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -167,7 +168,7 @@ export function OcPorLoteView() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={10} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <CargaFilas columnas={10} etiqueta={"Cargando…"} />}
               {!loading && !rows.length && <tr><td colSpan={10}><EmptyState message="Sin compras pendientes por confirmar" icon="🧾" /></td></tr>}
               {!loading && rows.map((r, i) => (
                 <tr key={r.orden.id}>

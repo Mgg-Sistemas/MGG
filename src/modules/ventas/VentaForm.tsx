@@ -29,6 +29,7 @@
    lados. Lo mismo con la ganancia: NUNCA es `total − costo`, porque el total
    lleva IVA y el IVA no es ganancia de nadie.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -426,7 +427,7 @@ export function VentaForm({ venta, onSaved, onCancel }: VentaFormProps) {
             placeholder="Detalle de la venta (se muestra en el comprobante)…" />
         </div>
 
-        {cargando && <p className="muted" style={{ marginTop: '.5rem' }}>Cargando productos, clientes y existencias…</p>}
+        {cargando && <CargaModulo tipo="formulario" etiqueta={"Cargando productos, clientes y existencias…"} />}
       </form>
 
       {pidiendoConfirmar && (

@@ -1,3 +1,4 @@
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -124,7 +125,7 @@ export function NominaTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_DE
         <table className="table" style={{ fontSize: '.85rem' }}>
           <thead><tr><th>Nómina</th><th>Fecha</th><th style={{ textAlign: 'center' }}>Personas</th><th style={{ textAlign: 'right' }}>Total</th><th style={{ textAlign: 'center' }}>Estado</th><th>Cargada</th><th style={{ textAlign: 'center' }}>Acciones</th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={7} etiqueta={"Cargando…"} />}
             {!loading && !nominas.length && <tr><td colSpan={7}><EmptyState message="Sin nóminas cargadas" icon="📋" /></td></tr>}
             {!loading && nominas.map((p) => (
               <tr key={p.id}>
@@ -785,7 +786,7 @@ function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeri
         <button className="btn btn-sm btn-ghost" onClick={() => setMarcados(new Set())} disabled={!marcados.size}>Desmarcar todos</button>
       </div>
 
-      {loading && <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>}
+      {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {!loading && !rows.length && <EmptyState message="Esta nómina no tiene renglones" icon="📋" />}
 
       {/* Un bloque por día de pago. Lo que todavía no se pagó queda al final. */}

@@ -5,6 +5,7 @@
    Prórroga/renegociación = editar costo/fecha pactada + nota (no envía).
    El comprobante del pago se lee del servicio directo (adjunto único).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -147,7 +148,7 @@ export function PagoGestionModal({ repo, gestion, profesionalNombre, puedeEscrib
         <div>
           <div className="card-title" style={{ fontSize: '.9rem' }}>Envíos a Tesorería</div>
           {cargando ? (
-            <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo envíos…</p>
+            <CargaModulo tipo="tarjetas" etiqueta={"Leyendo envíos…"} />
           ) : envios.length === 0 ? (
             <p className="muted hint" style={{ marginTop: '.4rem', fontSize: '.8rem' }}>Todavía no se ha enviado nada a Tesorería por esta gestión.</p>
           ) : (

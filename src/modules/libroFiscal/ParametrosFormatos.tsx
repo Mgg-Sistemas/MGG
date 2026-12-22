@@ -7,6 +7,7 @@
    corregir la vigente con motivo, volver al diseño de fábrica, historial y
    vista previa con datos de muestra. Nada se borra.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -66,7 +67,7 @@ export function ParametrosFormatos({ puedeEditar }: { puedeEditar: boolean }) {
         Sin versión, se imprime con el diseño de fábrica.
       </p>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!formatos && !error && <p className="muted">Leyendo los formatos…</p>}
+      {!formatos && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los formatos…"} />}
       {formatos && (
         <table className="table" style={{ fontSize: '.84rem', width: '100%' }}>
           <thead><tr><th>Comprobante</th><th>Vigente hoy</th><th>Próxima</th><th aria-label="Acciones" /></tr></thead>

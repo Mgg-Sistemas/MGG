@@ -4,6 +4,7 @@
    fecha, con motivo e historial. Escribe solo en retencion_agente_condiciones;
    la base copia el valor de hoy al JSON de Parámetros mientras convivan.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -217,7 +218,7 @@ export function ParametrosRegimen({ puedeEditar, empresas = [], empresaIdInicial
         </div>
       )}
 
-      {!historial && !error && <p className="muted">Consultando el régimen vigente…</p>}
+      {!historial && !error && <CargaModulo tipo="tarjetas" etiqueta={"Consultando el régimen vigente…"} />}
 
       {historial && (
         <>

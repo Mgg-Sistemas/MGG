@@ -33,6 +33,7 @@
    puros que usan los PDF (`agruparGananciaPor*`, `filasCuentasPorCobrar`): si
    la pantalla y el PDF no coinciden, no hay forma de saber cuál miente.
    ============================================================ */
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Quien } from '@/shared/ui/Quien';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
@@ -327,7 +328,7 @@ export function VentasPage() {
       )}
 
       {loading ? (
-        <p className="muted">Cargando…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : vista === 'cobrar' ? (
         <PorCobrarPanel cajas={cajasActivas} actor={actor} actorName={actorName} puedeEscribir={puedeEscribir} />
       ) : vista === 'reportes' ? (
@@ -881,7 +882,7 @@ function DetalleVentaModal({
             </tr>
           </thead>
           <tbody>
-            {cargandoMovs && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {cargandoMovs && <CargaFilas columnas={5} etiqueta={"Cargando…"} />}
             {!cargandoMovs && !movs.length && (
               <tr>
                 <td colSpan={5} className="muted" style={{ textAlign: 'center' }}>
@@ -1143,7 +1144,7 @@ function PorCobrarPanel({
         El cobro entra a la caja por el mismo camino que usa Tesorería.
       </p>
 
-      {cargando ? <p className="muted">Cargando…</p> : !filas.length ? (
+      {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !filas.length ? (
         <EmptyState message="No hay cuentas por cobrar." icon="💰" />
       ) : (
         <>

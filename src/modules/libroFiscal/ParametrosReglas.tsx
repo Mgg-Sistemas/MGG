@@ -9,6 +9,7 @@
    pasos se eligen con selectores rotulados, nunca con claves ni JSON; los
    textos salen del diccionario único (rotulos.ts).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -106,7 +107,7 @@ export function ParametrosReglas({ puedeEditar, impuestoClave }: { puedeEditar: 
   return (
     <div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!reglas && !error && <p className="muted">Leyendo las reglas…</p>}
+      {!reglas && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo las reglas…"} />}
       {reglas && (
         <div style={{ display: 'flex', gap: '.3rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.4rem' }}>
           {reglas.map((r) => (

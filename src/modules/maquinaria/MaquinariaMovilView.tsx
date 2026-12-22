@@ -10,6 +10,7 @@
    - Consultar marcas de filtros (Donaldson, Fleetguard, OEM)
    - Envío inmediato de reportes por WhatsApp de CADA movimiento
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReporteDiaMaquinariaAcceso } from './ReporteDiarioMaquinariaModal';
@@ -631,6 +632,12 @@ export function MaquinariaMovilView() {
       .replace('Cauchos / neumáticos', 'Cauchos\u00A0/ neumáticos')
       .replace('Aceite y filtros', 'Aceite\u00A0y filtros');
   };
+
+  if (loading) return (
+    <div className="surtidor flo-movil-wrap">
+      <CargaModulo tipo="telefono" pagina etiqueta="Cargando maquinaria y equipos" />
+    </div>
+  );
 
   return (
     <div className="surtidor flo-movil-wrap" style={{ maxWidth: '540px', width: '100%', boxSizing: 'border-box', margin: '0 auto' }}>
@@ -2006,7 +2013,7 @@ export function MaquinariaMovilView() {
         </div>
 
         {loading ? (
-          <div className="muted" style={{ fontSize: '.8rem' }}>Cargando movimientos…</div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando movimientos…"} />
         ) : (
           <div style={{ display: 'grid', gap: '.45rem' }}>
             {ordenes.slice(0, 5).map((o) => {

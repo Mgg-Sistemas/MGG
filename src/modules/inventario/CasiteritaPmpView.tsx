@@ -3,6 +3,7 @@
    Vista completa (con «← Volver») dentro de ⛏ Casiterita de Los Pinos.
    Pestañas: Tablero · Libro · Procedencias (% MGG).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -91,7 +92,7 @@ export function CasiteritaPmpView({ actorName, canWrite, esAdmin = false, onClos
       ) : error ? (
         <div className="card" style={{ borderColor: 'var(--danger)' }}><strong>Error:</strong> {error}</div>
       ) : cargando ? (
-        <div className="card muted">Cargando el libro…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando el libro…"} />
       ) : (
         <>
           <KpisSaldo filas={filas} />

@@ -11,6 +11,7 @@
    «🔁 Traslados» (30-10): si lo pedido lo tiene la otra sede, su almacenista
    lo traslada desde acá a la sede donde se necesita (ver TrasladoSolicitudAlmacen).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Orden } from '@/shared/lib/types';
@@ -222,7 +223,7 @@ export function SolicitudesAlmacenMovilView() {
             style={{ width: '100%', marginBottom: '.75rem' }}
           />
 
-          {cargando && <p className="muted">Cargando…</p>}
+          {cargando && <CargaModulo tipo="telefono" etiqueta={"Cargando…"} />}
 
           {filtro === 'traslados' && !cargando && (
             traslados.length ? (

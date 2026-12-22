@@ -14,6 +14,7 @@
    - Exportación nativa a PDF (con membrete oficial) y Excel (XLSX).
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -198,7 +199,7 @@ export function ReporteDinamicoTab({
     }
   };
 
-  if (cargando) return <p className="muted">Cargando el centro de reportes contables…</p>;
+  if (cargando) return <CargaModulo tipo="tabla" etiqueta={"Cargando el centro de reportes contables…"} />;
   if (!fuente || !reporte) return <EmptyState icon="📊" message="No se pudo inicializar la fuente de datos." />;
 
   const r = reporte.resumen;

@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import {
   descargarResumenOcCsv,
   descargarResumenOcExcel,
@@ -566,7 +567,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
           <div className="muted" style={{ fontSize: '.8rem' }}>
             {cargando
-              ? 'Cargando datos...'
+              ? <CargaEnLinea etiqueta={"Cargando datos..."} />
               : formato === 'resumen_oc'
                 ? `${resumenPendientes.ordenes.length} OC · ${resumenPendientes.servicios.length} servicio(s) pendientes`
                 : formato === 'pendientes_bloques'
@@ -759,7 +760,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
               />
             </div>
             {cargando ? (
-              <div className="muted" style={{ fontSize: '.78rem', padding: '.5rem 0' }}>Cargando órdenes del rango...</div>
+              <CargaModulo tipo="tabla" etiqueta={"Cargando órdenes del rango..."} />
             ) : ordenesFiltradasBuscador.length === 0 ? (
               <div className="muted" style={{ fontSize: '.78rem', padding: '.5rem 0' }}>No hay órdenes que coincidan con el rango o búsqueda.</div>
             ) : (
@@ -954,7 +955,7 @@ export function ExportarComprasModal({ onClose, onCierreDiario, onReporteRenglon
               </span>
             </div>
             {cargando ? (
-              <div style={{ textAlign: 'center', padding: '1.2rem', color: '#94a3b8', fontSize: '.82rem' }}>Cargando compras...</div>
+              <CargaModulo tipo="tabla" etiqueta={"Cargando compras..."} />
             ) : filas.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '1.2rem', color: '#94a3b8', fontSize: '.82rem' }}>No hay compras para el período o los filtros seleccionados.</div>
             ) : (

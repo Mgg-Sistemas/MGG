@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Quien } from '@/shared/ui/Quien';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -181,7 +182,7 @@ export function EstadoDetalleModal({ equipo, evento, enExpediente = false, onClo
         {/* Documentos */}
         <section className="flo-det-sec" aria-label="Documentos del equipo">
           <h4>📎 Documentos</h4>
-          {cargando ? <p className="muted flo-det-vacio">Cargando…</p> : (
+          {cargando ? <CargaModulo tipo="formulario" etiqueta={"Cargando…"} /> : (
             <>
               {informe && (
                 <div className="flo-det-informe">
@@ -234,7 +235,7 @@ export function EstadoDetalleModal({ equipo, evento, enExpediente = false, onClo
                 );
               })}
             </ul>
-          ) : <p className="muted flo-det-vacio">{cargando ? 'Cargando…' : 'Ninguna orden en curso.'}</p>}
+          ) : <p className="muted flo-det-vacio">{cargando ? <CargaEnLinea etiqueta={"Cargando…"} /> : 'Ninguna orden en curso.'}</p>}
         </section>
       </div>
 

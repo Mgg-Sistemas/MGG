@@ -12,6 +12,7 @@
    y WhatsApp.
    ============================================================ */
 
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -418,7 +419,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       footer={
         <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center', flexWrap: 'wrap', gap: '.5rem' }}>
           <div style={{ fontSize: '.82rem', color: 'var(--muted)' }}>
-            {cargando ? 'Cargando datos...' : `${filasFiltradas.length} colaboradores coincidentes (${filasProcesadas.length} filas en reporte)`}
+            {cargando ? <CargaEnLinea etiqueta={"Cargando datos..."} /> : `${filasFiltradas.length} colaboradores coincidentes (${filasProcesadas.length} filas en reporte)`}
           </div>
           <div style={{ display: 'flex', gap: '.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn btn-ghost" onClick={onClose} disabled={!!generando}>

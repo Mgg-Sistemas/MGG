@@ -9,6 +9,7 @@
    entrega). «Combustible» muestra los surtidos de Combustible de la máquina.
    ============================================================ */
 
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { date as fmtDate, dateTime, num as fmtNum } from '@/shared/lib/format';
@@ -104,7 +105,7 @@ export function BitacoraSegmentada({ rows, equipo, canWrite, loading, onEditar, 
                 <th style={{ textAlign: 'right' }}>Km</th><th>Ubicación</th><th>Autorizó</th>
               </tr></thead>
               <tbody>
-                {surtidos == null && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Cargando surtidos…</td></tr>}
+                {surtidos == null && <CargaFilas columnas={6} etiqueta={"Cargando surtidos…"} />}
                 {surtidos != null && !surtidosFiltrados.length && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Sin surtidos en este rango.</td></tr>}
                 {surtidosFiltrados.map((s) => (
                   <tr key={s.id}>
@@ -133,7 +134,7 @@ export function BitacoraSegmentada({ rows, equipo, canWrite, loading, onEditar, 
                 <th>Trabajo / consumibles</th><th>Mecánico</th><th>📷</th>{canWrite && <th></th>}
               </tr></thead>
               <tbody>
-                {loading && <tr><td colSpan={columnas} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+                {loading && <CargaFilas columnas={columnas} etiqueta={"Cargando…"} />}
                 {!loading && !filtradas.length && <tr><td colSpan={columnas} className="muted" style={{ textAlign: 'center' }}>Sin registros en este segmento y rango.</td></tr>}
                 {filtradas.map((r) => (
                   <tr key={r.id} style={{ cursor: 'pointer' }} onClick={() => setDetalle(r)} title="Ver el detalle">

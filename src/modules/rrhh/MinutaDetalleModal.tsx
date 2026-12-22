@@ -6,6 +6,7 @@
    botones de imprimir, editar y borrar. Editar abre el editor; acá no se cambia
    ningún campo de la minuta.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -365,7 +366,7 @@ export function MinutaDetalleModal({
             </div>
           )}
 
-          {cargando && <p className="muted" style={{ fontSize: '.85rem' }}>Cargando adjuntos…</p>}
+          {cargando && <CargaModulo tipo="formulario" etiqueta={"Cargando adjuntos…"} />}
           {!cargando && adjuntos.length === 0 && (
             <p className="muted" style={{ fontSize: '.85rem', margin: 0 }}>Esta minuta no tiene adjuntos.</p>
           )}

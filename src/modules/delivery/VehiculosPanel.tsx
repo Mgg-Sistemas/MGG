@@ -6,6 +6,7 @@
    del despacho. También contiene el selector de «Vehículo actual», que solo
    deja elegir vehículos disponibles (sin pedido en curso).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { toast } from '@/shared/ui/Toast';
@@ -115,7 +116,7 @@ export function VehiculosDrawer({ canal, canWrite = true, onClose }: { canal: Ca
                 {canWrite && <button type="button" className="btn btn-primary btn-sm" onClick={() => setEditando('nuevo')}>+ Nuevo vehículo</button>}
               </div>
 
-              {cargando ? <p className="muted">Cargando catálogo…</p> : !filtrados.length ? (
+              {cargando ? <CargaModulo tipo="tablero" etiqueta={"Cargando catálogo…"} /> : !filtrados.length ? (
                 <p className="muted">No hay vehículos {buscar.trim() ? 'que coincidan con la búsqueda' : 'en el catálogo'}.</p>
               ) : gruposVista.map((g) => (
                 <div key={g.grupo} className="dlv-veh-grupo">
@@ -301,7 +302,7 @@ export function CambiarVehiculoModal({ pedido, canal, canWrite = true, onClose, 
             )}
           </div>
           {requerido && <p className="dlv-veh-aviso">El pedido pide <b>{requerido}</b>. Es un aviso, no un bloqueo.</p>}
-          {cargando ? <p className="muted">Cargando vehículos…</p> : vehiculos.length === 0 ? (
+          {cargando ? <CargaModulo tipo="tablero" etiqueta={"Cargando vehículos…"} /> : vehiculos.length === 0 ? (
             <p className="muted">No hay vehículos configurados. {canWrite ? 'Crea uno con "+ Nuevo vehículo".' : 'Créalos desde ⚙ Vehículos.'}</p>
           ) : vehiculos.map((v) => {
             const motivo = motivoNoElegible(v);
@@ -711,7 +712,7 @@ export function RegistrosVehiculo({ vehiculo, pedidoId = null, onClose }: { vehi
           <div className="form-row"><label>Nota</label><input className="input" value={nota} onChange={(e) => setNota(e.target.value)} /></div>
           <button type="button" className="btn btn-primary btn-sm" disabled={guardando} onClick={() => void guardar()}>{guardando ? 'Guardando…' : 'Registrar'}</button>
           <div className="dlv-veh-regs">
-            {cargando ? <p className="muted">Cargando…</p> : !registros.length ? <p className="muted">Sin registros todavía.</p> : registros.map((r) => (
+            {cargando ? <CargaModulo tipo="tablero" etiqueta={"Cargando…"} /> : !registros.length ? <p className="muted">Sin registros todavía.</p> : registros.map((r) => (
               <div key={r.id} className="dlv-veh-reg">
                 <span>{new Date(r.created_at).toLocaleString('es-VE')}</span>
                 <b>{[r.odometro != null ? `${numeroTxt(r.odometro, 0)} km` : '', r.litros != null ? `${numeroTxt(r.litros)} L` : '', r.monto != null ? `${numeroTxt(r.monto)} ${r.moneda}` : ''].filter(Boolean).join(' · ')}</b>

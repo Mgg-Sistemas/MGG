@@ -6,6 +6,7 @@
    cuando llega una factura. Los reportes están en la pestaña Reportes.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -472,7 +473,7 @@ export function BuzonFacturasExternasView({
           </div>
 
           {loading ? (
-            <div className="p-8 muted text-center">Cargando buzón...</div>
+            <CargaModulo tipo="tabla" etiqueta={"Cargando buzón..."} />
           ) : facturasFiltradas.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '3rem 1rem', background: 'var(--surface-1)', borderRadius: 'var(--r-lg)', border: '1px dashed var(--border)' }}>
               <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>📭</div>

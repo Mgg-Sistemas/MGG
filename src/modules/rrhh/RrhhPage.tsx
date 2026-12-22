@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from '@/modules/auth/authStore';
 import { MinutasTab } from './MinutasTab';
@@ -156,7 +157,7 @@ export function RrhhPage() {
         ))}
       </div>
 
-      {!empresas && <p className="muted">Cargando…</p>}
+      {!empresas && <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />}
       {empresas && <>
         {vista === 'personal' && <PersonalTab key={empresa} canWrite={canWrite} actor={actor} actorName={actorName} empresa={empresa} empresas={activas} />}
         {vista === 'tabulador' && <TabuladorTab key={empresa} canWrite={canWrite} actor={actor} actorName={actorName} empresa={empresa} />}

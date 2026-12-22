@@ -6,6 +6,7 @@
    Excel y WhatsApp (ventana «Avisar»).
    Las reglas de cada cantidad están en `cierreDiario.ts`. Se actualiza en vivo.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -171,7 +172,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
           💵 Detalle de órdenes pendientes por pagar{!cargando && resumen ? ` (${resumen.porPagarDetalle.filas.length})` : ''}
         </div>
         {cargando ? (
-          <div className="muted" style={{ fontSize: '.85rem', padding: '.4rem 0' }}>Cargando órdenes por pagar…</div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando órdenes por pagar…"} />
         ) : !resumen?.porPagarDetalle.filas.length ? (
           <div className="muted" style={{ fontSize: '.85rem', fontStyle: 'italic', padding: '.4rem 0' }}>
             No quedaron órdenes pendientes por pagar en este período.
@@ -221,7 +222,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
           🚚 Órdenes pendientes por retirar{!cargando && resumen ? ` (${resumen.porRetirarDetalle.length})` : ''}
         </div>
         {cargando ? (
-          <div className="muted" style={{ fontSize: '.85rem', padding: '.4rem 0' }}>Cargando…</div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
         ) : !resumen?.porRetirarDetalle.length ? (
           <div className="muted" style={{ fontSize: '.85rem', fontStyle: 'italic', padding: '.4rem 0' }}>
             No quedaron órdenes pendientes por retirar en este período.
@@ -269,7 +270,7 @@ export function CierreDiarioModal({ onClose }: { onClose: () => void }) {
         </div>
 
         {cargando ? (
-          <div className="muted" style={{ fontSize: '.85rem', padding: '.4rem 0' }}>Cargando analistas…</div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando analistas…"} />
         ) : !resumen?.analistas.length ? (
           <div className="muted" style={{ fontSize: '.85rem', fontStyle: 'italic', padding: '.4rem 0' }}>
             Sin actividad de analistas registrada en este período.

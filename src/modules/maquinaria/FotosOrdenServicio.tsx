@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -48,7 +49,7 @@ function Galeria({ items, preparando = 0 }: { items: ItemGaleria[]; preparando?:
             <button type="button" className="ver" onClick={it.onVer} aria-label={`Ver foto ${i + 1} en grande`}>
               <img src={it.url} alt={`Foto ${i + 1} de la orden`} loading="lazy" />
             </button>
-          ) : <span className="cargando">Cargando…</span>}
+          ) : <CargaEnLinea etiqueta={"Cargando…"} />}
           <span className="n" aria-hidden="true">{i + 1}</span>
           {it.onQuitar && <button type="button" className="quitar" onClick={it.onQuitar} aria-label={`Quitar la foto ${i + 1}`} title="Quitar foto">✕</button>}
         </li>
@@ -145,7 +146,7 @@ export function FotosOrden({ ordenId, canWrite, mostrarVacio = true }: { ordenId
     } catch (e) { toast(mensajeError(e, 'No se pudo quitar la foto'), 'error'); }
   }
 
-  if (cargando) return mostrarVacio ? <p className="flo-osf-nota">Cargando fotos…</p> : null;
+  if (cargando) return mostrarVacio ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando fotos…"} /> : null;
   if (!fotos.length && !subiendo && !canWrite && !mostrarVacio) return null;
 
   return (

@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -286,7 +287,7 @@ export function MaquinariaPage() {
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando…" />
+        <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
       ) : !lista.length ? (
         <EmptyState message={equipos.length ? 'Sin resultados con estos filtros.' : 'Aún no hay equipos registrados.'} icon="🔎" />
       ) : grupos.map(([g, eqs]) => (

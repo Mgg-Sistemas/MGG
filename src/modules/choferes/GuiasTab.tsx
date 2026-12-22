@@ -4,6 +4,7 @@
    del sistema, se descarga o se elimina. Cargar = fecha, número, descripción,
    conductor (opcional), nota y el PDF.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -102,7 +103,7 @@ export function GuiasTab({ datos, canWrite, actor, actorName }: PropsTab) {
         {hayFiltro && <button className="btn btn-ghost btn-sm" onClick={() => { setDesde(''); setHasta(''); setQ(''); }}>✕ Limpiar</button>}
       </div>
 
-      {loading ? <p className="muted">Cargando…</p> : !visibles.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !visibles.length ? (
         <EmptyState icon="📑" message={guias.length
           ? 'Ninguna guía coincide con el filtro: cambia las fechas o el texto de búsqueda.'
           : 'Todavía no hay guías cargadas. Con «+ Cargar guía (PDF)» se guarda la primera, con su fecha y número.'} />

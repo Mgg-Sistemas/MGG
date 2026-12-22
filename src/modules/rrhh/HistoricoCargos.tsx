@@ -7,6 +7,7 @@
    · En la lista de personal: «🔁 Histórico de cargos» con todos los cambios en PDF.
    Realtime: se actualiza solo cuando alguien registra un cambio.
    ============================================================ */
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -86,7 +87,7 @@ export function HistoricoCargos({ persona, canWrite }: { persona: Personal; canW
           </button>
         </div>
       </div>
-      {cambios === null ? <small className="muted">Cargando…</small>
+      {cambios === null ? <CargaEnLinea etiqueta={"Cargando…"} />
         : !cambios.length ? <small className="muted">Sin cambios de cargo registrados. Al cambiarle el cargo en «Editar datos» se piden la fecha y el motivo.</small>
           : (
             <div className="table-wrap">

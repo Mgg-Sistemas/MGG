@@ -7,6 +7,7 @@
    en cualquier estado (materiales con ajuste de stock, aprobador y
    fechas); eliminar solo antes de aprobar. Todo con realtime.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal as ModalUI } from '@/shared/ui/Modal';
@@ -115,7 +116,7 @@ export function SalidasTemporalesView({ nuevoNonce }: { nuevoNonce?: number }) {
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando…" icon="◔" />
+        <CargaModulo tipo="tablero" etiqueta={"Cargando…"} />
       ) : vista === 'kanban' ? (
         <Kanban sols={sols} onVer={(sol) => setModal({ kind: 'detalle', sol })} />
       ) : (

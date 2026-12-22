@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { RankedBarChart, type ChartPoint } from '@/shared/ui/Chart';
@@ -276,7 +277,7 @@ export function ConsumoChartModal({ title, subtitle, cargar, grupos, reporte, en
       <div className="card" style={{ padding: '.8rem', marginBottom: '.75rem' }}>
         <div className="card-title" style={{ marginBottom: '.4rem' }}>
           <span>Consumo por producto {metrica === 'valor' ? '(en $)' : '(en cantidad)'}</span>
-          <span className="muted mono" style={{ fontSize: '.78rem' }}>{loading ? 'cargando…' : `${filtradas.length} producto(s)`}</span>
+          <span className="muted mono" style={{ fontSize: '.78rem' }}>{loading ? <CargaEnLinea etiqueta={"cargando…"} /> : `${filtradas.length} producto(s)`}</span>
         </div>
         <RankedBarChart data={data}
           valueFormatter={(v) => (metrica === 'valor' ? money(v) : num(v))}
@@ -288,7 +289,7 @@ export function ConsumoChartModal({ title, subtitle, cargar, grupos, reporte, en
         <table className="table" style={{ fontSize: '.84rem' }}>
           <thead><tr><th>Producto</th><th style={{ textAlign: 'right' }}>Cantidad</th><th style={{ textAlign: 'right' }}>Valor ($)</th></tr></thead>
           <tbody>
-            {!filtradas.length && <tr><td colSpan={3} className="muted" style={{ textAlign: 'center' }}>{loading ? 'Cargando…' : 'Sin consumo en el período.'}</td></tr>}
+            {!filtradas.length && (loading ? <CargaFilas columnas={3} etiqueta={"Cargando…"} /> : <tr><td colSpan={3} className="muted" style={{ textAlign: 'center' }}>{'Sin consumo en el período.'}</td></tr>)}
             {filtradas.map((r) => (
               <tr key={r.id} onClick={cargarDetalle ? () => abrirDetalle(r) : undefined}
                 style={cargarDetalle ? { cursor: 'pointer' } : undefined}
@@ -351,7 +352,7 @@ export function ConsumoChartModal({ title, subtitle, cargar, grupos, reporte, en
                 <th>Detalle</th>
               </tr></thead>
               <tbody>
-                {detalleLoading && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+                {detalleLoading && <CargaFilas columnas={5} etiqueta={"Cargando…"} />}
                 {!detalleLoading && !detalleFiltrado.length && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Sin movimientos en el período.</td></tr>}
                 {detalleFiltrado.map((d, i) => (
                   <tr key={i}>

@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { reglaPermiso, RESPONSABLES_PERMISO, type ResponsablePermiso, type TipoPermisoLottt } from './permisosLottt';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
@@ -141,7 +142,7 @@ export function ResumenControlPermisos({ empresa, eventos, personal, loading, er
           <input type="search" className="input" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o cédula" />
         </label>
       </div>
-      {loading ? <p className="muted">Cargando permisos…</p> : error ? <p role="alert">No se pudo cargar el resumen de permisos.</p> : (
+      {loading ? <CargaModulo tipo="tabla" etiqueta="Cargando permisos…" /> : error ? <p role="alert">No se pudo cargar el resumen de permisos.</p> : (
         <div className="table-wrap" style={{ maxHeight: '22rem', overflow: 'auto' }}>
           <table className="table">
             <thead><tr>{columnasResumen.map((columna) => <th key={columna}>{columna}</th>)}</tr></thead>

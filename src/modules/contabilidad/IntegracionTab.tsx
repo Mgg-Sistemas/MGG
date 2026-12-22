@@ -17,6 +17,7 @@
    Cada importe en una columna, con la equivalente debajo (ImporteDoble).
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -160,7 +161,7 @@ export function BandejaPorContabilizar({ empresaClave = 'GT' }: { empresaClave?:
     return s;
   });
 
-  if (!filas) return <p className="muted">Leyendo la bandeja…</p>;
+  if (!filas) return <CargaModulo tipo="panel" etiqueta={"Leyendo la bandeja…"} />;
   const todosElegidos = contabilizables.length > 0 && contabilizables.every((f) => elegidos.has(f.integracion.id));
 
   return (
@@ -335,7 +336,7 @@ export function ReglasContabilizacion({ empresaClave = 'GT' }: { empresaClave?: 
       .then((r) => { setReglas(r); setModulo((m) => m || r[0]?.regla.origen_modulo || ''); })
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'No se pudieron leer las reglas.', 'error'));
   }, [empresaClave]);
-  if (!reglas || !cat) return <p className="muted">Leyendo las reglas…</p>;
+  if (!reglas || !cat) return <CargaModulo tipo="panel" etiqueta={"Leyendo las reglas…"} />;
 
   const modulos = [...new Set(reglas.map((r) => r.regla.origen_modulo))];
   const delModulo = reglas.filter((r) => r.regla.origen_modulo === modulo);
@@ -405,7 +406,7 @@ export function MapeosVista({ empresaClave = 'GT' }: { empresaClave?: string }) 
   useEffect(() => {
     listMapeos(empresaClave).then(setMapeos).catch((e: unknown) => toast(e instanceof Error ? e.message : 'No se pudieron leer los mapeos.', 'error'));
   }, [empresaClave]);
-  if (!mapeos || !cat) return <p className="muted">Leyendo los mapeos…</p>;
+  if (!mapeos || !cat) return <CargaModulo tipo="panel" etiqueta={"Leyendo los mapeos…"} />;
   const tipos = [...new Set(mapeos.map((m) => m.tipo))];
   return (
     <div className="card" style={{ padding: 0 }}>

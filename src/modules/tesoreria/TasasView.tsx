@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { dateTime } from '@/shared/lib/format';
@@ -139,7 +140,7 @@ export function TasasView() {
       {/* Cripto */}
       <div className="card-title" style={{ margin: '1rem 0 .5rem' }}><span>Cripto (USD)</span></div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.75rem' }}>
-        {cripto.length === 0 && loading && <div className="muted" style={{ fontSize: '.85rem' }}>Cargando…</div>}
+        {cripto.length === 0 && loading && <CargaModulo tipo="panel" etiqueta={"Cargando…"} />}
         {cripto.map((c) => (
           <RateCard key={c.key} icon="🪙" label={c.label.toUpperCase()} value={usd(c.usd)} sub="CoinGecko" />
         ))}

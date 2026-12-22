@@ -14,6 +14,7 @@
    Las preferencias se guardan en localStorage (por usuario del navegador).
    ============================================================ */
 
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -410,7 +411,7 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
-          <div className="muted" style={{ fontSize: '.8rem' }}>{cargando ? 'Cargando datos...' : (agrupacion === 'detallado' ? `${filas.length} fila(s) a exportar` : `${filas.length} grupo(s) · agrupado por ${nombreDimension}`)}</div>
+          <div className="muted" style={{ fontSize: '.8rem' }}>{cargando ? <CargaEnLinea etiqueta={"Cargando datos..."} /> : (agrupacion === 'detallado' ? `${filas.length} fila(s) a exportar` : `${filas.length} grupo(s) · agrupado por ${nombreDimension}`)}</div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
             <button className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
             <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || cargando || filas.length === 0 || marcadosVisibles.length === 0}>{ocupado === 'csv' ? 'Generando...' : '📝 CSV'}</button>
@@ -465,7 +466,7 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
             <div className="muted" style={{ fontSize: '.73rem', marginTop: '.3rem' }}>
               Cuánto hay que pagar en cada moneda, nativo y por separado (divisa y bolívares, sin conversión). Apágalo para el reporte como lista simple.
             </div>
-            {incluirPreparar && cargando && <div className="muted" style={{ fontSize: '.76rem', marginTop: '.5rem' }}>Cargando…</div>}
+            {incluirPreparar && cargando && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
             {incluirPreparar && !cargando && datosPP?.preparacion && (() => {
               const prepRes = generarBloquesPreparacion(datosPP.preparacion, resumen.tasaBcvReferencia, { mostrarUsd, mostrarBs });
               if (prepRes.bloques.length === 0 && !prepRes.sinMetodoTexto) {
@@ -864,7 +865,7 @@ export function ExportarTesoreriaModal({ ambitoInicial, rangoInicial, ordenesSel
           </div>
 
           {cargando ? (
-            <div style={{ textAlign: 'center', padding: '1.2rem', color: '#94a3b8', fontSize: '.82rem' }}>Cargando datos de Tesorería...</div>
+            <CargaModulo tipo="tabla" etiqueta={"Cargando datos de Tesorería..."} />
           ) : filas.length === 0 && alDia ? (
             <div style={{ textAlign: 'center', padding: '1.2rem', border: '1px solid #16a34a', borderRadius: 8, background: 'rgba(22,163,74,.08)' }}>
               <div style={{ fontWeight: 800, fontSize: '1rem' }}>📋 {alDiaCreditos ? CREDITOS_OC_OS_CERO : POR_PAGAR_CERO}</div>

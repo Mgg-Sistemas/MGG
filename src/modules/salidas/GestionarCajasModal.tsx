@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -177,7 +178,7 @@ export function GestionarCajasModal({
       )}
 
       {loading ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando cajas…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando cajas…"} />
       ) : (
         <div className="table-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>
           <table className="table" style={{ fontSize: '.88rem' }}>

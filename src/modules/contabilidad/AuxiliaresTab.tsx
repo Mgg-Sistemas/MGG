@@ -15,6 +15,7 @@
    «Consultar» los campos quedan de solo lectura.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -169,7 +170,7 @@ export function AuxiliaresTab({ parametros, empresaClave = 'GT' }: { parametros:
           <span className="dim" style={{ fontSize: '.8rem' }}>{filas.length} registro(s)</span>
         </div>
 
-        {!datos ? <p className="muted">Cargando…</p> : filas.length === 0 ? <EmptyState icon="🗂️" message={texto.trim() ? 'Nada coincide con la búsqueda.' : `La tabla ${titulo} está vacía.`} /> : (
+        {!datos ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : filas.length === 0 ? <EmptyState icon="🗂️" message={texto.trim() ? 'Nada coincide con la búsqueda.' : `La tabla ${titulo} está vacía.`} /> : (
           <>
             <div className="table-wrap">
               <table className="table cont-tabla-catalogo">

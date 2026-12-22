@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { EntradasReintegrosProveedor } from './EntradasReintegrosProveedor';
 /* ============================================================
    MGG · Conciliación (12-11-2026) · SOLO LECTURA
@@ -471,7 +472,7 @@ export function ConciliacionPage() {
               title="Pagadas en divisas/USD (no cruzan con el Drive en Bs)">{chips.no_aplica} en USD (no cruzan)</ChipDrive>
           </div>
         )}
-        {cargando && !datos ? <div className="muted" style={{ padding: '1rem' }}>Cargando…</div> : (
+        {cargando && !datos ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : (
           <div className="table-wrap">
             <table className="table" style={{ fontSize: '.82rem' }}>
               <thead>

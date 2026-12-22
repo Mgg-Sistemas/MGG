@@ -4,6 +4,7 @@
    quema en una colada o se devuelve al inventario. No es un almacén:
    es el saldo de lo entregado menos lo usado.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -49,7 +50,7 @@ export function PisoFundicionModal({ actor, actorName, canWrite, onClose, onCamb
         se devuelve al inventario con el botón de cada fila.
       </p>
 
-      {cargando ? <EmptyState message="Cargando…" icon="◔" />
+      {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
         : !piso.length ? (
           <EmptyState icon="🔥" message="Todavía no se entregó material a fundición. Se marca en Salidas, en la línea del material." />
         ) : (

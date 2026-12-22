@@ -10,6 +10,7 @@
    5. Eliminar empresas que no tengan facturas asociadas.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { Modal } from '@/shared/ui/Modal';
@@ -178,7 +179,7 @@ export function EditorFichasFiscalesEmpresa({
     );
   }, [empresas, busqueda]);
 
-  if (empresas === null) return <p className="muted">Cargando empresas…</p>;
+  if (empresas === null) return <CargaModulo tipo="tabla" etiqueta={"Cargando empresas…"} />;
   if (disponible === false) {
     return (
       <p className="muted">

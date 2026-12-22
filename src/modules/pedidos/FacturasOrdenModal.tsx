@@ -7,6 +7,7 @@
    Cada archivo se ve en miniatura; al tocarlo se abre la vista previa con
    descargar e imprimir. También se puede descargar o imprimir directo.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -100,7 +101,7 @@ export function FacturasOrdenModal({ orden, onClose }: { orden: Orden; onClose: 
     <Modal title={`🧾 Factura · ${oc}`} size="lg" onClose={onClose}
       footer={<button className="btn btn-primary" onClick={onClose}>Cerrar</button>}>
       {error && <div className="aviso danger sm" style={{ marginBottom: '.6rem' }}>{error}</div>}
-      {!data && !error ? <p className="hint muted">Cargando facturas…</p> : data && (
+      {!data && !error ? <CargaModulo tipo="tabla" etiqueta={"Cargando facturas…"} /> : data && (
         <>
           <Bloque titulo="🛵 FACTURAS DELIVERY" archivos={data.delivery} oc={oc}
             vacio="El delivery no cargó factura (es opcional)." />

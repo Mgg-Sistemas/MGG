@@ -4,6 +4,7 @@
    El inicio de quien tiene varias pantallas de teléfono: un botón grande por
    cada una. Quien tiene una sola entra directo a ella y no pasa por aquí.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Link } from 'react-router-dom';
 import { usePermissions } from './PermissionsContext';
 import { useFlujoRevisionAlmacen } from '@/modules/pedidos/revisionAlmacen.repository';
@@ -13,7 +14,7 @@ export function TelefonoInicioPage() {
   // «Solicitudes de Pedido» solo con el flujo SP → Almacén → Compras prendido (29-10-2026).
   const flujoAlmacen = useFlujoRevisionAlmacen();
   const vistasTelefono = todas.filter((v) => v.key !== 'solicitudes' || flujoAlmacen);
-  if (loading) return <div className="p-8 muted">Cargando…</div>;
+  if (loading) return <CargaModulo tipo="telefono" etiqueta={"Cargando…"} />;
 
   return (
     <div className="surtidor">

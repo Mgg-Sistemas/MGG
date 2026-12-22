@@ -4,6 +4,7 @@
    IVA), por impuesto y con vigencia. El registro muestra los vigentes a la
    fecha de la factura y guarda el texto elegido. Nada se borra: se desactiva.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -52,7 +53,7 @@ export function ParametrosSupuestos({ puedeEditar }: { puedeEditar: boolean }) {
         {puedeEditar && <button type="button" className="btn btn-primary" onClick={() => setEditar('nuevo')}>Nuevo supuesto</button>}
       </div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!supuestos && !error && <p className="muted">Leyendo los supuestos…</p>}
+      {!supuestos && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los supuestos…"} />}
       {supuestos?.length === 0 && <p className="muted">No hay supuestos cargados.</p>}
       {supuestos && supuestos.length > 0 && (
         <table className="table" style={{ fontSize: '.84rem', width: '100%' }}>

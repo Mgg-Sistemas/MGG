@@ -1,3 +1,4 @@
+import { CargaModulo, type TipoCarga } from '@/shared/ui/CargaModulo';
 import { ModalesEnVentana } from '@/shared/ui/Modal';
 import { Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
@@ -69,8 +70,8 @@ const AuditoriaPage = lazyReload(() => import('./modules/auditoria/AuditoriaPage
 const AjustesPage = lazyReload(() => import('./modules/ajustes/AjustesPage').then((m) => ({ default: m.AjustesPage })));
 const ManualPage = lazyReload(() => import('./modules/manual/ManualPage').then((m) => ({ default: m.ManualPage })));
 
-function PageLoader() {
-  return <div className="p-8 muted">Cargando…</div>;
+function PageLoader({ tipo = 'formulario' }: { tipo?: TipoCarga }) {
+  return <CargaModulo tipo={tipo} pagina etiqueta="Cargando pantalla" />;
 }
 
 /**
@@ -142,8 +143,8 @@ export function App() {
           }
         />
         {/* Carnet público por QR (sin login): cualquiera puede verificarlo */}
-        <Route path="/carnet/:id" element={<Suspense fallback={<PageLoader />}><CarnetPublicoPage /></Suspense>} />
-        {AdministracionDemoPage && <Route path="/demo/administracion" element={<Suspense fallback={<PageLoader />}><AdministracionDemoPage /></Suspense>} />}
+        <Route path="/carnet/:id" element={<Suspense fallback={<PageLoader tipo="formulario" />}><CarnetPublicoPage /></Suspense>} />
+        {AdministracionDemoPage && <Route path="/demo/administracion" element={<Suspense fallback={<PageLoader tipo="tarjetas" />}><AdministracionDemoPage /></Suspense>} />}
         {/* Rutas protegidas: exigen sesión iniciada */}
         <Route
           path="/app"
@@ -158,65 +159,65 @@ export function App() {
           }
         >
           <Route index element={<HomeRedirect />} />
-          <Route path="dashboard" element={<RequireModule module="dashboard"><Suspense fallback={<PageLoader />}><DashboardPage /></Suspense></RequireModule>} />
-          <Route path="pedidos" element={<RequireModule module="pedidos" tambien="solicitud_pedido"><Suspense fallback={<PageLoader />}><PedidosPage /></Suspense></RequireModule>} />
-          <Route path="pedidos/historico" element={<RequireModule module="pedidos"><Suspense fallback={<PageLoader />}><HistoricoPage /></Suspense></RequireModule>} />
+          <Route path="dashboard" element={<RequireModule module="dashboard"><Suspense fallback={<PageLoader tipo="panel" />}><DashboardPage /></Suspense></RequireModule>} />
+          <Route path="pedidos" element={<RequireModule module="pedidos" tambien="solicitud_pedido"><Suspense fallback={<PageLoader tipo="tablero" />}><PedidosPage /></Suspense></RequireModule>} />
+          <Route path="pedidos/historico" element={<RequireModule module="pedidos"><Suspense fallback={<PageLoader tipo="tabla" />}><HistoricoPage /></Suspense></RequireModule>} />
           {/* Delivery (30-10-2026): OC pagada → motorizado → almacén. Desconectado hasta que la administradora lo active. */}
-          <Route path="delivery" element={<RequireModule module="delivery" tambien="carga_pesada"><Suspense fallback={<PageLoader />}><DeliveryPage /></Suspense></RequireModule>} />
-          <Route path="delivery/telefono" element={<RequireVistaTelefono vista="delivery"><Suspense fallback={<PageLoader />}><DeliveryMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="carga-pesada/telefono" element={<RequireVistaTelefono vista="carga_pesada"><Suspense fallback={<PageLoader />}><CargaPesadaMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="proveedores" element={<RequireModule module="proveedores"><Suspense fallback={<PageLoader />}><ProveedoresPage /></Suspense></RequireModule>} />
-          <Route path="inventario" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader />}><InventarioPage /></Suspense></RequireModule>} />
+          <Route path="delivery" element={<RequireModule module="delivery" tambien="carga_pesada"><Suspense fallback={<PageLoader tipo="tablero" />}><DeliveryPage /></Suspense></RequireModule>} />
+          <Route path="delivery/telefono" element={<RequireVistaTelefono vista="delivery"><Suspense fallback={<PageLoader tipo="telefono" />}><DeliveryMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="carga-pesada/telefono" element={<RequireVistaTelefono vista="carga_pesada"><Suspense fallback={<PageLoader tipo="telefono" />}><CargaPesadaMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="proveedores" element={<RequireModule module="proveedores"><Suspense fallback={<PageLoader tipo="tabla" />}><ProveedoresPage /></Suspense></RequireModule>} />
+          <Route path="inventario" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader tipo="tabla" />}><InventarioPage /></Suspense></RequireModule>} />
           {/* Inventario y Almacenes en el teléfono (29-10-2026, traída de GT Depósito Mina). */}
-          <Route path="inventario/telefono" element={<RequireVistaTelefono vista="inventario"><Suspense fallback={<PageLoader />}><InventarioMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="deposito" element={<RequireModule module="deposito"><Suspense fallback={<PageLoader />}><DepositoPage /></Suspense></RequireModule>} />
-          <Route path="almacenes/:sede" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader />}><AlmacenCentroPage /></Suspense></RequireModule>} />
+          <Route path="inventario/telefono" element={<RequireVistaTelefono vista="inventario"><Suspense fallback={<PageLoader tipo="telefono" />}><InventarioMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="deposito" element={<RequireModule module="deposito"><Suspense fallback={<PageLoader tipo="tabla" />}><DepositoPage /></Suspense></RequireModule>} />
+          <Route path="almacenes/:sede" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader tipo="panel" />}><AlmacenCentroPage /></Suspense></RequireModule>} />
           {/* Solicitudes de Pedido: almacén revisa qué hay antes de Compras (29-10-2026). */}
-          <Route path="solicitudes-pedido" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader />}><SolicitudesAlmacenPage /></Suspense></RequireModule>} />
-          <Route path="solicitudes-pedido/telefono" element={<RequireVistaTelefono vista="solicitudes"><Suspense fallback={<PageLoader />}><SolicitudesAlmacenMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="produccion" element={<RequireModule module="produccion"><Suspense fallback={<PageLoader />}><ProduccionPage /></Suspense></RequireModule>} />
-          <Route path="refinacion" element={<RequireModule module="refinacion"><Suspense fallback={<PageLoader />}><RefinacionPage /></Suspense></RequireModule>} />
-          <Route path="salidas" element={<RequireModule module="salidas"><Suspense fallback={<PageLoader />}><SalidasPage /></Suspense></RequireModule>} />
-          <Route path="cocina" element={<RequireModule module="cocina"><Suspense fallback={<PageLoader />}><CocinaPage /></Suspense></RequireModule>} />
+          <Route path="solicitudes-pedido" element={<RequireModule module="inventario"><Suspense fallback={<PageLoader tipo="panel" />}><SolicitudesAlmacenPage /></Suspense></RequireModule>} />
+          <Route path="solicitudes-pedido/telefono" element={<RequireVistaTelefono vista="solicitudes"><Suspense fallback={<PageLoader tipo="telefono" />}><SolicitudesAlmacenMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="produccion" element={<RequireModule module="produccion"><Suspense fallback={<PageLoader tipo="panel" />}><ProduccionPage /></Suspense></RequireModule>} />
+          <Route path="refinacion" element={<RequireModule module="refinacion"><Suspense fallback={<PageLoader tipo="panel" />}><RefinacionPage /></Suspense></RequireModule>} />
+          <Route path="salidas" element={<RequireModule module="salidas"><Suspense fallback={<PageLoader tipo="tabla" />}><SalidasPage /></Suspense></RequireModule>} />
+          <Route path="cocina" element={<RequireModule module="cocina"><Suspense fallback={<PageLoader tipo="panel" />}><CocinaPage /></Suspense></RequireModule>} />
           {/* Pantallas de teléfono (13-10): hace falta la pantalla dada al rol Y lectura en su módulo. */}
-          <Route path="cocina/telefono" element={<RequireVistaTelefono vista="comidas"><Suspense fallback={<PageLoader />}><CocinaMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="combustible" element={<RequireModule module="combustible"><Suspense fallback={<PageLoader />}><CombustiblePage /></Suspense></RequireModule>} />
-          <Route path="combustible/surtidor" element={<RequireVistaTelefono vista="surtidor"><Suspense fallback={<PageLoader />}><SurtidorMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="cocina/telefono" element={<RequireVistaTelefono vista="comidas"><Suspense fallback={<PageLoader tipo="telefono" />}><CocinaMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="combustible" element={<RequireModule module="combustible"><Suspense fallback={<PageLoader tipo="panel" />}><CombustiblePage /></Suspense></RequireModule>} />
+          <Route path="combustible/surtidor" element={<RequireVistaTelefono vista="surtidor"><Suspense fallback={<PageLoader tipo="telefono" />}><SurtidorMovilView /></Suspense></RequireVistaTelefono>} />
           {/* «Mis pantallas»: el inicio de un rol solo teléfono con más de una pantalla. */}
-          <Route path="telefono" element={<Suspense fallback={<PageLoader />}><TelefonoInicioPage /></Suspense>} />
-          <Route path="acopio" element={<RequireModule module="acopio"><Suspense fallback={<PageLoader />}><AcopioPage /></Suspense></RequireModule>} />
-          <Route path="acopio/reporte-preliminar" element={<RequireModule module="acopio_reporte"><Suspense fallback={<PageLoader />}><ReportePreliminarPage /></Suspense></RequireModule>} />
-          <Route path="acopio/global-mineral-tin" element={<RequireModule module="acopio_gmt"><Suspense fallback={<PageLoader />}><GlobalMineralTinPage /></Suspense></RequireModule>} />
-          <Route path="acopio/peramanal-ender" element={<RequireModule module="acopio_peramanal"><Suspense fallback={<PageLoader />}><PeramanalEnderPage /></Suspense></RequireModule>} />
-          <Route path="acopio/esmeralda-ali" element={<RequireModule module="acopio_esmeralda"><Suspense fallback={<PageLoader />}><EsmeraldaAliPage /></Suspense></RequireModule>} />
-          <Route path="acopio/los-pijiguaos" element={<RequireModule module="acopio_pijiguaos"><Suspense fallback={<PageLoader />}><PijiguaosPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><MaquinariaPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/servicio-mantenimiento" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><ServicioMantenimientoPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/equipo/:id" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><EquipoExpedientePage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/ordenes" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><OrdenesServicioPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/averias" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><AveriasEstadosPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/lavados" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><LavadosPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/repuestos" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><RepuestosComprasPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/repuestos-equipo" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader />}><RepuestosPorEquipoPage /></Suspense></RequireModule>} />
-          <Route path="maquinaria/telefono" element={<RequireVistaTelefono vista="maquinaria"><Suspense fallback={<PageLoader />}><MaquinariaMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="choferes" element={<RequireModule module="choferes"><Suspense fallback={<PageLoader />}><ChoferesPage /></Suspense></RequireModule>} />
-          <Route path="ventas" element={<RequireModule module="ventas"><Suspense fallback={<PageLoader />}><VentasPage /></Suspense></RequireModule>} />
-          <Route path="tesoreria" element={<RequireModule module="tesoreria"><Suspense fallback={<PageLoader />}><TesoreriaPage /></Suspense></RequireModule>} />
-          <Route path="tesoreria/telefono" element={<RequireVistaTelefono vista="tesoreria"><Suspense fallback={<PageLoader />}><TesoreriaMovilView /></Suspense></RequireVistaTelefono>} />
-          <Route path="administracion" element={<RequireModule module="administracion"><Suspense fallback={<PageLoader />}><AdministracionPage /></Suspense></RequireModule>} />
-          <Route path="retenciones" element={<RequireModule module="retenciones"><Suspense fallback={<PageLoader />}><ModalesEnVentana><RetencionesPage /></ModalesEnVentana></Suspense></RequireModule>} />
-          <Route path="retenciones/telefono" element={<RequireVistaTelefono vista="retenciones"><Suspense fallback={<PageLoader />}><ModalesEnVentana><RetencionesMovilView /></ModalesEnVentana></Suspense></RequireVistaTelefono>} />
+          <Route path="telefono" element={<Suspense fallback={<PageLoader tipo="telefono" />}><TelefonoInicioPage /></Suspense>} />
+          <Route path="acopio" element={<RequireModule module="acopio"><Suspense fallback={<PageLoader tipo="tarjetas" />}><AcopioPage /></Suspense></RequireModule>} />
+          <Route path="acopio/reporte-preliminar" element={<RequireModule module="acopio_reporte"><Suspense fallback={<PageLoader tipo="tarjetas" />}><ReportePreliminarPage /></Suspense></RequireModule>} />
+          <Route path="acopio/global-mineral-tin" element={<RequireModule module="acopio_gmt"><Suspense fallback={<PageLoader tipo="tarjetas" />}><GlobalMineralTinPage /></Suspense></RequireModule>} />
+          <Route path="acopio/peramanal-ender" element={<RequireModule module="acopio_peramanal"><Suspense fallback={<PageLoader tipo="tarjetas" />}><PeramanalEnderPage /></Suspense></RequireModule>} />
+          <Route path="acopio/esmeralda-ali" element={<RequireModule module="acopio_esmeralda"><Suspense fallback={<PageLoader tipo="tarjetas" />}><EsmeraldaAliPage /></Suspense></RequireModule>} />
+          <Route path="acopio/los-pijiguaos" element={<RequireModule module="acopio_pijiguaos"><Suspense fallback={<PageLoader tipo="tarjetas" />}><PijiguaosPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tarjetas" />}><MaquinariaPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/servicio-mantenimiento" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tarjetas" />}><ServicioMantenimientoPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/equipo/:id" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="formulario" />}><EquipoExpedientePage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/ordenes" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tablero" />}><OrdenesServicioPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/averias" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tabla" />}><AveriasEstadosPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/lavados" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tabla" />}><LavadosPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/repuestos" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tabla" />}><RepuestosComprasPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/repuestos-equipo" element={<RequireModule module="maquinaria"><Suspense fallback={<PageLoader tipo="tabla" />}><RepuestosPorEquipoPage /></Suspense></RequireModule>} />
+          <Route path="maquinaria/telefono" element={<RequireVistaTelefono vista="maquinaria"><Suspense fallback={<PageLoader tipo="telefono" />}><MaquinariaMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="choferes" element={<RequireModule module="choferes"><Suspense fallback={<PageLoader tipo="tabla" />}><ChoferesPage /></Suspense></RequireModule>} />
+          <Route path="ventas" element={<RequireModule module="ventas"><Suspense fallback={<PageLoader tipo="tabla" />}><VentasPage /></Suspense></RequireModule>} />
+          <Route path="tesoreria" element={<RequireModule module="tesoreria"><Suspense fallback={<PageLoader tipo="panel" />}><TesoreriaPage /></Suspense></RequireModule>} />
+          <Route path="tesoreria/telefono" element={<RequireVistaTelefono vista="tesoreria"><Suspense fallback={<PageLoader tipo="telefono" />}><TesoreriaMovilView /></Suspense></RequireVistaTelefono>} />
+          <Route path="administracion" element={<RequireModule module="administracion"><Suspense fallback={<PageLoader tipo="tarjetas" />}><AdministracionPage /></Suspense></RequireModule>} />
+          <Route path="retenciones" element={<RequireModule module="retenciones"><Suspense fallback={<PageLoader tipo="tabla" />}><ModalesEnVentana><RetencionesPage /></ModalesEnVentana></Suspense></RequireModule>} />
+          <Route path="retenciones/telefono" element={<RequireVistaTelefono vista="retenciones"><Suspense fallback={<PageLoader tipo="telefono" />}><ModalesEnVentana><RetencionesMovilView /></ModalesEnVentana></Suspense></RequireVistaTelefono>} />
           <Route path="retenciones/nueva" element={<Navigate to="/app/retenciones" replace />} />
-          <Route path="conciliacion" element={<RequireModule module="conciliacion"><Suspense fallback={<PageLoader />}><ConciliacionPage /></Suspense></RequireModule>} />
-          <Route path="recepciones" element={<RequireModule module="recepciones"><Suspense fallback={<PageLoader />}><RecepcionesPage /></Suspense></RequireModule>} />
-          <Route path="rrhh" element={<RequireModule module="rrhh"><Suspense fallback={<PageLoader />}><RrhhPage /></Suspense></RequireModule>} />
-          <Route path="asignaciones" element={<RequireModule module="asignaciones"><Suspense fallback={<PageLoader />}><AsignacionesPage /></Suspense></RequireModule>} />
-          <Route path="documentacion" element={<RequireModule module="documentacion"><Suspense fallback={<PageLoader />}><DocumentacionPage /></Suspense></RequireModule>} />
-          <Route path="contabilidad" element={<RequireModule module="contabilidad"><Suspense fallback={<PageLoader />}><ContabilidadPage /></Suspense></RequireModule>} />
-          <Route path="usuarios" element={<RequireModule module="usuarios"><Suspense fallback={<PageLoader />}><UsuariosPage /></Suspense></RequireModule>} />
-          <Route path="auditoria" element={<RequireModule module="auditoria"><Suspense fallback={<PageLoader />}><AuditoriaPage /></Suspense></RequireModule>} />
-          <Route path="ajustes" element={<RequireModule module="ajustes"><Suspense fallback={<PageLoader />}><AjustesPage /></Suspense></RequireModule>} />
-          <Route path="manual" element={<Suspense fallback={<PageLoader />}><ManualPage /></Suspense>} />
+          <Route path="conciliacion" element={<RequireModule module="conciliacion"><Suspense fallback={<PageLoader tipo="tabla" />}><ConciliacionPage /></Suspense></RequireModule>} />
+          <Route path="recepciones" element={<RequireModule module="recepciones"><Suspense fallback={<PageLoader tipo="tarjetas" />}><RecepcionesPage /></Suspense></RequireModule>} />
+          <Route path="rrhh" element={<RequireModule module="rrhh"><Suspense fallback={<PageLoader tipo="tarjetas" />}><RrhhPage /></Suspense></RequireModule>} />
+          <Route path="asignaciones" element={<RequireModule module="asignaciones"><Suspense fallback={<PageLoader tipo="tarjetas" />}><AsignacionesPage /></Suspense></RequireModule>} />
+          <Route path="documentacion" element={<RequireModule module="documentacion"><Suspense fallback={<PageLoader tipo="tarjetas" />}><DocumentacionPage /></Suspense></RequireModule>} />
+          <Route path="contabilidad" element={<RequireModule module="contabilidad"><Suspense fallback={<PageLoader tipo="tabla" />}><ContabilidadPage /></Suspense></RequireModule>} />
+          <Route path="usuarios" element={<RequireModule module="usuarios"><Suspense fallback={<PageLoader tipo="tabla" />}><UsuariosPage /></Suspense></RequireModule>} />
+          <Route path="auditoria" element={<RequireModule module="auditoria"><Suspense fallback={<PageLoader tipo="tabla" />}><AuditoriaPage /></Suspense></RequireModule>} />
+          <Route path="ajustes" element={<RequireModule module="ajustes"><Suspense fallback={<PageLoader tipo="formulario" />}><AjustesPage /></Suspense></RequireModule>} />
+          <Route path="manual" element={<Suspense fallback={<PageLoader tipo="tarjetas" />}><ManualPage /></Suspense>} />
           <Route path="sin-acceso" element={<SinAccesoPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

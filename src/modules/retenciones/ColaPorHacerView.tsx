@@ -11,6 +11,7 @@
    - Acciones de registro directo bajo la empresa correspondiente
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import React, { useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { previewArchivo } from '@/shared/lib/reportePreview';
@@ -246,7 +247,7 @@ export function ColaPorHacerView({
           <span></span>
         </div>
 
-        {loading && <div className="lfv8-sis-vacio">Cargando facturas pendientes…</div>}
+        {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando facturas pendientes…"} />}
 
         {!loading && !ordenadas.length && (
           <div className="lfv8-sis-vacio">

@@ -16,6 +16,7 @@
    (usuario, 20/10 14:00; ver ImporteDoble).
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -111,7 +112,7 @@ export function ComprobantesTab({ parametros, empresaClave = 'GT' }: { parametro
     }
   }
 
-  if (!lista || !cat) return <p className="muted">Cargando comprobantes…</p>;
+  if (!lista || !cat) return <CargaModulo tipo="tabla" etiqueta={"Cargando comprobantes…"} />;
   const nombreTipo = (id: string) => cat.tipos.find((t) => t.id === id)?.nombre ?? '—';
   const descuadrados = lista.filter((c) => c.estado === 'descuadrado').length;
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA));

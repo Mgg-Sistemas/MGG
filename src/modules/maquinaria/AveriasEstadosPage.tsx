@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { quienSync } from '@/shared/lib/directorioUsuarios';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -100,7 +101,7 @@ export function AveriasEstadosPage() {
             <button className="btn btn-sm btn-ghost" disabled={!atencion.length} onClick={() => void exportar(listadoAtencion(), 'excel')}>↓ Excel</button>
           </div>
         </div>
-        {loading ? <EmptyState message="Cargando…" /> : atencion.length ? (
+        {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} /> : atencion.length ? (
           <div className="flo-lista">
             {atencion.map((e) => {
               const st = ESTADOS_EQUIPO[e.estado];

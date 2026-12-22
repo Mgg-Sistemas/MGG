@@ -7,6 +7,7 @@
    servicio. Es de solo lectura y NO necesita permiso de Pedidos: quien
    trabaja en Maquinaria ve en qué va su compra sin entrar a Compras.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Modal } from '@/shared/ui/Modal';
@@ -92,7 +93,7 @@ export function SeguimientoCompraModal({ compraId, equipoId, ordenServicio, pued
       </>}>
       <div className="flo" style={{ display: 'grid', gap: '.8rem' }}>
         {error && <div className="aviso danger sm"><span className="aviso-icono">⚠️</span><div>{error}</div></div>}
-        {!c && !error && <p className="muted">Cargando…</p>}
+        {!c && !error && <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />}
         {c && col && (
           <>
             <div className={`aviso ${cancelada ? 'danger' : col === 'recibida' || col === 'finalizada' ? 'success' : 'info'}`}>

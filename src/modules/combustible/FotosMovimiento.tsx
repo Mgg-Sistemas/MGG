@@ -12,6 +12,7 @@
    Los botones son grandes a propósito: esto se usa con una mano, al lado
    del tanque, a veces con guantes.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { comprimirImagen } from '@/shared/lib/comprimirImagen';
@@ -130,7 +131,7 @@ export function FotosDelMovimiento({ movId, actor, soloLectura, modulo = MODULO_
   return (
     <div style={{ marginTop: '.8rem' }}>
       <div className="surt-rotulo">📷 Fotos y documentos</div>
-      {cargando && <p className="muted" style={{ fontSize: '.85rem' }}>Cargando fotos…</p>}
+      {cargando && <CargaModulo tipo="panel" etiqueta={"Cargando fotos…"} />}
       {!cargando && !fotos.length && <p className="muted" style={{ fontSize: '.85rem' }}>{sinFotosTexto}</p>}
 
       {!!fotos.length && (

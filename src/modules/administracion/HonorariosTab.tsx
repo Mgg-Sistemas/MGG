@@ -5,6 +5,7 @@
    gestiones (concepto libre con costo) por profesional, con subtotales por
    MONEDA NATIVA (USD/Bs sin reconvertir) y el pago atómico cedido a Tesorería.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -157,7 +158,7 @@ export function HonorariosTab({ repo, empresaClave, empresas, puedeEscribir = tr
       )}
 
       {cargando ? (
-        <p className="muted">Leyendo honorarios…</p>
+        <CargaModulo tipo="panel" etiqueta={"Leyendo honorarios…"} />
       ) : grupos.length === 0 ? (
         <EmptyState icon="💼" message={puedeEscribir ? 'Sin gestiones todavía. Crea la primera con «Nueva gestión».' : 'No hay gestiones registradas.'} />
       ) : gruposFiltrados.length === 0 ? (

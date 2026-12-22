@@ -4,6 +4,7 @@
    - Resumen / consumo: barras por día/víver, platos, promedio por plato, stock.
    - Tabla filtrable + reporte PDF con vista previa.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { RUTA_COCINA_TELEFONO } from '@/modules/usuarios/permisos.repository';
@@ -128,7 +129,7 @@ export function CocinaPage() {
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando cocinas…" icon="◔" />
+        <CargaModulo tipo="panel" etiqueta={"Cargando cocinas…"} />
       ) : !cocinas.length ? (
         <div className="card" style={{ marginTop: '1rem' }}><EmptyState message="No hay cocinas. Creá la primera con “＋ Nueva cocina”." icon="🍳" /></div>
       ) : (
@@ -444,7 +445,7 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
 
       {/* Mercado (cierre manual): tarjetas + disponible + kardex, o iniciar */}
       {mercadoLoading ? (
-        <EmptyState message="Cargando mercado…" icon="◔" />
+        <CargaModulo tipo="panel" etiqueta={"Cargando mercado…"} />
       ) : !mercado ? (
         <div className="card" style={{ borderColor: 'var(--primary)' }}>
           <div className="card-title">🛒 Iniciar mercado</div>
@@ -843,7 +844,7 @@ function ResumenModal({ cocinaId, almacen, onClose }: { cocinaId: string; almace
         📅 Del <strong>{fmtDia(rango.desde.toISOString().slice(0, 10))}</strong> al <strong>{fmtDia(rango.hasta.toISOString().slice(0, 10))}</strong>
       </div>
 
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : (
         <>
           {/* Tarjetas */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '.6rem', margin: '.5rem 0 .9rem' }}>

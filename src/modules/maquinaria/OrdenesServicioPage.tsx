@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -173,7 +174,7 @@ export function OrdenesServicioPage() {
         </div>
       </div>
 
-      {loading ? <EmptyState message="Cargando…" /> : !lista.length ? (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} /> : !lista.length ? (
         <EmptyState message={ordenes.length ? 'Ninguna orden con estos filtros.' : 'Todavía no hay órdenes de servicio. Se crean desde el expediente del equipo o con «+ Nueva orden».'} icon="🧾" />
       ) : (
         <div className="flo-lista">

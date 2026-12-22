@@ -4,6 +4,7 @@
    pendientes» (→ Tesorería), alta/edición manual, anular, marcar pagado e
    importación (Excel/CSV con validación). Estilo del sistema.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -167,7 +168,7 @@ export function MovimientosTab({ repo, empresaClave, empresas, puedeEscribir = t
         {error && <div className="adm-aviso" style={{ marginTop: '.5rem' }}>No se pudo leer: {/sesi|jwt|auth|401|permission|relation|does not exist/i.test(error) ? 'inicia sesión o la base aún no tiene las tablas del módulo.' : error}</div>}
 
         {cargando ? (
-          <p className="muted" style={{ marginTop: '.5rem' }}>Leyendo movimientos…</p>
+          <CargaModulo tipo="tabla" etiqueta={"Leyendo movimientos…"} />
         ) : movs.length === 0 && !error ? (
           <EmptyState icon="📒" message="No hay movimientos. Use «Generar pendientes», «Importar» o «Registrar»." />
         ) : vista.length === 0 ? (

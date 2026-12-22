@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { coincideBusquedaProducto } from './coincideProducto';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { useSearchParams, useParams, Navigate, Link } from 'react-router-dom';
@@ -9,7 +10,6 @@ import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
 import { EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
 import { bustCache } from '@/shared/lib/queryCache';
 import { cambiarPapeleraAlmacen } from './papeleraAlmacenes.repository';
-import { EmptyState } from '@/shared/ui/EmptyState';
 import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import type { Almacen, Existencia, Orden, Producto } from '@/shared/lib/types';
@@ -1184,7 +1184,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
             </div>
             <InventarioFilterbar values={ui} categorias={categorias} onChange={setFilter2} />
             {loading ? (
-              <EmptyState message="Cargando productos…" icon="◔" />
+              <CargaModulo tipo={detalleLayout === 'kanban' ? 'tablero' : 'tabla'} etiqueta="Cargando productos…" />
             ) : detalleLayout === 'kanban' ? (
               <AlmacenKanban rows={almacenRows} consumo={consumo} onView={openVer} />
             ) : (
@@ -1232,7 +1232,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
               )}
             </div>
             {loading ? (
-              <EmptyState message="Cargando almacenes…" icon="◔" />
+              <CargaModulo tipo="tarjetas" etiqueta="Cargando almacenes…" />
             ) : (
               // En Inventario, la vista "Subalmacenes" muestra SOLO las sedes que NO se
               // movieron al submenú del sidebar (Matanzas y legados). Los Pinos y los
@@ -1292,7 +1292,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
               )}
             </div>
             {loading ? (
-              <EmptyState message="Cargando almacenes…" icon="◔" />
+              <CargaModulo tipo="tarjetas" etiqueta="Cargando almacenes…" />
             ) : (
               <AlmacenesView
                 almacenes={sedeAlmacenes}
@@ -1325,7 +1325,7 @@ export function InventarioModulo({ espacio, centroSede = null }: { espacio: Espa
             onChange={setFilter2}
           />
           {loading ? (
-            <EmptyState message="Cargando productos…" icon="◔" />
+            <CargaModulo tipo="tabla" etiqueta="Cargando productos…" />
           ) : (
             <>
               <ProductosTable

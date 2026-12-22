@@ -12,6 +12,7 @@
    solicitud que nadie puede ejecutar. El libro va al lado, como
    referencia.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -148,7 +149,7 @@ export function RepartirMercadoModal({ resumen, cocinaNombre, almacen, actor, us
       )}
 
       {cargando ? (
-        <p className="muted">Cargando víveres…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando víveres…"} />
       ) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '.6rem' }}>

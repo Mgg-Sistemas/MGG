@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ReintegrosRetencionesAcceso } from '@/modules/retenciones/ReintegrosRetencionesAcceso';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
@@ -61,7 +62,7 @@ export function EntradasReintegrosProveedor() {
       <div className="form-row"><label htmlFor="moneda-reintegro-conciliacion">Moneda</label><select id="moneda-reintegro-conciliacion" className="select" value={moneda} onChange={e => { setMoneda(e.target.value); setPagina(1); }}><option value="">Todas</option>{[...new Set(filas.map(f => f.moneda))].sort().map(m => <option key={m}>{m}</option>)}</select></div>
     </div><button className="btn btn-ghost" style={{ marginTop: '.7rem' }} disabled={loading} onClick={() => void cargar()}>↻ Actualizar</button></div>
     {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
-    {loading && <p>Cargando entradas…</p>}
+    {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando entradas…"} />}
     <div className="table-wrap"><table className="table"><thead><tr><th>Fecha de ingreso</th><th>OC</th><th>Proveedor</th><th>Caja / cuenta</th><th>Referencia</th><th>Importe recibido</th><th>Cotejo bancario</th><th>Detalle</th></tr></thead><tbody>
       {filtradas.slice((actual - 1) * 15, actual * 15).map(f => <tr key={f.id}><td>{dateTime(f.fecha)}</td><td>{f.oc_codigo}</td><td>{f.proveedor}</td><td>{f.caja} · {f.cuenta}</td><td className="mono">{f.referencia}</td><td>{money(f.monto, f.moneda)}</td><td><span className={'badge ' + (f.conciliada_at ? 'success' : 'warning')}>{f.conciliada_at ? 'Conciliado' : 'Por cotejar'}</span></td><td><button className="btn btn-sm btn-ghost" onClick={() => setDetalle(f)}>👁 Ver detalle</button></td></tr>)}
     </tbody></table></div>

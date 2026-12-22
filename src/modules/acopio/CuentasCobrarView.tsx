@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -73,7 +74,7 @@ export function CuentasCobrarView({ canWrite, actor, actorName, centro = 'LA ESP
 
       <div className="card">
         <div className="card-title"><span>📥 Cuentas por cobrar</span></div>
-        {loading ? <EmptyState message="Cargando…" icon="◔" /> : !cuentas.length ? (
+        {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !cuentas.length ? (
           <EmptyState message="Sin cuentas por cobrar. Creá una con + Nueva cuenta por cobrar." icon="📥" />
         ) : (
           <div className="table-wrap">
@@ -177,7 +178,7 @@ function AbonosCuentaModal({ cuenta, canWrite, actor, actorName, onClose, onChan
       <><button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       {canWrite && cuenta.estado === 'abierta' && <button className="btn btn-primary" onClick={() => setAgregar(true)}>+ Registrar abono</button>}</>
     }>
-      {!led ? <EmptyState message="Cargando…" icon="◔" /> : (
+      {!led ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.75rem', marginBottom: '1rem' }}>
             <div className="card"><div className="card-title"><span>Factura</span></div><div className="mono" style={{ fontWeight: 800 }}>{money(cuenta.monto_factura)}</div></div>

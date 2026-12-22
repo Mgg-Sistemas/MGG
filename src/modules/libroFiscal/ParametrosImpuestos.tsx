@@ -6,6 +6,7 @@
    e historial. La numeración y los períodos viven en la ficha. Debajo, los
    conceptos del ISLR (los pasa quien cablea).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -109,7 +110,7 @@ export function ParametrosImpuestos({ puedeEditar, conceptosIslr }: { puedeEdita
           {error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button>
         </div>
       )}
-      {!impuestos && !error && <p className="muted">Leyendo los impuestos…</p>}
+      {!impuestos && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los impuestos…"} />}
       {impuestos?.map((i) => (
         <FichaImpuestoCard key={i.clave} impuesto={i} entes={entes} puedeEditar={puedeEditar} conR4={conR4} conR5={conR5} conR7={conR7} onCambio={() => void cargar()} />
       ))}
@@ -280,7 +281,7 @@ function FichaImpuestoCard({ impuesto, entes, puedeEditar, conR4, conR5, conR7, 
 
       <details style={{ marginTop: '.5rem' }} onToggle={(e) => { if ((e.target as HTMLDetailsElement).open && !historial) void verHistorial(); }}>
         <summary className="muted" style={{ cursor: 'pointer', fontSize: '.8rem' }}>Historial de cambios</summary>
-        {!historial && <p className="muted" style={{ fontSize: '.8rem' }}>Leyendo…</p>}
+        {!historial && <CargaModulo tipo="panel" etiqueta={"Leyendo…"} />}
         {historial && historial.length === 0 && <p className="muted" style={{ fontSize: '.8rem' }}>Sin cambios registrados.</p>}
         {historial?.map((h) => {
           const l = lineaHistorial(h);

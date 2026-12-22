@@ -15,6 +15,7 @@
      orígenes elegidos, y el inventario se devuelve y se vuelve a bajar.
    - Horno / olla, almacén destino y costos indirectos (ambos tipos).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -346,7 +347,7 @@ export function EditarMaterialesModal({
         <button className="btn btn-primary" onClick={() => void guardar()} disabled={saving || loading}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
       </>}>
       {loading ? (
-        <p className="hint muted">Cargando…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : (
         <>
           <p className="hint muted" style={{ marginTop: 0 }}>

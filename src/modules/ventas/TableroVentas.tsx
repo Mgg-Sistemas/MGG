@@ -17,6 +17,7 @@
    La lógica pura (etapas, chips, indicadores, búsqueda) está en ventasTablero.ts
    y los mensajes en ventasWhatsapp.ts.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -775,7 +776,7 @@ function CobroVentaModal({ t, cajas, trabajando, onClose, onCobrar }: {
       <p style={{ marginTop: 0 }}>
         Saldo de la venta: <strong className="mono">{montoMoneda(t.saldo, v.moneda)}</strong>. El dinero entra a la caja por el mismo camino que usa Tesorería.
       </p>
-      {cargando ? <p className="muted">Cargando la cuenta del cliente…</p> : !cuenta ? (
+      {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando la cuenta del cliente…"} /> : !cuenta ? (
         <div className="card" style={{ borderColor: 'var(--danger)', margin: 0 }}>
           Esta venta no tiene cuenta por cobrar. Revísala en la ficha completa o en Tesorería.
         </div>

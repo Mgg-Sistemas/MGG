@@ -5,6 +5,7 @@
    órdenes que aprueben. Todo se guarda solo (sin botón Guardar).
    Quitar a alguien NO borra lo que ya aprobó.
    ============================================================ */
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { notify } from '@/shared/lib/notify';
@@ -132,7 +133,7 @@ export function UsuariosAutorizadosPanel({ readOnly = false }: { readOnly?: bool
         <h3 id="autorizados-titulo">✅ Quién puede aprobar</h3>
         <span className="aut-head-resumen">
           {lista === null ? (
-            <span className="muted" style={{ fontSize: '.78rem' }}>Cargando…</span>
+            <CargaEnLinea etiqueta={"Cargando…"} />
           ) : !lista.length ? (
             <span className="badge danger">Nadie autorizado</span>
           ) : (
@@ -167,7 +168,7 @@ export function UsuariosAutorizadosPanel({ readOnly = false }: { readOnly?: bool
       />
 
       {lista === null ? (
-        <p className="muted" style={{ margin: 0 }}>Cargando usuarios autorizados…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando usuarios autorizados…"} />
       ) : !lista.length ? (
         <p className="muted" style={{ margin: 0 }}>
           Aún no hay usuarios autorizados: nadie puede aprobar (tampoco el administrador). Usa «+ Agregar usuario autorizado».

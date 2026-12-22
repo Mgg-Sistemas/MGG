@@ -17,6 +17,7 @@
    Período y Usuario.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { useSession } from '@/modules/auth/authStore';
@@ -168,7 +169,7 @@ export function ContabilidadPage() {
         <span>Usuario: <strong>{user?.email ?? '—'}</strong></span>
       </div>
 
-      {!parametros && <p className="muted">Cargando…</p>}
+      {!parametros && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {parametros && <>
         {menu === 'comprobante' && <ComprobantesTab key={`${version}-${empresaActiva}`} parametros={parametros} empresaClave={empresaActiva} />}
         {menu === 'reporte' && <ReporteDinamicoTab key={`${version}-${empresaActiva}`} parametros={parametros} empresaClave={empresaActiva} />}
@@ -216,7 +217,7 @@ function CompaniaTab({
       .catch((e: unknown) => toast(e instanceof Error ? e.message : 'No se pudieron leer los parámetros.', 'error'));
   }, [parametros, empresaClave]);
 
-  if (!datos) return <p className="muted">Cargando…</p>;
+  if (!datos) return <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />;
   const cuenta = (id: string | null) => {
     const c = datos.cuentas.find((x) => x.id === id);
     return c ? <><span className="mono">{c.codigo}</span> · {c.nombre}</> : <span className="dim">Sin asignar</span>;

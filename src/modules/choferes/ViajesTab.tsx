@@ -19,6 +19,7 @@
    vehículo en taller. La base no deja dos rutas EN RUTA del mismo chofer o
    del mismo vehículo.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { Modal } from '@/shared/ui/Modal';
@@ -128,7 +129,7 @@ export function ViajesTab({ datos, canWrite, actor, actorName }: PropsTab) {
         </div>
       </div>
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
         : !viajes.length ? <EmptyState icon="🗺" message="Todavía no hay órdenes de ruta. Crea la primera con «+ Orden de ruta»." />
         : !filas.length ? <EmptyState icon="🔍" message="Ningún viaje coincide con el filtro." />
         : (

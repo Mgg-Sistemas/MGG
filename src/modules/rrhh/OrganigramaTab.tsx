@@ -4,6 +4,7 @@
    General), editable, con historial de quién y cuándo lo modificó,
    vista previa, y descarga en Imagen (PNG) y PDF.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Personal } from '@/shared/lib/types';
 import { toast } from '@/shared/ui/Toast';
@@ -334,7 +335,7 @@ export function OrganigramaTab({ empresa, empresaNombre, canWrite, actor, actorN
   if (cargando || !data) {
     return (
       <div className="card" style={{ padding: '1.5rem' }}>
-        <p className="muted">Cargando organigrama de departamentos desde la nómina…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando organigrama de departamentos desde la nómina…"} />
       </div>
     );
   }

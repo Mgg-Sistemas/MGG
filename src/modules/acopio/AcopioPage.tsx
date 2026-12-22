@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -1071,7 +1072,7 @@ function CierresCajaModal({ centro, cajaActualId, canWrite, onClose }: { centro:
             </div>
           )}
           {cargandoMovs ? (
-            <p className="hint muted" style={{ margin: 0 }}>Cargando movimientos…</p>
+            <CargaModulo tipo="tabla" etiqueta={"Cargando movimientos…"} />
           ) : !movs.length ? (
             <p className="hint muted" style={{ margin: 0 }}>Sin movimientos en este período.</p>
           ) : (
@@ -1260,7 +1261,7 @@ function ResumenCajaModal({ defaultEmail, centro, cajaId, onClose }: { defaultEm
       {error ? (
         <div className="card" style={{ borderColor: 'var(--danger)' }}><strong>Error:</strong> {error}</div>
       ) : !r ? (
-        <p className="hint muted" style={{ margin: 0 }}>Cargando resumen…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando resumen…"} />
       ) : (
         <>
           {/* Filtro por rango de fechas: recalcula el resumen solo con los movimientos del rango. */}
@@ -1412,7 +1413,7 @@ function DetalleCategoriaModal({ grupo, valor, desde, hasta, centro, onClose }: 
       {error ? (
         <div className="card" style={{ borderColor: 'var(--danger)' }}><strong>Error:</strong> {error}</div>
       ) : !movs ? (
-        <p className="hint muted">Cargando…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : !movs.length ? (
         <p className="hint muted" style={{ margin: 0 }}>Sin movimientos en esta categoría.</p>
       ) : (

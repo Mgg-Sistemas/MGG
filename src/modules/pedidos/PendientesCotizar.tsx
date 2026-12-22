@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { CancelarPendienteCotizar } from './CancelarPendienteCotizar';
 import { DetalleCompraTarjeta } from './DetalleCompraTarjeta';
 import { ContextoCompraTarjeta, type OrdenTarjeta } from './ContextoCompraTarjeta';
@@ -75,7 +76,7 @@ export function PendientesCotizar({ origenId, compacto = false }: { origenId?: s
       <button className="btn btn-ghost" disabled={loading} onClick={() => void cargar()}>Actualizar</button>
       </div>
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
-      {loading && <p>Cargando…</p>}
+      {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {!loading && !error && !visibles.length && <p>No hay pendientes que coincidan.</p>}
       <div className="compras-tarjetas">{visibles.slice(inicio, inicio + POR_PAGINA_COMPRAS).map(f => <article className="card compras-tarjeta" key={f.id}>
         <header><strong>{f.codigo}</strong><span className="badge warning">{f.items.length} productos</span><span className="muted">Por cotizar</span></header>

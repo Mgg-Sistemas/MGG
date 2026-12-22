@@ -19,6 +19,7 @@
    producto; sin importar acentos) donde el detalle se abre debajo de la fila;
    y «📄 Ver PDF» abre la SP en la vista previa (nada se descarga solo).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { Orden } from '@/shared/lib/types';
@@ -192,7 +193,7 @@ export function SolicitudesAlmacenPage() {
         </button>
       </div>
 
-      {cargando && <p className="muted">Cargando…</p>}
+      {cargando && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
 
       {!cargando && pestana === 'pendientes' && (
         !pendientes.length ? (

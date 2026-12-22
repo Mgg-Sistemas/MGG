@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -84,7 +85,7 @@ export function RepuestosEquipoTab({ equipo, canWrite, actor }: { equipo: Maquin
     } catch (e) { toast(errMsg(e, 'No se pudo generar el reporte'), 'error'); }
   }
 
-  if (loading) return <EmptyState message="Cargando la ficha de repuestos…" />;
+  if (loading) return <CargaModulo tipo="tarjetas" etiqueta={"Cargando la ficha de repuestos…"} />;
 
   return (
     <>

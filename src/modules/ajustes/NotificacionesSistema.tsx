@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { useEffect, useState } from 'react';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -44,7 +45,7 @@ function ConfiguracionPorRol({ isAdmin }: { isAdmin: boolean }) {
     <section className="card" style={{ marginBottom: '1.25rem' }} aria-labelledby="ajustes-notificaciones-sistema">
       <h2 id="ajustes-notificaciones-sistema" className="card-title">Notificaciones del sistema</h2>
       {errorRoles && <p role="alert">{errorRoles}</p>}
-      {!roles && !errorRoles && <p>Cargando roles…</p>}
+      {!roles && !errorRoles && <CargaModulo tipo="formulario" etiqueta={"Cargando roles…"} />}
       {roles && (
         <div className="form-row">
           <label htmlFor="ajustes-notificaciones-rol">Rol</label>
@@ -63,7 +64,7 @@ function ConfiguracionPorRol({ isAdmin }: { isAdmin: boolean }) {
         </div>
       )}
       {rol && errorRol?.rol === rol && <p role="alert">{errorRol.texto}</p>}
-      {rol && matriz?.rol !== rol && errorRol?.rol !== rol && <p>Cargando permisos…</p>}
+      {rol && matriz?.rol !== rol && errorRol?.rol !== rol && <CargaModulo tipo="formulario" etiqueta={"Cargando permisos…"} />}
       {rol && matriz?.rol === rol && <PushRolPanel key={rol} rol={rol} permisos={matriz.permisos} />}
     </section>
   );

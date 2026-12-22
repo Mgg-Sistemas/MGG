@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -223,7 +224,7 @@ export function ProductoDetail({ producto, origen = null, onClose }: ProductoDet
           Dónde está el stock
         </div>
         {cargandoStock ? (
-          <div className="muted" style={{ fontSize: '.82rem' }}>Cargando desglose por almacén…</div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando desglose por almacén…"} />
         ) : errorStock ? (
           <div style={{ fontSize: '.82rem', color: 'var(--danger)' }}>No se pudo cargar el desglose por almacén. Cerrá y volvé a abrir; si sigue, avisá a Sistemas.</div>
         ) : !desglose.sedes.length ? (
@@ -328,7 +329,7 @@ export function ProductoDetail({ producto, origen = null, onClose }: ProductoDet
       )}
 
       {loading ? (
-        <EmptyState message="Cargando kardex…" icon="◔" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando kardex…"} />
       ) : !movs.length ? (
         <div className="card" style={{ padding: '1.5rem' }}>
           <EmptyState message="Sin movimientos registrados todavía." icon="✨" />

@@ -1,3 +1,4 @@
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -905,7 +906,7 @@ export function DashboardPage() {
       primaryBtn = { label: 'Abrir Producción →', ruta: '/app/produccion' };
       rightContent = <div className="dash-empty-calm"><span className="dash-empty-check">🔥</span><div><strong>Seguimiento de planta</strong><div className="muted" style={{ fontSize: '.74rem' }}>{num(d.activos)} lote(s) activo(s)</div></div></div>;
     } else {
-      rightContent = <div className="muted" style={{ fontSize: '.78rem' }}>{loading ? 'Cargando datos…' : 'Haz clic en Abrir para gestionar este módulo.'}</div>;
+      rightContent = <div className="muted" style={{ fontSize: '.78rem' }}>{loading ? <CargaEnLinea etiqueta={"Cargando datos…"} /> : 'Haz clic en Abrir para gestionar este módulo.'}</div>;
     }
 
     return (
@@ -979,8 +980,8 @@ export function DashboardPage() {
     if (loading && !Object.keys(snap).some((k) => k !== 'errors')) {
       return (
         <>
-          <div className="dash-skel" style={{ height: 34, width: '48%' }} />
-          <div className="dash-skel" style={{ height: 12, width: '75%' }} />
+          <div className="compras-skel" style={{ height: 34, width: '48%' }} />
+          <div className="compras-skel" style={{ height: 12, width: '75%' }} />
         </>
       );
     }
@@ -1430,13 +1431,13 @@ export function DashboardPage() {
       }
       case 'chart.inventario':
         return (
-          <Suspense fallback={<div className="dash-skel" style={{ height: 140, width: '100%' }} />}>
+          <Suspense fallback={<div className="compras-skel" style={{ height: 140, width: '100%' }} />}>
             <DashboardCharts mode="inventario" embedded />
           </Suspense>
         );
       case 'chart.produccion':
         return (
-          <Suspense fallback={<div className="dash-skel" style={{ height: 140, width: '100%' }} />}>
+          <Suspense fallback={<div className="compras-skel" style={{ height: 140, width: '100%' }} />}>
             <DashboardCharts mode="produccion" embedded />
           </Suspense>
         );
@@ -2050,7 +2051,7 @@ export function DashboardPage() {
                   </button>
                   {mobTrendsOpen && (
                     <div style={{ marginTop: '.55rem' }}>
-                      <Suspense fallback={<div className="dash-skel" style={{ height: 140 }} />}>
+                      <Suspense fallback={<div className="compras-skel" style={{ height: 140 }} />}>
                         <DashboardCharts mode={chartMode} />
                       </Suspense>
                     </div>

@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -148,7 +149,7 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
         </div>
       )}
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
         : !filas.length ? <EmptyState message="Sin vacaciones programadas este mes" icon="🏖" />
         : (
           <div className="card" style={{ overflowX: 'auto', padding: 0 }}>

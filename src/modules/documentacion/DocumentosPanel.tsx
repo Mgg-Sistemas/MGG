@@ -3,6 +3,7 @@
    Archivo buscable (nombre, categoría, descripción) con el PDF o
    imagen de cada documento y su vencimiento opcional (avisa ≤ 30 días).
    ============================================================ */
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -164,7 +165,7 @@ export function DocumentosPanel({ canWrite, actor }: { canWrite: boolean; actor:
 
       {vista === 'archivo' ? (
         loading ? (
-          <div className="card"><p className="muted" style={{ margin: 0 }}>Cargando…</p></div>
+          <div className="card"><CargaModulo tipo="tabla" etiqueta={"Cargando…"} /></div>
         ) : !filtrados.length ? (
           <div className="card">
             <EmptyState icon="🗂" message={docs.length ? 'Ningún documento coincide con la búsqueda' : 'Aún no hay documentos cargados'} />
@@ -216,7 +217,7 @@ export function DocumentosPanel({ canWrite, actor }: { canWrite: boolean; actor:
           <table className="table" style={{ fontSize: '.86rem' }}>
             <thead><tr><th>Documento</th><th>Categoría</th><th>Vence</th><th>Cargado por</th><th></th></tr></thead>
             <tbody>
-              {loading && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <CargaFilas columnas={5} etiqueta={"Cargando…"} />}
               {!loading && !filtrados.length && (
                 <tr><td colSpan={5}><EmptyState icon="🗂" message={docs.length ? 'Ningún documento coincide con la búsqueda' : 'Aún no hay documentos cargados'} /></td></tr>
               )}

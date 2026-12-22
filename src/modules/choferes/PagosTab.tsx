@@ -8,6 +8,7 @@
    (no se pueden pagar dos veces). Después se marca PAGADO (con la caja de
    Tesorería si se quiere) y se imprime el recibo. Anular libera los viajes.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -83,7 +84,7 @@ export function PagosTab({ datos, canWrite, actor, actorName }: PropsTab) {
         </div>
       </div>
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
         : !filas.length ? <EmptyState icon="🧾" message={pagos.length ? 'Ningún recibo coincide con el filtro.' : 'Todavía no hay recibos de viaje. Cuando un viaje finalice, créalo con «+ Recibo de viaje».'} />
         : (
           <div className="table-wrap card" style={{ padding: 0 }}>

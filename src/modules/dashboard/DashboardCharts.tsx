@@ -1,3 +1,4 @@
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { LineChart, BarChart, type ChartPoint } from '@/shared/ui/Chart';
 import { money, num } from '@/shared/lib/format';
@@ -145,7 +146,7 @@ export function GraficaValorInventario({ embedded = false }: { embedded?: boolea
       <div className="card-title" style={{ marginBottom: '.35rem' }}>
         <span>Valor del inventario</span>
         <span className="muted mono" style={{ fontSize: '.78rem' }}>
-          {loading ? 'cargando…' : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
+          {loading ? <CargaEnLinea etiqueta={"cargando…"} /> : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
         </span>
       </div>
       <FiltroChart preset={preset} bucket={bucket} desde={desde} hasta={hasta}
@@ -183,7 +184,7 @@ export function GraficaProduccion({ embedded = false }: { embedded?: boolean }) 
         </div>
       </div>
       <span className="muted mono" style={{ fontSize: '.78rem' }}>
-        {loading ? 'cargando…' : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
+        {loading ? <CargaEnLinea etiqueta={"cargando…"} /> : `${data.length} ${bucket === 'day' ? 'días' : bucket === 'week' ? 'semanas' : 'meses'}`}
       </span>
       <div style={{ marginTop: '.35rem' }}>
         <FiltroChart preset={preset} bucket={bucket} desde={desde} hasta={hasta}

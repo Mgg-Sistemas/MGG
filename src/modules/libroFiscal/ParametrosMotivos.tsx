@@ -3,6 +3,7 @@
    Por qué una factura no lleva retención: por impuesto o para todos, con
    vigencia y, si hace falta, un detalle escrito. Nada se borra: se desactiva.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -48,7 +49,7 @@ export function ParametrosMotivos({ puedeEditar }: { puedeEditar: boolean }) {
         {puedeEditar && <button type="button" className="btn btn-primary" onClick={() => setEditar('nuevo')}>Nuevo motivo</button>}
       </div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!motivos && !error && <p className="muted">Leyendo los motivos…</p>}
+      {!motivos && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los motivos…"} />}
       {motivos?.length === 0 && <p className="muted">No hay motivos cargados.</p>}
       {motivos && motivos.length > 0 && (
         <table className="table" style={{ fontSize: '.84rem', width: '100%' }}>

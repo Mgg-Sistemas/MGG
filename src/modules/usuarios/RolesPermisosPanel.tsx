@@ -4,6 +4,7 @@
    1. Galería de roles (vista general con barra de alcance por rol).
    2. Ficha técnica del rol seleccionado (RolFicha).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import './usuarios.css';
 import { toast } from '@/shared/ui/Toast';
@@ -297,7 +298,7 @@ export function RolesPermisosPanel({
 
       {loading ? (
         <div className="card" style={{ padding: '1.25rem' }}>
-          <p className="muted" style={{ margin: 0 }}>Cargando roles…</p>
+          <CargaModulo tipo="formulario" etiqueta={"Cargando roles…"} />
         </div>
       ) : !rolesVisibles.length ? (
         <div className="card muted" style={{ padding: '1.25rem' }}>Ningún rol coincide con «{buscarRol}».</div>

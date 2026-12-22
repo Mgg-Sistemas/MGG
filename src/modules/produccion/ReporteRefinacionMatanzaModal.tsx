@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -134,7 +135,7 @@ export function ReporteRefinacionMatanzaModal({ modo, onClose }: { modo: 'refina
       </div>
 
       {cargando ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando refinaciones…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando refinaciones…"} />
       ) : !visibles.length ? (
         <div className="muted" style={{ padding: '1rem' }}>No hay refinaciones finalizadas en ese rango de fechas.</div>
       ) : (

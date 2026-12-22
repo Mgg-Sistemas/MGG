@@ -4,6 +4,7 @@
    perfil de cada uno por versiones. La ficha del proveedor (razón social, RIF,
    teléfonos) es de solo lectura aquí: se corrige en Proveedores.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -114,7 +115,7 @@ export function ParametrosPerfiles({ puedeEditar, onIrALicencias, onIrAEntes, on
           {error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button>
         </div>
       )}
-      {!filas && !error && <p className="muted">Leyendo los proveedores…</p>}
+      {!filas && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los proveedores…"} />}
       {filas && visibles.length === 0 && <p className="muted">Ningún proveedor coincide.</p>}
 
       {pagina.filas.length > 0 && (
@@ -303,7 +304,7 @@ export function PerfilFiscalModal({ fila, puedeEditar, onClose, onCambio, onIrAL
         )}
       </div>
 
-      {!versiones && !error && <p className="muted">Leyendo el perfil…</p>}
+      {!versiones && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo el perfil…"} />}
 
       {versiones && (
         <fieldset disabled={!puedeEditar || guardando} style={{ border: 0, padding: 0, margin: 0 }}>

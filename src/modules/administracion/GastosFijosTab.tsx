@@ -4,6 +4,7 @@
    El próximo vencimiento sale de administracionCalculo.ts (de Master); la
    tabla tiene scroll horizontal en móvil (regla ui-ux). Sin recurrencia aún.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -136,7 +137,7 @@ export function GastosFijosTab({ repo, empresaClave, empresas, puedeEscribir = t
         {error && <div className="adm-aviso" style={{ marginTop: '.5rem' }}>No se pudo leer: {/sesi|jwt|auth|401|permission|relation|does not exist/i.test(error) ? 'inicia sesión o la base aún no tiene las tablas del módulo.' : error}</div>}
 
         {cargando ? (
-          <p className="muted" style={{ marginTop: '.5rem' }}>Leyendo gastos fijos…</p>
+          <CargaModulo tipo="panel" etiqueta={"Leyendo gastos fijos…"} />
         ) : gastos.length === 0 && !error ? (
           <EmptyState icon="🧾" message={empresaClave ? 'Esta empresa no tiene gastos fijos aún.' : 'No hay gastos fijos cargados.'} />
         ) : (

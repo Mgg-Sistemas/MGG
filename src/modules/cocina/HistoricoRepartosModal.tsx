@@ -3,6 +3,7 @@
    Los repartos del mercado entre las cocinas y el resguardo, con su PDF (vista
    previa) y su WhatsApp, uno a uno o de todo lo filtrado. Nada se manda solo.
    ============================================================ */
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -91,7 +92,7 @@ export function HistoricoRepartosModal({ cocinaNombre, onClose }: { cocinaNombre
             <th style={{ textAlign: 'right' }}>Víveres</th><th style={{ textAlign: 'right' }}>Valor</th><th>Estado</th><th />
           </tr></thead>
           <tbody>
-            {cargando && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {cargando && <CargaFilas columnas={9} etiqueta={"Cargando…"} />}
             {!cargando && !visibles.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Sin repartos en ese período.</td></tr>}
             {!cargando && visibles.map((r) => (
               <FilaReparto key={r.id} r={r} abierto={abierto === r.id} onToggle={() => setAbierto(abierto === r.id ? null : r.id)}

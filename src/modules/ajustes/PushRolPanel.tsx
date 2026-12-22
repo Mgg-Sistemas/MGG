@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { filtrarOpciones } from '@/shared/ui/SearchSelect';
 import { useEffect, useState } from 'react';
 import { useSession } from '@/modules/auth/authStore';
@@ -44,7 +45,7 @@ export function PushRolPanel({ rol, permisos }: {
     setError('');
   }
 
-  if (!config) return error ? <p role="alert">{error}</p> : <p>Cargando avisos del rol…</p>;
+  if (!config) return error ? <p role="alert">{error}</p> : <CargaModulo tipo="formulario" etiqueta={"Cargando avisos del rol…"} />;
   const categorias: { key: CategoriaPushRol; label: string }[] = [
     { key: 'general', label: 'Avisos generales' },
     ...MODULES.filter(({ key }) => rol === 'admin' || permisos[key]?.lectura || permisos[key]?.full),

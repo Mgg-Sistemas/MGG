@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { listEntes, type Ente } from '@/modules/libroFiscal/entes.repository';
@@ -143,7 +144,7 @@ export function PerfilFiscalProveedorModal({
         </div>
       )}
       {cargando ? (
-        <p className="muted">Consultando perfil fiscal en Retenciones…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Consultando perfil fiscal en Retenciones…"} />
       ) : !perfil && activas.length === 0 ? (
         <div className="card" style={{ background: 'var(--bg-2)' }}>
           <strong>Sin perfil fiscal registrado</strong>

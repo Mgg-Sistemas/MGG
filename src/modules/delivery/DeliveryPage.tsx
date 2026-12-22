@@ -21,6 +21,7 @@
    queda directo «En camino»; los «No disponible» del motorizado se ven con
    su motivo en el Tablero.
    ============================================================ */
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { etiquetaSedeEntrega } from '@/shared/lib/types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -271,7 +272,7 @@ export function DeliveryPage({ canal: canalInicial = 'delivery' }: { canal?: Can
       {enHistorico && (
         <BarraRango hoy={hoy} desde={desde} hasta={hasta} setDesde={setDesde} setHasta={setHasta} cargando={cargandoHist} />
       )}
-      {enHistorico && cargandoHist && <p role="status">Cargando registros del período…</p>}
+      {enHistorico && cargandoHist && <CargaModulo tipo="tabla" etiqueta={"Cargando registros del período…"} />}
       {enHistorico && errorHist && <div className="aviso warning" role="alert">{errorHist}<button type="button" className="btn btn-ghost btn-sm" onClick={() => void recargarHistorial()}>Reintentar</button></div>}
       {!cargandoHist && !errorHist && vista === 'trazabilidad' && <TrazabilidadTab filas={historial} cargando={cargandoHist} />}
       {!cargandoHist && !errorHist && vista === 'historico' && <HistoricoTab filas={historial} desde={desde} hasta={hasta} />}
@@ -487,7 +488,7 @@ function TableroTab({
             </div>
 
             <div className="dlv-cola-lista">
-              {cargando ? <p className="muted" style={{ padding: '.5rem' }}>Cargando…</p> : !listaFiltrada.length ? (
+              {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !listaFiltrada.length ? (
                 <p className="muted" style={{ padding: '.5rem' }}>No hay pedidos con este filtro.</p>
               ) : listaFiltrada.map((p) => {
                 const retiro = esRetiroAlmacen(p);
@@ -714,7 +715,7 @@ function TableroTab({
             <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
               <span>📦 Pedidos</span>
             </div>
-            {cargando ? <p className="muted">Cargando…</p> : !lista.length ? (
+            {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !lista.length ? (
               <p className="muted" style={{ margin: '.4rem 0' }}>No hay pedidos {verCerrados ? '' : 'por tomar ni en curso '}por ahora.</p>
             ) : (
           <div className="table-wrap">
@@ -967,7 +968,7 @@ function FotosModal({ pedido, onClose, onCambio }: { pedido: PedidoDelivery; onC
               </button>
             ) : (
               <div key={f.path} className="muted" style={{ height: 140, display: 'grid', placeItems: 'center', border: '1px dashed var(--border)', borderRadius: 8, fontSize: '.8rem' }}>
-                {f.path in urls ? 'No se pudo abrir' : 'Cargando…'}
+                {f.path in urls ? 'No se pudo abrir' : <CargaEnLinea etiqueta={"Cargando…"} />}
               </div>
             )
           ))}
@@ -1105,7 +1106,7 @@ function BarraRango({ hoy, desde, hasta, setDesde, setHasta, cargando }: {
           </button>
         ))}
       </div>
-      {cargando && <span className="muted" style={{ fontSize: '.85rem' }}>Cargando…</span>}
+      {cargando && <CargaEnLinea etiqueta={"Cargando…"} />}
     </div>
   );
 }
@@ -1189,7 +1190,7 @@ function RepartidoresTab({
       <IndicadoresAnalista items={[{titulo:'Conductores registrados',valor:filas.length},{titulo:'GPS reciente',valor:filas.filter(gpsReciente).length,tono:'verde'},{titulo:'Con pedidos en curso',valor:filas.filter(r=>r.enCurso.length).length,tono:'azul'},{titulo:'Sin GPS reciente',valor:filas.filter(r=>!gpsReciente(r)).length,tono:'amber'}]}/>
       <div className="dlva-panel dlva-filtros"><label className="dlva-busqueda">Buscar conductor o pedido<input className="input" placeholder="Nombre, unidad u orden…" value={busqueda} onChange={e=>setBusqueda(e.target.value)}/></label><label>Mostrar<select className="select" value={filtro} onChange={e=>setFiltro(e.target.value)}><option value="todos">Todos los conductores</option><option value="gps">GPS reciente</option><option value="sin_gps">Sin GPS reciente</option><option value="en_curso">Con pedidos en curso</option></select></label></div>
       {errorUbic && <div className="aviso warning" role="alert">{errorUbic} Puedes reintentar con «Actualizar ubicaciones».</div>}
-      {cargando && <p className="muted">Cargando ubicaciones…</p>}
+      {cargando && <CargaModulo tipo="tablero" etiqueta={"Cargando ubicaciones…"} />}
       {!cargando && !visibles.length && <div className="dlva-vacio"><h3>{filas.length ? 'Sin coincidencias' : 'Sin actividad de conductores'}</h3><p>{filas.length ? 'Ajusta la búsqueda o el filtro.' : 'Aquí aparecerán los conductores con ubicación compartida, pedidos en curso o entregas de hoy.'}</p><span className="badge">{pedidos.filter(p=>p.estado==='por_tomar').length} pedidos por tomar</span></div>}
       <div className="dlv-repartidores">        {visibles.map((r, idx) => {
           const dif = obtenerDiferenciador(r.id || r.u?.repartidor_id || r.nombre, r.nombre, canal, idx);

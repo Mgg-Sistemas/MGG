@@ -7,6 +7,7 @@
    borran, se inactivan.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
@@ -91,7 +92,7 @@ export function PlanCuentasTab({ parametros, empresaClave = 'GT' }: { parametros
     }
   }
 
-  if (!cuentas) return <p className="muted">Cargando el plan de cuentas…</p>;
+  if (!cuentas) return <CargaModulo tipo="tabla" etiqueta={"Cargando el plan de cuentas…"} />;
 
   const filas: Array<{ nodo: NodoCuenta; nivel: number }> = [];
   const recorrer = (lista: NodoCuenta[]) => {

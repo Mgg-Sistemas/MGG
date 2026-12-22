@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { configurarPushSesion, normalizarPushRol, type ConfigPushRol } from '@/shared/lib/pushRol';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate } from 'react-router-dom';
@@ -156,7 +157,7 @@ function destinoInicial(p: Pick<PermissionsValue, 'allowedModules' | 'soloTelefo
 /** `tambien`: otro módulo que también abre la pantalla (Pedidos: Compras o Solicitud de Pedido, 31-10-2026). */
 export function RequireModule({ module, tambien, children }: { module: ModuleKey; tambien?: ModuleKey; children: ReactNode }) {
   const p = usePermissions();
-  if (p.loading) return <div className="p-8 muted">Cargando…</div>;
+  if (p.loading) return <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />;
   // Solo teléfono: de las pantallas de PC solo queda Ajustes (para cambiar la clave).
   if (p.soloTelefono && module !== 'ajustes') return <Navigate to={inicioTelefono(p.vistasTelefono)} replace />;
   if (p.can(module, 'lectura') || (tambien && p.can(tambien, 'lectura'))) return <>{children}</>;
@@ -171,7 +172,7 @@ export function RequireModule({ module, tambien, children }: { module: ModuleKey
  */
 export function RequireVistaTelefono({ vista, children }: { vista: VistaTelefonoKey; children: ReactNode }) {
   const p = usePermissions();
-  if (p.loading) return <div className="p-8 muted">Cargando…</div>;
+  if (p.loading) return <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />;
   if (p.puedeVista(vista)) return <>{children}</>;
   if (vista === 'retenciones' && p.can('retenciones', 'lectura')) return <>{children}</>;
   const v = VISTAS_TELEFONO.find((x) => x.key === vista);
@@ -183,6 +184,6 @@ export function RequireVistaTelefono({ vista, children }: { vista: VistaTelefono
  *  Un rol solo teléfono va a su pantalla, o a «Mis pantallas» si tiene varias. */
 export function HomeRedirect() {
   const p = usePermissions();
-  if (p.loading) return <div className="p-8 muted">Cargando…</div>;
+  if (p.loading) return <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />;
   return <Navigate to={destinoInicial(p)} replace />;
 }

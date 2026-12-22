@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -74,7 +75,7 @@ export function ConsumoMartillosModal({ onClose }: { onClose: () => void }) {
         <Kpi titulo="Total facturado ($)" valor={money(resumen.totalFacturadoUsd)} color="var(--danger)" />
       </div>
 
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : !movs.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !movs.length ? (
         <EmptyState message="Sin movimientos de martillos." icon="🔨" />
       ) : (
         <div className="table-wrap">

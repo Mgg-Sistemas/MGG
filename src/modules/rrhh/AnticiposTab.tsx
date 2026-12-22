@@ -18,6 +18,7 @@
    El SALDO no se escribe nunca a mano: sale de los abonos, que los mantiene la
    base. Lo que descuenta la nómina entra solo, por un puente en la base.
    ============================================================ */
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -410,7 +411,7 @@ export function AnticiposTab({ canWrite, actor, actorName, empresa = EMPRESA_POR
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={9} etiqueta={"Cargando…"} />}
             {!loading && !visibles.length && (
               <tr><td colSpan={9}>
                 <EmptyState message={nFiltros ? 'Nada coincide con los filtros' : 'Sin préstamos ni anticipos'} icon="💵" />

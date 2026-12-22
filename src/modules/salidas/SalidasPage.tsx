@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { autorizanteDe } from './autorizanteSalida';
 import { puedeEditarSolicitudEjecutada } from './edicionEjecutada';
 import { useAutorizacionAprobar } from '@/modules/usuarios/autorizados.repository';
@@ -302,7 +303,7 @@ export function SalidasPage() {
       )}
 
       {loading ? (
-        <EmptyState message="Cargando…" icon="◔" />
+        <CargaModulo tipo="tablero" etiqueta={"Cargando…"} />
       ) : (vista === 'resumen' && esSalida && esMaterial) ? (
         <ResumenSalidas solicitudes={solicitudes} actor={actor} />
       ) : vista === 'kanban' ? (

@@ -6,6 +6,7 @@
    de cumplimiento (declaradas vs por declarar).
    Exporta a Excel, CSV y PDF.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { diaVE, hoyVE } from '@/modules/tesoreria/tasas.repository';
@@ -828,9 +829,7 @@ export function ReporteEstatusGeneralEmpresas({
       {/* ── Tabla Dinámica Consolidada ── */}
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {cargando ? (
-          <div style={{ padding: '2rem', textAlign: 'center' }} className="muted">
-            Cargando estatus de empresas y retenciones…
-          </div>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando estatus de empresas y retenciones…"} />
         ) : error ? (
           <div style={{ padding: '1.5rem', color: 'var(--danger)' }}>{error}</div>
         ) : filasFiltradas.length === 0 ? (

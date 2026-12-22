@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { ReporteDiarioAcopioModal } from './ReporteDiarioAcopioModal';
 import { Modal } from '@/shared/ui/Modal';
@@ -96,7 +97,7 @@ function AliadosLista({ canWrite, actor, centro, onVolverAcopio, onAbrir }: {
         {canWrite && <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => setNuevo(true)}>+ Agregar aliado</button>}
       </div>
 
-      {loading ? <EmptyState message="Cargando aliados…" icon="◔" /> : !filtrados.length ? (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando aliados…"} /> : !filtrados.length ? (
         <EmptyState message="Sin aliados. Creá uno con + Agregar aliado." icon="🤝" />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '1rem' }}>
@@ -210,7 +211,7 @@ function AliadoDetalle({ aliado, canWrite, actor, actorName, centro, onVolver }:
       </div>
 
       {/* Tabla de movimientos (réplica de acopio) */}
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : !filas.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !filas.length ? (
         <EmptyState message="Sin movimientos. Registrá uno con + Agregar Movimiento." icon="📒" />
       ) : (
         <div className="table-wrap">
@@ -354,7 +355,7 @@ function HistoricoAliadoModal({ aliado, unidad, onClose }: { aliado: AliadoAcopi
   return (
     <Modal title={`🗄 Histórico · ${aliado.nombre}`} size="lg" onClose={onClose} footer={<button className="btn btn-ghost" onClick={onClose}>Cerrar</button>}>
       {loading ? (
-        <p className="hint muted" style={{ margin: 0 }}>Cargando…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : !sel ? (
         <>
           <p className="hint muted" style={{ marginTop: 0, fontSize: '.82rem' }}>Archivos de vaciados anteriores de este aliado. Tocá uno para ver sus movimientos guardados.</p>
@@ -550,7 +551,7 @@ function CierresAliadoModal({ aliado, periodoActual, unidad, onClose }: {
             </div>
           )}
           {cargandoMovs ? (
-            <p className="hint muted" style={{ margin: 0 }}>Cargando movimientos…</p>
+            <CargaModulo tipo="tabla" etiqueta={"Cargando movimientos…"} />
           ) : !movs.length ? (
             <p className="hint muted" style={{ margin: 0 }}>Sin movimientos en este período.</p>
           ) : (

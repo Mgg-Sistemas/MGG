@@ -1,3 +1,4 @@
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
@@ -121,7 +122,7 @@ export function MinutasTab({ canWrite, actor }: { canWrite: boolean; actor: stri
         <table className="table" style={{ fontSize: '.85rem' }}>
           <thead><tr><th>N.º</th><th>Fecha</th><th>Objetivo</th><th>Lugar</th><th style={{ textAlign: 'center' }}>Participantes</th><th style={{ textAlign: 'center' }}>Estado</th><th></th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={7} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={7} etiqueta={"Cargando…"} />}
             {!loading && !visibles.length && <tr><td colSpan={7}><EmptyState message={hayFiltros ? 'Ninguna minuta coincide con los filtros' : 'Todavía no hay minutas'} icon="📝" /></td></tr>}
             {!loading && visibles.map((m) => (
               <tr key={m.id}>

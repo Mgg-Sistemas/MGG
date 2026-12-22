@@ -12,6 +12,7 @@
    Visto desde PC: tabla completa, desglosada y detallada con botones de copia.
    Visto desde Teléfono: vista ultra-resumida, táctil, compacta y directa.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/shared/lib/supabase';
@@ -108,9 +109,7 @@ export function FichaEquipoCompras({ equipoId, equipoNombre, spId, ordenCodigo }
 
   if (loading) {
     return (
-      <div className="card muted" style={{ padding: '.65rem .85rem', margin: '.6rem 0', fontSize: '.82rem' }}>
-        ⏳ Cargando especificaciones de la máquina y marcas de filtros…
-      </div>
+      <CargaModulo tipo="tabla" etiqueta={"⏳ Cargando especificaciones de la máquina y marcas de filtros…"} />
     );
   }
 

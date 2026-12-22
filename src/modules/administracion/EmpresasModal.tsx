@@ -4,6 +4,7 @@
    separada de RRHH. «Eliminar» = DESACTIVAR si la empresa tiene gastos
    asociados (no se pierde el histórico); si no tiene, se puede borrar.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -137,7 +138,7 @@ export function EmpresasModal({ repo, onClose, onChanged }: {
       </div>
 
       {cargando ? (
-        <p className="muted">Leyendo empresas…</p>
+        <CargaModulo tipo="tarjetas" etiqueta={"Leyendo empresas…"} />
       ) : empresas.length === 0 ? (
         <p className="muted">Aún no hay empresas. Agrega la primera arriba.</p>
       ) : (

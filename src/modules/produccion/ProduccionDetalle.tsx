@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -176,7 +177,7 @@ export function ProduccionDetalle({
       }
     >
       {loading ? (
-        <EmptyState message="Cargando…" icon="◔" />
+        <CargaModulo tipo="formulario" etiqueta={"Cargando…"} />
       ) : !prod ? (
         <EmptyState message="No se encontró la fundición." icon="✕" />
       ) : (

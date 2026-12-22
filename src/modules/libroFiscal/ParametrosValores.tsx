@@ -5,6 +5,7 @@
    alta de valores y claves nuevas. Una retención usa los valores de la fecha
    de su factura.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -71,7 +72,7 @@ export function ParametrosValores({ puedeEditar }: { puedeEditar: boolean }) {
           {error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button>
         </div>
       )}
-      {!claves && !error && <p className="muted">Leyendo los valores…</p>}
+      {!claves && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los valores…"} />}
       {claves && filas.length === 0 && <p className="muted">No hay valores cargados.</p>}
       {filas.length > 0 && (
         <div style={{ overflowX: 'auto' }}>
@@ -330,7 +331,7 @@ function HistorialModal({ renglon, nombreImpuesto, onClose }: { renglon: Renglon
         </tbody>
       </table>
       <h4 style={{ margin: '.8rem 0 .3rem' }}>Cambios</h4>
-      {!cambios && <p className="muted">Leyendo…</p>}
+      {!cambios && <CargaModulo tipo="panel" etiqueta={"Leyendo…"} />}
       {cambios?.length === 0 && <p className="muted">Sin cambios registrados.</p>}
       {cambios?.map((c) => {
         const l = lineaHistorial(c);

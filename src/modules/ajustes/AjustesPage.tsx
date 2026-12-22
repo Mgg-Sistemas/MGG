@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { filtrarOpciones } from '@/shared/ui/SearchSelect';
 import { NotificacionesSistema } from './NotificacionesSistema';
@@ -208,7 +209,7 @@ export function AjustesPage() {
     navigate('/cambiar-clave', { state: { from: '/app/ajustes' } });
   }
 
-  if (loading) return <div className="card"><p className="muted" style={{ margin: 0 }}>Cargando…</p></div>;
+  if (loading) return <div className="card"><CargaModulo tipo="formulario" etiqueta={"Cargando…"} /></div>;
 
   const rolColor = colorRol(usuario?.role);
 

@@ -1,7 +1,7 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useRealtime } from '@/shared/lib/useRealtime';
-import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
 import { num as fmtNum } from '@/shared/lib/format';
 import { norm } from '@/shared/lib/texto';
@@ -150,7 +150,7 @@ export function RepuestosPorEquipoPage() {
         <button role="tab" aria-selected={vista === 'comprar'} onClick={() => setVista('comprar')}>🛒 Qué comprar para el próximo servicio{porServicio.length ? <span className="n">{porServicio.length}</span> : null}</button>
       </nav>
 
-      {loading ? <EmptyState message="Cargando…" /> : vista === 'buscar' ? (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} /> : vista === 'buscar' ? (
         <div className="flo-panel" style={{ marginTop: '.8rem' }}>
           <div className="flo-filtros">
             <div className="fila">

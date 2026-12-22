@@ -37,6 +37,7 @@
    Los totales salen SIEMPRE de `resumenDeVenta` (que por dentro es
    `calcularTotalesVenta`). Aquí no se vuelve a escribir la cuenta ni en el JSX.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -827,7 +828,7 @@ export function PermutaForm({ venta, onSaved, onCancel }: PermutaFormProps) {
           )}
         </div>
 
-        {cargando && <p className="muted" style={{ marginTop: '.5rem' }}>Cargando productos, clientes y existencias…</p>}
+        {cargando && <CargaModulo tipo="formulario" etiqueta={"Cargando productos, clientes y existencias…"} />}
       </form>
 
       {fichaPara != null && (

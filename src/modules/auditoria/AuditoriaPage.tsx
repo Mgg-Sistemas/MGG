@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -318,7 +319,7 @@ export function AuditoriaPage() {
         {/* Línea de tiempo de acciones, por día */}
         <div className="card">
           <div className="card-title" style={{ marginBottom: '.5rem' }}>Detalle de acciones ({evU.length})</div>
-          {loading ? <p className="muted">Cargando…</p> : porDiaU.length === 0 ? (
+          {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : porDiaU.length === 0 ? (
             <p className="muted" style={{ margin: 0 }}>Sin acciones registradas en el período.</p>
           ) : porDiaU.map(({ dia, eventos: evs }) => (
             <div key={dia} className="aud-dia">
@@ -471,7 +472,7 @@ export function AuditoriaPage() {
       )}
 
       {/* Conserva el alto mientras carga: antes la página saltaba al llegar los datos. */}
-      {loading ? <div className="card aud-cargando"><p className="muted" style={{ margin: 0 }}>Cargando…</p></div> : (
+      {loading ? <div className="card aud-cargando"><CargaModulo tipo="tabla" etiqueta={"Cargando…"} /></div> : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1rem', marginBottom: '1rem' }}>
             <div className="card">

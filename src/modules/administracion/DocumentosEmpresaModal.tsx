@@ -6,6 +6,7 @@
    detrás del permiso de escritura; ver, con solo lectura. Si la base aún no
    tiene el almacén (tabla/bucket), lo dice sin romperse.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -101,7 +102,7 @@ export function DocumentosEmpresaModal({ repo, empresa, puedeEscribir = true, on
             : error}
         </div>
       ) : cargando ? (
-        <p className="muted" style={{ marginTop: '.5rem' }}>Leyendo documentos…</p>
+        <CargaModulo tipo="tarjetas" etiqueta={"Leyendo documentos…"} />
       ) : docs.length === 0 ? (
         <EmptyState icon="📄" message={puedeEscribir ? 'Sin documentos. Suba el RIF, las actas o la cédula del representante.' : 'Esta empresa no tiene documentos cargados.'} />
       ) : (

@@ -5,6 +5,7 @@
    borra: la sede deja de ofrecerse, pero las salidas que ya la tienen
    la conservan y se puede volver a habilitar.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -84,7 +85,7 @@ export function SedesDestinoModal({ actor, onClose }: { actor?: string | null; o
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void agregar(); } }} style={{ flex: 1 }} />
         <button type="button" className="btn btn-primary" onClick={() => void agregar()} disabled={ocupado || !nueva.trim()}>+ Agregar</button>
       </div>
-      {cargando ? <p className="muted">Cargando…</p> : !ordenados.length ? (
+      {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !ordenados.length ? (
         <p className="hint muted">Todavía no hay sedes cargadas.</p>
       ) : (
         <div className="table-wrap" style={{ maxHeight: 380, overflowY: 'auto' }}>

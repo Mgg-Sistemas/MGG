@@ -5,6 +5,7 @@
    (tabla `admin_empresas`), compartidas entre Administración y Contabilidad.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -207,7 +208,7 @@ export function GestionEmpresasContablesModal({
 
         {/* Tabla de Empresas */}
         {cargando ? (
-          <p className="muted">Cargando empresas…</p>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando empresas…"} />
         ) : (
           <div className="table-wrap">
             <table className="table">

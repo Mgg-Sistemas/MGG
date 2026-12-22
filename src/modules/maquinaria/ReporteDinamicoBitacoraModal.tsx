@@ -10,6 +10,7 @@
    - Visor de facturas en vista previa y exportación a PDF
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useSession } from '@/modules/auth/authStore';
@@ -220,7 +221,7 @@ function VisorFacturaModal({ adj, onClose }: { adj: FacturaAdjunto; onClose: () 
       }
     >
       {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
-      {!error && !url && <p className="muted" style={{ textAlign: 'center', padding: '2rem 0' }}>Cargando vista previa…</p>}
+      {!error && !url && <CargaModulo tipo="tarjetas" etiqueta={"Cargando vista previa…"} />}
       {url && (
         esPdf ? (
           <iframe
@@ -1685,7 +1686,7 @@ export function ReporteDinamicoBitacoraModal({
 
         {/* 4. Vista previa en vivo formato Ficha Técnica */}
         <div style={{ maxHeight: '50vh', overflowY: 'auto', display: 'grid', gap: '1rem', paddingRight: '.2rem' }}>
-          {cargando && <p className="muted" style={{ textAlign: 'center', padding: '2rem 0' }}>Cargando datos de Bitácora, Compras, Tesorería e Históricos…</p>}
+          {cargando && <CargaModulo tipo="tabla" etiqueta={"Cargando datos de Bitácora, Compras, Tesorería e Históricos…"} />}
           {!cargando && !fichas.length && (
             <p className="muted" style={{ textAlign: 'center', padding: '2rem 0' }}>
               No hay registros de {esMant ? 'Mantenimiento y Servicio (SRV)' : 'Repuestos e Insumos (COD)'} con los filtros actuales.

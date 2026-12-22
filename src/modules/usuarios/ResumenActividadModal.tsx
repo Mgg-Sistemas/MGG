@@ -1,3 +1,4 @@
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -128,7 +129,7 @@ export function ResumenActividadModal({ onClose }: { onClose: () => void }) {
         <label className="muted" style={{ display: 'inline-flex', alignItems: 'center', gap: '.3rem', fontSize: '.8rem' }}>
           Hasta <input className="input" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} style={{ width: 'auto' }} />
         </label>
-        {loading && <span className="muted" style={{ fontSize: '.8rem' }}>cargando…</span>}
+        {loading && <CargaEnLinea etiqueta={"cargando…"} />}
       </div>
 
       {/* Supervisión: tiempo total por usuario en el período */}

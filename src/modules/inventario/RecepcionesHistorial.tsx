@@ -9,6 +9,7 @@
    No hay tabla de recepciones — se reconstruyen agrupando los movimientos, que
    ya traen la asociación (`ref_id`, `ref_codigo`, `proveedor_id`).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -140,7 +141,7 @@ export function RecepcionesHistorialModal({ productos, onClose }: {
       </div>
 
       {cargando ? (
-        <EmptyState message="Cargando recepciones…" icon="◔" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando recepciones…"} />
       ) : !filtradas.length ? (
         <EmptyState message="Sin recepciones en este rango." icon="📦" />
       ) : (

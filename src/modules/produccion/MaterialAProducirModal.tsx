@@ -1,3 +1,4 @@
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -686,7 +687,7 @@ export function MaterialAProducirModal({
             <span className="badge" style={{ background: 'var(--primary)', color: '#1a1205', fontWeight: 700 }}>Receta #{num(recetaNumActual)}</span>
             {modoOutput === 'existente' ? (
               recetaLoading ? (
-                <span>Cargando receta del producto…</span>
+                <CargaEnLinea etiqueta={"Cargando receta del producto…"} />
               ) : recetaBase ? (
                 <span>basada en <strong>Receta #{num(recetaBase.numero)}</strong> · base para <strong>{num(recetaBase.rendimiento)}</strong> und → escaladas a <strong>{num(cantidadNum)}</strong> und. Podés ajustar o agregar insumos.</span>
               ) : (

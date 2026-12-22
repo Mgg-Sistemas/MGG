@@ -7,6 +7,7 @@
    · Descartar el borrador si fue rechazado.
    · Confirmar y dar la salida oficial seleccionando quién autorizó por WhatsApp.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
@@ -198,7 +199,7 @@ export function PreSalidasView({
       />
 
       {lista === null ? (
-        <p className="muted">Cargando pre-salidas…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando pre-salidas…"} />
       ) : !lista.length ? (
         <p className="muted" style={{ textAlign: 'center', padding: '1.5rem 0' }}>
           No hay pre-salidas pendientes en {nombreAlmacenVisible(almacen)}.

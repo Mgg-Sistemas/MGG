@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -569,7 +570,7 @@ export function ManualPage() {
       {/* =================================================================== */}
       {vista === 'libro_completo' && (
         libroCargando ? (
-          <div className="card muted">Cargando capítulos del Manual Oficial…</div>
+          <CargaModulo tipo="tarjetas" etiqueta={"Cargando capítulos del Manual Oficial…"} />
         ) : !libroHtml ? (
           <div className="card">
             <p className="muted">No se pudo cargar la vista integrada del libro oficial.</p>

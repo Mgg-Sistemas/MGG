@@ -11,6 +11,7 @@
      · Vista previa en vivo (Tabla o Fichas) + KPIs dinámicos en cabecera
      · Descarga en TODOS los formatos: PDF, Excel, CSV, TXT y WhatsApp
    ============================================================ */
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -223,7 +224,7 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
           <div className="muted" style={{ fontSize: '.8rem' }}>
-            {cargando ? 'Cargando datos de casiterita…' : `${totales.registros} registro(s) · ${fmtNum(totales.pesoCasiteritaKg)} Kg Casiterita`}
+            {cargando ? <CargaEnLinea etiqueta={"Cargando datos de casiterita…"} /> : `${totales.registros} registro(s) · ${fmtNum(totales.pesoCasiteritaKg)} Kg Casiterita`}
           </div>
           <div style={{ display: 'flex', gap: '.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <button type="button" className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
@@ -367,7 +368,7 @@ export function ReporteDinamicoCasiteritaModal({ ambitoInicial = 'inventario', o
             <span style={tituloSec}>👁 Vista previa en vivo ({filtradas.length} registro(s))</span>
           </div>
           {cargando ? (
-            <p className="muted" style={{ margin: 0, fontSize: '.8rem' }}>Cargando datos…</p>
+            <CargaModulo tipo={formato === 'tabla' ? 'tabla' : 'tarjetas'} etiqueta="Cargando datos…" />
           ) : !filtradas.length ? (
             <p className="muted" style={{ margin: 0, fontSize: '.8rem' }}>Sin registros para este ámbito o filtros. Prueba seleccionar «Todo» en fechas o cambiar de ámbito.</p>
           ) : (

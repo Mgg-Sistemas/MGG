@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -135,7 +136,7 @@ export function GestionarChoferesVehiculosModal({
       </div>
 
       {loading ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : (
         <div className="table-wrap" style={{ maxHeight: 360, overflowY: 'auto' }}>
           <table className="table" style={{ fontSize: '.88rem' }}>

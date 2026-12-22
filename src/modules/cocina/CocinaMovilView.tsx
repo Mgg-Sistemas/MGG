@@ -12,6 +12,7 @@
    inventario), así que lo que se carga acá lo ve la analista al
    instante en la PC (realtime), donde lo verifica y lo corrige.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '@/modules/auth/authStore';
@@ -107,7 +108,7 @@ export function CocinaMovilView() {
       </header>
       <AtajosTelefono actual={RUTA_COCINA_TELEFONO} />
 
-      {loading && <p className="muted">Cargando…</p>}
+      {loading && <CargaModulo tipo="telefono" etiqueta={"Cargando…"} />}
       {!loading && !cocinas.length && <EmptyState icon="🍳" message="No hay cocinas ni resguardos activos. Se crean desde Control de Alimentación en la PC." />}
 
       {cocinas.length > 1 && (

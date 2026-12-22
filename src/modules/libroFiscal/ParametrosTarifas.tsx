@@ -5,6 +5,7 @@
    misma que hace la base al publicar); una vez publicada no cambia. «Probar»
    muestra el tramo y el monto que aplica la base para una base y una fecha.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -37,7 +38,7 @@ export function ParametrosTarifas({ puedeEditar, impuestoClave }: { puedeEditar:
   return (
     <div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!tarifas && !error && <p className="muted">Leyendo las tarifas…</p>}
+      {!tarifas && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo las tarifas…"} />}
       {tarifas?.length === 0 && <p className="muted" style={{ fontSize: '.82rem' }}>Sin tarifas{impuestoClave ? ' de este impuesto' : ''}.</p>}
       {tarifas?.map((t) => <TarifaCard key={t.id} tarifa={t} puedeEditar={puedeEditar} onCambio={() => void cargar()} />)}
       {puedeEditar && <button type="button" className="btn btn-sm btn-ghost" onClick={() => setNueva(true)}>Nueva tarifa</button>}

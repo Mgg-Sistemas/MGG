@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ImportarAsignacionesModal } from './ImportarAsignacionesModal';
 import { SelectorEmpresaAsignaciones, useEmpresasAsignaciones } from './empresasAsignaciones';
 /* ============================================================
@@ -467,7 +468,7 @@ export function AsignacionesPage() {
         {!loading && !visibles.length && (
           <EmptyState icon="🎒" message={hayFiltro(filtro) ? 'Ninguna asignación con esos filtros' : 'Todavía no hay asignaciones registradas'} />
         )}
-        {loading && <div className="muted" style={{ padding: '1rem' }}>Cargando…</div>}
+        {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       </div>
 
       {form?.abierto && (

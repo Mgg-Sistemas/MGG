@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { ReintegrosRetencionesAcceso } from '@/modules/retenciones/ReintegrosRetencionesAcceso';
 import { rotuloAnticipo, rotuloDestinoBinance } from '@/modules/pedidos/anticipoTesoreria';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -268,7 +269,7 @@ export function TesoreriaMovilView() {
           </div>
         </div>
         {error && <p role="alert">{error} <button className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
-        {cargando ? <p className="muted">Cargando movimientos…</p>
+        {cargando ? <CargaModulo tipo="tabla" etiqueta={"Cargando movimientos…"} />
           : !error && (!movimientos.length ? <EmptyState message="Sin movimientos en el período" /> : (
             <div className="tesoreria-movil-movs">
               {movimientos.map((m, index) => {
@@ -642,7 +643,7 @@ export function TesoreriaPage() {
               <table className="table" style={{ fontSize: '.85rem' }}>
                 <thead><tr><th>Fecha</th><th>Caja</th><th>Movimiento</th><th>Categoría</th><th>Concepto</th><th style={{ textAlign: 'right' }}>Monto</th><th style={{ textAlign: 'right' }}>Saldo</th><th style={{ textAlign: 'center' }}>Detalle</th></tr></thead>
                 <tbody>
-                  {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+                  {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
                   {!loading && !libroView.length && <tr><td colSpan={8}><EmptyState message={fBuscar.trim() ? `Sin resultados para "${fBuscar.trim()}"` : 'Sin movimientos'} /></td></tr>}
                   {!loading && libroView.map((m) => {
                     const egreso = m.tipo === 'salida' || m.tipo === 'traslado_salida'
@@ -976,7 +977,7 @@ function MovimientoDetalleModal({ mov, cajas = [], defaultEmail, canWrite, onCha
       {mov.ref_orden_id && (
         <div className="card" style={{ marginBottom: '.75rem' }}>
           <div className="card-title" style={{ marginBottom: '.4rem' }}>Orden pagada</div>
-          {cargandoOrden && <div className="muted" style={{ fontSize: '.84rem' }}>Cargando la orden…</div>}
+          {cargandoOrden && <CargaModulo tipo="tabla" etiqueta={"Cargando la orden…"} />}
           {!cargandoOrden && !orden && <div className="muted" style={{ fontSize: '.84rem' }}>No se pudo cargar la orden vinculada.</div>}
           {!cargandoOrden && orden && (
             <>
@@ -1069,7 +1070,7 @@ function MovimientoDetalleModal({ mov, cajas = [], defaultEmail, canWrite, onCha
       {mov.ref_nomina_renglon_id && (
         <div className="card" style={{ marginBottom: '.75rem' }}>
           <div className="card-title" style={{ marginBottom: '.4rem' }}>Nómina pagada</div>
-          {cargandoReng && <div className="muted" style={{ fontSize: '.84rem' }}>Cargando el renglón…</div>}
+          {cargandoReng && <CargaModulo tipo="tabla" etiqueta={"Cargando el renglón…"} />}
           {!cargandoReng && !renglon && <div className="muted" style={{ fontSize: '.84rem' }}>No se pudo cargar el renglón vinculado.</div>}
           {!cargandoReng && renglon && (
             <>
@@ -1116,7 +1117,7 @@ function MovimientoDetalleModal({ mov, cajas = [], defaultEmail, canWrite, onCha
       {mov.categoria === 'compra_directa' && (
         <div className="card" style={{ marginBottom: '.75rem' }}>
           <div className="card-title" style={{ marginBottom: '.4rem' }}>Compra directa</div>
-          {cargandoCd && <div className="muted" style={{ fontSize: '.84rem' }}>Cargando la compra…</div>}
+          {cargandoCd && <CargaModulo tipo="tabla" etiqueta={"Cargando la compra…"} />}
           {!cargandoCd && !compraDir && <div className="muted" style={{ fontSize: '.84rem' }}>No se pudo cargar la compra vinculada.</div>}
           {!cargandoCd && compraDir && (
             <>
@@ -1388,7 +1389,7 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
           <table className="table" style={{ fontSize: '.84rem' }}>
             <thead><tr><th>Cuenta</th><th>Moneda</th><th style={{ textAlign: 'right' }}>Saldo</th><th></th></tr></thead>
             <tbody>
-              {loading && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <CargaFilas columnas={4} etiqueta={"Cargando…"} />}
               {!loading && !saldos.length && <tr><td colSpan={4}><EmptyState message="Sin saldos · ingresá dinero abajo" /></td></tr>}
               {!loading && saldos.map((s) => (
                 <tr key={s.id}>
@@ -1632,7 +1633,7 @@ function CajaDetalleModal({ caja, canWrite, actor, actorName, onClose, onChanged
           <table className="table" style={{ fontSize: '.82rem' }}>
             <thead><tr><th>Fecha</th><th>Movimiento</th><th>Concepto</th><th style={{ textAlign: 'right' }}>Monto</th><th style={{ textAlign: 'right' }}>Saldo</th></tr></thead>
             <tbody>
-              {loading && <tr><td colSpan={5} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <CargaFilas columnas={5} etiqueta={"Cargando…"} />}
               {!loading && !movs.length && <tr><td colSpan={5}><EmptyState message="Sin movimientos en esta caja" /></td></tr>}
               {!loading && movs.map((m) => {
                 const egreso = m.tipo === 'salida' || m.tipo === 'traslado_salida'
@@ -2315,7 +2316,7 @@ function CategoriasGastoModal({ actor, onClose }: { actor: string; onClose: () =
           <input className="input no-upper" type="search" value={buscarCat} onChange={(e) => setBuscarCat(e.target.value)}
             placeholder="🔍 Buscar categoría…" style={{ marginBottom: '.3rem' }} />
           <div style={{ maxHeight: 280, overflowY: 'auto', display: 'grid', gap: '.2rem' }}>
-            {loading && <span className="muted">Cargando…</span>}
+            {loading && <CargaEnLinea etiqueta={"Cargando…"} />}
             {!loading && !catsFiltradas.length && <span className="muted" style={{ fontSize: '.8rem' }}>Sin coincidencias.</span>}
             {catsFiltradas.map((c) => (
               <div key={c.id} className="card" style={{ padding: '.3rem .5rem', display: 'flex', alignItems: 'center', gap: '.4rem',
@@ -2751,7 +2752,7 @@ function TrasladoModal({ cajas, actor, actorName, onClose, onSaved }: {
 
         {/* Montos a trasladar de la caja origen */}
         <div className="card" style={{ margin: '.4rem 0', padding: '.5rem .7rem' }}>
-          {loadingSaldos ? <div className="muted" style={{ fontSize: '.85rem' }}>Cargando saldos…</div>
+          {loadingSaldos ? <CargaModulo tipo="panel" etiqueta={"Cargando saldos…"} />
             : !saldos.length ? <div className="muted" style={{ fontSize: '.85rem' }}>Esta caja no tiene saldos.</div>
             : tipoDestino === 'caja' ? (
               /* Movimiento único: un saldo (moneda + cuenta) → caja/cuenta destino (misma moneda) */
@@ -3264,7 +3265,7 @@ function NominaPorPagarModal({ cajas, actor, actorName, onClose, onPaid }: {
             <th>Trabajador</th><th>Nómina</th><th>Motivo</th><th>Departamento</th><th style={{ textAlign: 'right' }}>Días</th><th style={{ textAlign: 'right' }}>Neto USD</th><th style={{ textAlign: 'center' }}>Acción</th>
           </tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
             {!loading && !rows.length && <tr><td colSpan={8}><EmptyState message="No hay nómina pendiente por pagar" icon="✅" /></td></tr>}
             {!loading && rows.length > 0 && !visibles.length && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Nadie coincide con «{q}».</td></tr>}
             {!loading && visibles.map((r) => (
@@ -3915,7 +3916,7 @@ function ConversorModal({ cajas, actor, actorName, reportesMovil = false, onClos
           setConsultaSaldos((prev) => prev + 1);
         }}>Actualizar saldos</button>
         {cargandoSaldos ? (
-          <div role="status">Consultando saldos…</div>
+          <CargaModulo tipo="panel" etiqueta={"Consultando saldos…"} />
         ) : errorSaldos ? (
           <div role="alert">No se pudieron consultar los saldos. Pulsa Actualizar saldos para reintentar.</div>
         ) : saldosOrigen.length === 0 ? (
@@ -4142,7 +4143,7 @@ function HistorialConversiones({ filas, cargando, filtro, onFiltro, nombreCaja, 
       </div>
 
       <div className="muted" style={{ fontSize: '.76rem', margin: '.5rem 0 .3rem' }}>
-        {cargando ? 'Cargando…' : `${visibles.length} de ${filas.length} conversiones`}
+        {cargando ? <CargaEnLinea etiqueta={"Cargando…"} /> : `${visibles.length} de ${filas.length} conversiones`}
       </div>
 
       {!cargando && visibles.length === 0 ? (
@@ -4347,7 +4348,7 @@ function ResumenMovimientosModal({ monedas, defaultMoneda, defaultDesde, default
 
       {/* Gráfico de barras clickeable. */}
       {loading ? (
-        <div className="muted" style={{ textAlign: 'center', padding: '1.5rem' }}>Cargando…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : (
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', gap: '1rem', height: 200, padding: '0 .5rem', borderBottom: '1px solid var(--border)', marginBottom: '.7rem' }}>
           {orden.map((k) => {
@@ -4644,7 +4645,7 @@ function GraficoTasasModal({ onClose }: { onClose: () => void }) {
       </div>
 
       {loading ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando…</div>
+        <CargaModulo tipo="panel" etiqueta={"Cargando…"} />
       ) : (
         <BarChart data={bars} color="#f3ba2f" height={240}
           yFormatter={(v) => v.toLocaleString('es-VE', { maximumFractionDigits: 0 })}
@@ -4749,7 +4750,7 @@ function OrdenesPorPagarModal({ cajas, actor, actorName, userId, directos, movil
             <th style={{ textAlign: 'right' }}>A pagar $</th><th>OC creada</th><th>Confirmada</th><th></th>
           </tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={9} etiqueta={"Cargando…"} />}
             {!loading && !rows.length && !directos.length && <tr><td colSpan={9}><EmptyState message="No hay órdenes confirmadas por pagar" icon="✅" /></td></tr>}
             {!loading && rows.map((r) => {
               const marcada = marcadas.has(r.orden.id);
@@ -5251,7 +5252,7 @@ function CuentasCreditoModal({ cajas, actor, actorName, onClose, onChanged }: {
         <BotonReporteTesoreria ambito="creditos_cartera" />
       </div>
       {resumenWa && <ResumenPorPagarModal creditos rows={ordenes} directos={[]} onClose={() => setResumenWa(false)} />}
-      {loading && <p className="hint muted">Cargando…</p>}
+      {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {!loading && !ordenes.length && <p className="hint muted" style={{ textAlign: 'center' }}>No hay compras a crédito con cuenta abierta. 🎉</p>}
       {!loading && ordenes.length > 0 && (
         <>
@@ -5619,7 +5620,7 @@ function ComprasDirectasCreditoPanel({ cajas, actor, actorName, onChanged }: {
     finally { setSaving(false); }
   }
 
-  if (loading) return <p className="hint muted">Cargando compras directas a crédito…</p>;
+  if (loading) return <CargaModulo tipo="tabla" etiqueta={"Cargando compras directas a crédito…"} />;
   if (!lista.length) return null; // sin compras directas a crédito: no ocupa espacio
 
   return (
@@ -5807,7 +5808,7 @@ function CuentasPorPagarManualPanel({ cajas, actor, actorName, onChanged }: {
     finally { setCreando(false); }
   }
 
-  if (loading) return <p className="hint muted">Cargando…</p>;
+  if (loading) return <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />;
 
   return (
     <>
@@ -6343,7 +6344,7 @@ function CuentasPorCobrarModal({ cajas, actor, actorName, onClose, onChanged }: 
         )}
       </div>
 
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : !lista.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !lista.length ? (
         <EmptyState message="Sin cuentas por cobrar abiertas. Creá una arriba." icon="📥" />
       ) : (
         <>
@@ -7383,7 +7384,7 @@ function PagarOrdenModal({ row, cajas, actor, actorName, userId: _userId, onClos
                 </div>
               </div>
             ) : (
-              <div className="muted" style={{ fontSize: '.8rem' }}>Cargando imagen…</div>
+              <CargaModulo tipo="tabla" etiqueta={"Cargando imagen…"} />
             )}
           </div>
         )}

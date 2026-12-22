@@ -6,6 +6,7 @@
    El proveedor debe reembolsar el monto retenido a banco o caja.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -427,7 +428,7 @@ export function ReintegrosPendientesView({
       {/* ── Tabla de Reintegros ── */}
       {cargando ? (
         <div className="card text-center" style={{ padding: '2.5rem' }}>
-          <p className="muted">Consultando reintegros de retenciones post-pago…</p>
+          <CargaModulo tipo="tabla" etiqueta={"Consultando reintegros de retenciones post-pago…"} />
         </div>
       ) : errorCarga && !filas.length ? null : filtradas.length === 0 ? (
         <div

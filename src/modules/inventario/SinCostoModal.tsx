@@ -6,6 +6,7 @@
    Se carga el costo y queda un ajuste en el kardex con el motivo,
    que es la traza que nunca tuvieron las cargas masivas viejas.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -239,7 +240,7 @@ export function SinCostoModal({ actor, actorName, canWrite, onClose, onValuado }
       )}
 
       {cargando ? (
-        <p className="muted">Cargando…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : !filas.length ? (
         <div className="card" style={{ textAlign: 'center', padding: '1.5rem' }}>
           <strong>No queda ningún producto sin costo.</strong>

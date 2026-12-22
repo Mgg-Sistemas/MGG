@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Quien } from '@/shared/ui/Quien';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from '@/modules/auth/authStore';
@@ -1153,7 +1154,7 @@ export function ChatOrden({
           background: 'var(--bg-0, #1c1f24)',
         }}
       >
-        {loading && <div className="muted" style={{ fontSize: '.82rem', textAlign: 'center', padding: '1rem 0' }}>Cargando conversación…</div>}
+        {loading && <CargaModulo tipo="tablero" etiqueta={"Cargando conversación…"} />}
         {!loading && cargaError && (
           <div className="muted" style={{ fontSize: '.82rem', textAlign: 'center', padding: '1rem 0' }}>
             No se pudo cargar el chat.{' '}

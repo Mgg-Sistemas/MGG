@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -97,7 +98,7 @@ export function CuentaPerdidaAliView({ centro = 'LA ESMERALDA ALI', canWrite = f
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando…" icon="⏳" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : filas.length === 0 ? (
         <EmptyState message="No hay filas en la cuenta de pérdida." />
       ) : (
@@ -293,7 +294,7 @@ export function CuadroResumenPerdidaView({ centro = 'LA ESMERALDA ALI', canWrite
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando…" icon="⏳" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : filas.length === 0 ? (
         <EmptyState message="No hay filas en el cuadro resumen." />
       ) : (

@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -178,7 +179,7 @@ export function ReporteFundicionMatanzaModal({ onClose }: { onClose: () => void 
       </div>
 
       {cargando ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando coladas…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando coladas…"} />
       ) : !visibles.length ? (
         <div className="muted" style={{ padding: '1rem' }}>No hay coladas finalizadas en ese rango de fechas.</div>
       ) : (

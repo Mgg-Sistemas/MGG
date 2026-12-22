@@ -6,6 +6,7 @@
    clasificador de una alcaldía pegando una tabla con vista previa.
    Con `impuestoClave`, solo las de ese impuesto (dentro de su ficha).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -97,7 +98,7 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
   return (
     <div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => { void cargarClasificaciones(); void cargarCodigos(); }}>Reintentar</button></div>}
-      {!clasificaciones && !error && <p className="muted">Leyendo las clasificaciones…</p>}
+      {!clasificaciones && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo las clasificaciones…"} />}
       {clasificaciones && (
         <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
           {clasificaciones.map((k) => (
@@ -136,7 +137,7 @@ export function ParametrosClasificaciones({ puedeEditar, impuestoClave }: { pued
             {puedeEditar && <button type="button" className="btn btn-sm" onClick={() => setModal({ tipo: 'codigo' })}>Nuevo código</button>}
             {puedeEditar && <button type="button" className="btn btn-sm" onClick={() => setModal({ tipo: 'carga' })}>📊 Importar Excel</button>}
           </div>
-          {!codigos && <p className="muted">Leyendo los códigos…</p>}
+          {!codigos && <CargaModulo tipo="panel" etiqueta={"Leyendo los códigos…"} />}
           {codigos && filtrados.length === 0 && <p className="muted">{codigos.length ? 'Ningún código coincide.' : 'Sin códigos: agrégalos o importa el clasificador en Excel.'}</p>}
           {filtrados.length > 0 && (
             <div style={{ overflowX: 'auto' }}>

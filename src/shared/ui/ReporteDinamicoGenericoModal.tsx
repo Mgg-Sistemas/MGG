@@ -7,6 +7,7 @@
    4) Footer: conteo de filas a exportar + Cerrar / CSV / Excel / PDF
    ============================================================ */
 
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -311,7 +312,7 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: '.5rem' }}>
           <span className="muted" style={{ fontSize: '.82rem' }}>
             {loading
-              ? 'Cargando registros…'
+              ? <CargaEnLinea etiqueta={"Cargando registros…"} />
               : `${filasAgrupadas.length} fila(s) a exportar · ${dimension === 'detallado' ? 'Detallado' : `${grupos.length} grupo(s)`}`}
           </span>
           <div style={{ display: 'flex', gap: '.45rem', flexWrap: 'wrap', alignItems: 'center' }}>
@@ -579,7 +580,7 @@ export function ReporteDinamicoGenericoModal({ config, onClose }: Props) {
               </div>
 
               {loading ? (
-                <span className="muted" style={{ fontSize: '.78rem' }}>Cargando opciones…</span>
+                <CargaEnLinea etiqueta={"Cargando opciones…"} />
               ) : !opcionesTabActual.length ? (
                 <span className="muted" style={{ fontSize: '.78rem' }}>Sin opciones en el período seleccionado.</span>
               ) : (

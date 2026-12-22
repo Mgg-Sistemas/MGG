@@ -1,4 +1,5 @@
   import { AnticipoPagoBloque } from './AnticipoPagoBloque';
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
@@ -2899,7 +2900,7 @@ function AbonosModal({
           <thead><tr><th>Fecha</th><th style={{ textAlign: 'right' }}>Monto</th><th style={{ textAlign: 'right' }}>Comisión banc.</th><th>Caja</th><th style={{ textAlign: 'right' }}>Saldo</th><th>Comprobante</th><th>Nota</th></tr></thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={7} className="muted">Cargando…</td></tr>
+              <CargaFilas columnas={7} etiqueta={"Cargando…"} />
             ) : !abonos.length ? (
               <tr><td colSpan={7}><EmptyState message="Sin abonos todavía." icon="💵" /></td></tr>
             ) : abonos.map((b) => (
@@ -7335,7 +7336,7 @@ function HistoricoPreciosModal({ sku, nombre, onClose }: HistoricoPreciosModalPr
           <strong>Error:</strong> {err}
         </div>
       )}
-      {!rows && !err && <EmptyState message="Cargando…" icon="◔" />}
+      {!rows && !err && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {rows && rows.length === 0 && (
         <EmptyState message="No hay órdenes anteriores con este SKU." icon="◇" />
       )}

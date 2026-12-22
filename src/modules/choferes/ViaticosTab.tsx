@@ -12,6 +12,7 @@
    lo que sobra sin devolver se descuenta en el recibo de viaje y lo que el
    chofer puso de su bolsillo se le reembolsa ahí mismo.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -114,7 +115,7 @@ export function ViaticosTab({ datos, canWrite, actor, actorName }: PropsTab) {
         )}
       </div>
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
         : vista === 'movimientos' ? (
           !filas.length ? <EmptyState icon="💵" message={viaticos.length ? 'Ningún movimiento coincide con el filtro.' : 'Todavía no hay viáticos cargados.'} /> : (
             <div className="table-wrap card" style={{ padding: 0 }}>

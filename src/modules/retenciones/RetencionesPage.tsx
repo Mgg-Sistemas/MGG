@@ -1,3 +1,4 @@
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
 import { mensajeRetencion, datosMensajeDeRetenciones } from '@/modules/retenciones/mensajeRetencion';
@@ -791,7 +792,7 @@ export function RetencionesPage() {
               </tr>
             </thead>
             <tbody>
-              {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+              {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
               {!loading && !filas.length && (
                 <tr><td colSpan={8}><EmptyState icon="🧾" message="Sin retenciones realizadas con esos filtros" /></td></tr>
               )}

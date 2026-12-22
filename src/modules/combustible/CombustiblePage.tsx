@@ -1,3 +1,4 @@
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -1003,7 +1004,7 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
             {canWrite && <th></th>}
           </tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={canWrite ? 14 : 13} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={canWrite ? 14 : 13} etiqueta={"Cargando…"} />}
             {!loading && !delMes.length && <tr><td colSpan={canWrite ? 14 : 13} className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Sin movimientos en este mes.</td></tr>}
             {delMes.map((m) => {
               const suma = m.tipo === 'ingreso' || m.tipo === 'retorno';
@@ -1940,7 +1941,7 @@ function PlantaModal({ tanques, vehiculos, actor, actorName, onClose, onChanged 
             <th style={{ textAlign: 'right' }}>L/h</th><th style={{ textAlign: 'right' }}>Litros</th><th style={{ textAlign: 'right' }}>Acum.</th>
           </tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={9} etiqueta={"Cargando…"} />}
             {!loading && !filtrados.length && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Sin movimientos.</td></tr>}
             {filtrados.map((m) => {
               const alerta = (Number(m.litros_acumulados) || 0) >= PLANTA_ALERTA_LITROS;

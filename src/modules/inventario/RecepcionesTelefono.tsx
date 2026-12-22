@@ -8,6 +8,7 @@
    sale su WhatsApp (con foto) y su PDF. Más abajo, el histórico de lo recibido
    en ese almacén, con su PDF y su WhatsApp. Nada se manda ni se baja solo.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
@@ -108,7 +109,7 @@ export function RecepcionesTelefono({ almacen, canWrite, actor, actorName, quien
           🧾 Histórico
         </button>
       </div>
-      {vista === 'historico' ? <HistoricoRecepciones almacen={almacen} /> : filas === null ? <p className="muted">Cargando…</p> : (
+      {vista === 'historico' ? <HistoricoRecepciones almacen={almacen} /> : filas === null ? <CargaModulo tipo="telefono" etiqueta={"Cargando…"} /> : (
         <>
           <h2>{ordenadas.length ? `${ordenadas.length} orden(es) por recibir` : 'No hay órdenes por recibir'}</h2>
           {ordenadas.map((f) => {
@@ -316,7 +317,7 @@ function HistoricoRecepciones({ almacen }: { almacen: string }) {
           <input id="rec-hist-hasta" type="date" className="input surt-input" value={hasta} max={hoy} onChange={(e) => setHasta(e.target.value)} /></div>
       </div>
       <input className="input surt-input" type="search" placeholder="🔍 Orden o material…" value={busca} onChange={(e) => setBusca(e.target.value)} aria-label="Buscar recepción" />
-      {recs === null ? <p className="muted">Cargando…</p> : (
+      {recs === null ? <CargaModulo tipo="telefono" etiqueta={"Cargando…"} /> : (
         <>
           <h2>{lista.length} recepción(es)</h2>
           {lista.map((r) => (

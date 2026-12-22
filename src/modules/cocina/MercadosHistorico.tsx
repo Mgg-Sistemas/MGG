@@ -3,6 +3,7 @@
    Lista de mercados cerrados (como "Recepciones cerradas"): ver el detalle en
    solo-lectura, sacar el PDF / reenviar por correo, REABRIR para editar, o eliminar.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -162,7 +163,7 @@ export function MercadosHistoricoModal({ cocinaId, cocinaNombre, almacen, canWri
     <Modal title="🔒 Mercados cerrados (histórico)" size="xl" onClose={onClose}
       footer={<button className="btn btn-primary" onClick={onClose}>Cerrar</button>}>
       {loading ? (
-        <EmptyState message="Cargando…" icon="◔" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : !cerrados.length ? (
         <EmptyState message="Todavía no hay mercados cerrados." icon="🛒" />
       ) : (

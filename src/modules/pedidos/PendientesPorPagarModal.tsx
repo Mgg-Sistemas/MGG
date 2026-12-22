@@ -7,6 +7,7 @@
    Salidas (misma data): PDF (vista previa), Excel (20-10-2026) y WhatsApp con
    emojis (mensaje a la vista, para copiar o mandar).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -110,7 +111,7 @@ export function PendientesPorPagarModal({ onClose }: { onClose: () => void }) {
         {' · '}<strong>{nPend}</strong> pendiente(s){creditos.length ? ` · ${creditos.length} a crédito` : ''} · se actualiza en vivo
       </div>
 
-      {loading && <div className="card"><p className="hint muted" style={{ margin: 0 }}>Cargando…</p></div>}
+      {loading && <div className="card"><CargaModulo tipo="tabla" etiqueta={"Cargando…"} /></div>}
 
       {vacio && (
         <div className="card"><p className="hint muted" style={{ margin: 0 }}>✅ No hay pendientes por pagar en este momento.</p></div>

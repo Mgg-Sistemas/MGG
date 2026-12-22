@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -46,7 +47,7 @@ export function RecetasModal({
         style={{ marginBottom: '.75rem' }}
       />
       {loading ? (
-        <EmptyState message="Cargando recetas…" icon="◔" />
+        <CargaModulo tipo="tabla" etiqueta={"Cargando recetas…"} />
       ) : !filtradas.length ? (
         <div className="card" style={{ padding: '1.5rem' }}>
           <EmptyState message={q ? 'Sin coincidencias.' : 'Aún no hay recetas. Se crean al producir un material.'} icon="📋" />

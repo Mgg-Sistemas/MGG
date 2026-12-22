@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
@@ -61,7 +62,7 @@ export function HojasExcelView() {
       </div>
 
       {loading || !hoja ? (
-        <EmptyState message="Cargando…" icon="◔" />
+        <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
       ) : cfg.tipo === 'resumen' ? (
         <ResumenView hoja={hoja} desde={cfg.desde} />
       ) : (

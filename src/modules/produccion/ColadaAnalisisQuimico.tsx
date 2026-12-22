@@ -4,6 +4,7 @@
    catálogo de minerales/procedencias. Desplegable, editable en curso, realtime.
    Al finalizar la colada, estos datos salen en el reporte MGG-FR-001.
    ============================================================ */
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -68,7 +69,7 @@ export function ColadaAnalisisQuimico({ produccionId, editable, modulo = 'produc
         <div style={{ fontSize: '.72rem', textTransform: 'uppercase', letterSpacing: '.06em', fontWeight: 700, color: 'var(--primary-3)' }}>
           🧪 Análisis químico de laboratorio
           <span className="muted" style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0, marginLeft: '.4rem' }}>
-            · {loading ? 'cargando…' : `${nLecturas} lectura${nLecturas === 1 ? '' : 's'}`}
+            · {loading ? <CargaEnLinea etiqueta={"cargando…"} /> : `${nLecturas} lectura${nLecturas === 1 ? '' : 's'}`}
           </span>
         </div>
         <button type="button" className="btn btn-sm btn-ghost" onClick={(e) => { e.stopPropagation(); setAbierto((v) => !v); }}>
@@ -79,7 +80,7 @@ export function ColadaAnalisisQuimico({ produccionId, editable, modulo = 'produc
       {abierto && (
         <div style={{ marginTop: '.7rem' }}>
           {loading ? (
-            <div className="muted" style={{ fontSize: '.82rem' }}>Cargando…</div>
+            <CargaModulo tipo="panel" etiqueta={"Cargando…"} />
           ) : (
             <LabAnalisisGrid
               minerales={minerales}

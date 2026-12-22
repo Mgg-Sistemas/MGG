@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { notify } from '@/shared/lib/notify';
@@ -306,7 +307,7 @@ export function AsignarProveedoresModal({ orden, proveedorMap, actorEmail, onClo
         </div>
       )}
       {loading ? (
-        <p className="hint muted" style={{ margin: 0 }}>Cargando ofertas…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando ofertas…"} />
       ) : !ofertas.length ? (
         <p className="hint muted" style={{ margin: 0 }}>
           No hay ofertas cargadas para esta orden. Usá <strong>«+ Cargar oferta de proveedor»</strong> para agregar la cotización del proveedor que tiene estos productos y luego asignarlos.

@@ -5,6 +5,7 @@
    (docKind === 'manual' o sin orden_id) a una Orden de Compra existente.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -234,7 +235,7 @@ export function AsignarOrdenModal({
 
         <div style={{ maxHeight: '280px', overflowY: 'auto', border: '1px solid var(--border)', borderRadius: '8px' }}>
           {cargando ? (
-            <p className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>Cargando órdenes disponibles…</p>
+            <CargaModulo tipo="tarjetas" etiqueta={"Cargando órdenes disponibles…"} />
           ) : ordenesFiltradas.length === 0 ? (
             <p className="muted" style={{ padding: '1.5rem', textAlign: 'center' }}>
               No se encontraron órdenes de compra {busqueda ? 'con ese código' : 'para este proveedor'}.

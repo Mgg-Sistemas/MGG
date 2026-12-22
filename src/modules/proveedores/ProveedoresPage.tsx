@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { SearchSelect, type SearchOption } from '@/shared/ui/SearchSelect';
 import { useSearchParams } from 'react-router-dom';
@@ -830,7 +831,7 @@ export function ProveedoresPage() {
 
       {loading ? (
         <div className="card">
-          <p className="muted" style={{ margin: 0 }}>Cargando proveedores…</p>
+          <CargaModulo tipo="tabla" etiqueta={"Cargando proveedores…"} />
         </div>
       ) : errorMsg ? (
         <div className="card">
@@ -1443,7 +1444,7 @@ function ProveedorFormModal({ initial, isEdit, proveedores, onCancel, onSubmit }
           <div>
             {isEdit && initial?.id && (
               perfilFiscal.cargando ? (
-                <span className="muted" style={{ fontSize: '.78rem' }}>Consultando perfil fiscal…</span>
+                <CargaEnLinea etiqueta={"Consultando perfil fiscal…"} />
               ) : perfilFiscal.tienePerfil ? (
                 <button
                   type="button"
@@ -1977,7 +1978,7 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
                 label="Perfil fiscal (Retenciones)"
                 value={
                   perfilFiscal.cargando ? (
-                    <span className="muted">Consultando…</span>
+                    <CargaEnLinea etiqueta={"Consultando…"} />
                   ) : perfilFiscal.tienePerfil ? (
                     <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
                       <span>
@@ -2011,7 +2012,7 @@ function ProveedorDetailModal({ proveedor, onClose, onEdit, canWrite }: DetailMo
       ) : (
         <div>
           {loading ? (
-            <p className="muted" style={{ margin: '1rem 0', textAlign: 'center' }}>Cargando histórico de órdenes…</p>
+            <CargaModulo tipo="tabla" etiqueta={"Cargando histórico de órdenes…"} />
           ) : error ? (
             <EmptyState message={error} icon="!" />
           ) : ordenes.length === 0 ? (

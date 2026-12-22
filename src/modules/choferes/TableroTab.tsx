@@ -5,6 +5,7 @@
    en la vía, cuántos de descanso y qué documentos están vencidos o por
    vencer. Cada tarjeta lleva a la pestaña donde se resuelve.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useMemo, useState } from 'react';
 import { money, date as fmtDate } from '@/shared/lib/format';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -74,7 +75,7 @@ export function TableroTab({ datos, irA }: PropsTab & { irA: (v: Vista) => void 
   }, [activos, busca, enRuta, enRutaIds, descansoHoy]);
   const togglePlegado = (k: EstadoChofer) => setPlegados((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
-  if (loading) return <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>;
+  if (loading) return <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />;
 
   return (
     <div className="descansos">

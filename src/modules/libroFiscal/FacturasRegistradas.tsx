@@ -6,6 +6,7 @@
    filtro «solo las que tienen algo por retener». Desde una retenible se
    retiene después, sobre ese mismo documento.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { useRealtime } from '@/shared/lib/useRealtime';
@@ -70,7 +71,7 @@ export function FacturasRegistradas({ puedeRetener, config, onRetener, onClose }
         </label>
       </div>
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!lista && !error && <p className="muted" style={{ padding: '1rem 0' }}>Leyendo las facturas…</p>}
+      {!lista && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo las facturas…"} />}
       {lista?.length === 0 && <p className="muted" style={{ padding: '1rem 0' }}>{texto.trim() || soloPendientes ? 'Ninguna factura coincide con los filtros.' : 'Todavía no hay facturas registradas.'}</p>}
       {lista && lista.length > 0 && (
         <div className="table-wrap">

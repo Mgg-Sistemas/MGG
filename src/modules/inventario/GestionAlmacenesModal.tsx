@@ -18,6 +18,7 @@
    cruzar espacios (un subalmacén de Depósito colgado de Inventario quedaba
    invisible en las dos vistas).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -180,7 +181,7 @@ export function GestionAlmacenesModal({ espacio, actor, actorName, canFull, onCl
           onChanged={() => void despuesDeCambiar()} />
       </div>
 
-      {loading ? <EmptyState message="Cargando almacenes…" icon="◔" /> : !almacenes.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando almacenes…"} /> : !almacenes.length ? (
         <EmptyState message="Todavía no hay almacenes. Creá el primero con «＋ Nuevo almacén»." icon="▣" />
       ) : (
         <div className="table-wrap">

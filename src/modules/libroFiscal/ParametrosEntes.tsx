@@ -3,6 +3,7 @@
    Quién crea y cobra cada impuesto, su territorio, sus impuestos y su logo
    por versiones. Todo se guarda en la base al momento; nada se borra.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -51,7 +52,7 @@ export function ParametrosEntes({ puedeEditar }: { puedeEditar: boolean }) {
           {error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button>
         </div>
       )}
-      {!entes && !error && <p className="muted">Leyendo los entes…</p>}
+      {!entes && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los entes…"} />}
       {entes && entes.length === 0 && <p className="muted">No hay entes cargados.</p>}
 
       {entes && entes.length > 0 && (

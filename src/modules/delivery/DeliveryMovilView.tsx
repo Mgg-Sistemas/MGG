@@ -3,6 +3,7 @@
    Lienzo nocturno con mapa como protagonista, navegación giro a giro,
    fases claras con fotos obligatorias y ergonomía a un pulgar.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSession } from '@/modules/auth/authStore';
@@ -912,7 +913,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                 {/* PESTAÑA 2: BANDEJA DE PEDIDOS DISPONIBLES */}
                 {tab === 'por_tomar' && (
                   <>
-                    {loading && <p style={{ textAlign: 'center', color: '#94a3b8' }}>Actualizando mapa y pedidos…</p>}
+                    {loading && <CargaModulo tipo="telefono" etiqueta={"Actualizando mapa y pedidos…"} />}
 
                     {!loading && pedidosDisponibles.length === 0 && (
                       <div className="dlv-radar-empty">
@@ -1094,7 +1095,7 @@ export function DeliveryMovilView({ canal = 'delivery' }: { canal?: CanalDeliver
                     </div>
 
                     {cargandoHist ? (
-                      <p style={{ textAlign: 'center', color: '#94a3b8' }}>Cargando historial…</p>
+                      <CargaModulo tipo="telefono" etiqueta={"Cargando historial…"} />
                     ) : histFiltrado.length === 0 ? (
                       <div className="dlv-radar-empty">
                         <div className="dlv-radar-icon">📦</div>

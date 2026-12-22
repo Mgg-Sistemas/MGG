@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -51,7 +52,7 @@ export function AliadosAcopioView({ canWrite, actor, actorName }: {
         {canWrite && <button className="btn btn-primary" style={{ marginLeft: 'auto' }} onClick={() => setNuevo(true)}>+ Nuevo aliado</button>}
       </div>
 
-      {loading ? <EmptyState message="Cargando aliados…" icon="◔" /> : !filtrados.length ? (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando aliados…"} /> : !filtrados.length ? (
         <EmptyState message="Sin aliados. Creá uno con + Nuevo aliado." icon="🤝" />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1rem' }}>
@@ -129,7 +130,7 @@ function LibroAliadoModal({ aliado, canWrite, actor, actorName, onClose, onChang
         {hayGastos && <Kpi t="Gastos" v={money(resumen.totalGastos)} c="var(--danger)" />}
       </div>
 
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : !filas.length ? (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : !filas.length ? (
         <EmptyState message="Sin movimientos. Registrá un cierre o un abono." icon="📒" />
       ) : (
         <div className="table-wrap">

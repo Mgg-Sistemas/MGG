@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useEffect, useState, useMemo } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { ConfirmDialog } from '@/shared/ui/Modal';
@@ -366,7 +367,7 @@ export function OfertasComparativa({
     return (
       <div className="card" style={{ marginTop: '1rem' }}>
         {headLine}
-        <p className="hint muted" style={{ margin: 0 }}>Cargando ofertas…</p>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando ofertas…"} />
       </div>
     );
   }

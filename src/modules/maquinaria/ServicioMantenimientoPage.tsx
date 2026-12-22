@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
@@ -271,7 +272,7 @@ export function ServicioMantenimientoPage() {
       </div>
 
       {loading ? (
-        <EmptyState message="Cargando…" />
+        <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
       ) : !delGrupo.length ? (
         <EmptyState message={`Sin equipos en «${grupoLabel}». Asigna este grupo a los equipos desde su ficha.`} icon="🔧" />
       ) : !lista.length ? (

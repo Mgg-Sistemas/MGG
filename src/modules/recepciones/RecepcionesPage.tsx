@@ -1,3 +1,4 @@
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { FechaResumenRecepcion } from './FechaResumenRecepcion';
 import { fechaRecepcionInput, fechaRecepcionIso, type FechaResumenOrigen } from './fechaRecepcion';
 import { numeroDocumentoRecepcion, numeroRecepcionActual } from './numeroRecepcion';
@@ -380,7 +381,7 @@ export function RecepcionesPage() {
         </div>
       </div>
 
-      {loading ? <p className="hint muted">Cargando…</p> : !grupos.length ? (
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} /> : !grupos.length ? (
         <EmptyState message="Sin recepciones todavía. Se crean al cerrar una caja del acopio (o agregá una manual)." icon="📥" />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(250px, 1fr))', gap: '1rem' }}>
@@ -679,7 +680,7 @@ function RecepcionDetalle({ grupo, onBack }: { grupo: RecepcionGrupo; onBack: ()
             <thead><tr><th style={{ width: 70 }}>Item</th><th>Fecha y hora</th><th style={{ textAlign: 'right' }}>Peso (Kg)</th><th>Procedencia</th><th>Centro de Acopio</th>{canWrite && <th></th>}</tr></thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} className="muted">Cargando…</td></tr>
+                <CargaFilas columnas={6} etiqueta={"Cargando…"} />
               ) : !recepciones.length ? (
                 <tr><td colSpan={6}><EmptyState message="Sin recepciones. Se crean al cerrar una caja del acopio (o agregá una manual)." icon="📥" /></td></tr>
               ) : recepciones.map((r) => (

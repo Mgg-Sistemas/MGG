@@ -10,6 +10,7 @@
    Detrás del detector: sin el log en la base, solo lo informa. Degradación:
    muestra lo que haya aunque el log aún sea parcial.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -269,7 +270,7 @@ export function AuditoriaRetenciones({ exportable = true }: { exportable?: boole
             </div>
           )}
           {cargando && !filas && (
-            <p className="muted" style={{ textAlign: 'center', padding: '2rem' }}>Consultando el registro histórico…</p>
+            <CargaModulo tipo="tabla" etiqueta={"Consultando el registro histórico…"} />
           )}
           {!cargando && filtrados.length === 0 && !error && (
             <div className="card" style={{ textAlign: 'center', padding: '2.5rem 1rem' }}>

@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { coincideBusquedaProducto } from './coincideProducto';
 import { RecepcionTrasladosMovil } from './RecepcionTrasladosMovil';
 import { enviarTrasladoTransito, mensajeTrasladoEnCamino } from './trasladosTransito';
@@ -758,7 +759,7 @@ function HistoricoSalidas({ almacen, soloDe, onVolver }: { almacen: string; solo
       {rangoMalo ? (
         <div className="aviso warning sm"><span className="aviso-icono">⚠</span><div>Revisa las fechas: «desde» no puede ir después de «hasta» ni pasar de hoy.</div></div>
       ) : filas === null ? (
-        <p className="muted">Cargando salidas…</p>
+        <CargaModulo tipo="telefono" etiqueta={"Cargando salidas…"} />
       ) : (
         <>
           <h2>
@@ -876,7 +877,7 @@ function HistoricoTraslados({ almacen, onVolver }: { almacen: string; onVolver: 
       {rangoMalo ? (
         <div className="aviso warning sm"><span className="aviso-icono">⚠</span><div>Revisa las fechas: «desde» no puede ir después de «hasta» ni pasar de hoy.</div></div>
       ) : filas === null ? (
-        <p className="muted">Cargando traslados…</p>
+        <CargaModulo tipo="telefono" etiqueta={"Cargando traslados…"} />
       ) : (
         <>
           <h2>

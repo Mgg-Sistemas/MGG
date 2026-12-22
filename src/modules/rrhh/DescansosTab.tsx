@@ -15,6 +15,7 @@
      nunca salgan más del tope, siguiendo el ritmo de cada uno.
    · ⚙ Ajustes → días de trabajo, días de descanso y tope (por nómina).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -238,7 +239,7 @@ export function DescansosTab({ empresa, canWrite, actor, actorName, soloPersonal
         </div>
       )}
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
         : !personal.length ? (
           <EmptyState icon="👥" message="Todavía no hay personal activo cargado." />
         )

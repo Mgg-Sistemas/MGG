@@ -6,6 +6,7 @@
    cuándo y con qué motivo— y es el ÚNICO lugar donde se cambia el cargo de una
    ficha que ya existe. «📄 PDF» abre el reporte en vista previa.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { Quien } from '@/shared/ui/Quien';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
@@ -188,7 +189,7 @@ export function HistorialCargoModal({
         </div>
       )}
 
-      {cargando && <p className="muted">Cargando…</p>}
+      {cargando && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
       {!cargando && !filas.length && <EmptyState icon="🧭" message="Todavía no hay cambios de cargo registrados para esta persona." />}
 
       {!cargando && !!filas.length && (

@@ -1,3 +1,4 @@
+import { CargaEnLinea, CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -303,7 +304,7 @@ function FotoEncuadre({ url, posX, posY, zoom, onChange }: {
         title="Arrastrá para mover la foto dentro del marco">
         {nat
           ? <img src={url} alt="Encuadre" draggable={false} style={{ position: 'absolute', left, top, width: dispW, height: dispH, maxWidth: 'none', userSelect: 'none', pointerEvents: 'none' }} />
-          : <div className="muted" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.8rem' }}>Cargando…</div>}
+          : <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', minWidth: 180, flex: '1 1 180px' }}>
         <small className="hint muted">Arrastrá la foto para <strong>centrar la cara</strong> en el marco (proporción real del carnet). Así queda en el carnet.</small>
@@ -978,7 +979,7 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
         <table className="table" style={{ fontSize: '.85rem' }}>
           <thead><tr><th>Persona</th><th>Departamento</th><th>Cargo</th><th style={{ textAlign: 'center' }}>Edad</th><th style={{ textAlign: 'center' }}>Familia</th><th style={{ textAlign: 'right' }}>Sueldo base</th><th style={{ textAlign: 'center' }}>Estado</th><th style={{ textAlign: 'center' }}>Acciones</th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
             {!loading && !lista.length && <tr><td colSpan={8}><EmptyState message="Sin personal. Usá “+ Ingresar Registro de Personal”." icon="👥" /></td></tr>}
             {!loading && lista.length > 0 && !visibles.length && (
               <tr><td colSpan={8}><EmptyState message="Ningún trabajador coincide con esos filtros" icon="🔍" /></td></tr>
@@ -2283,7 +2284,7 @@ function FichaTecnicaModal({ persona, canWrite, onClose, onEditar, onCambiarEsta
         <div style={{ color: 'var(--primary)', fontWeight: 800, fontSize: '.8rem', textTransform: 'uppercase', letterSpacing: '.04em', borderBottom: '1px solid var(--primary)', paddingBottom: '.25rem', marginBottom: '.5rem' }}>
           Carga familiar
         </div>
-        {loading && <div className="muted" style={{ fontSize: '.85rem' }}>Cargando…</div>}
+        {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
         {!loading && !familia.length && <div className="muted" style={{ fontSize: '.85rem' }}>Sin carga familiar registrada.</div>}
         {!loading && familia.length > 0 && (
           <div className="table-wrap">
@@ -2418,7 +2419,7 @@ function DocumentacionModal({ persona, canWrite, actor, actorName, onClose, onCa
 
       <div className="card" style={{ background: 'var(--bg-2)', marginBottom: '.75rem', display: 'flex', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
         <span style={{ fontSize: '.88rem' }}>
-          {loading ? 'Cargando…' : completa
+          {loading ? <CargaEnLinea etiqueta={"Cargando…"} /> : completa
             ? <><strong style={{ color: 'var(--success)' }}>✓ Documentación completa</strong> — están los tres papeles.</>
             : <><strong>{resumenDocumentos(docs)}</strong> papeles cargados.</>}
         </span>
@@ -2685,7 +2686,7 @@ function HistorialSueldoModal({ persona, canWrite, isAdmin, actor, actorName, on
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
             {!loading && !filas.length && (
               <tr><td colSpan={8}><EmptyState icon="💵" message="Sin cambios de sueldo registrados" /></td></tr>
             )}
@@ -2956,7 +2957,7 @@ function HistoricoSalarialModal({ personal, canWrite, isAdmin, actor, actorName,
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={10} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={10} etiqueta={"Cargando…"} />}
             {!loading && !visibles.length && (
               <tr><td colSpan={10}><EmptyState icon="💵" message={hayFiltros ? 'Ningún cambio coincide con los filtros' : 'Sin cambios de sueldo registrados'} /></td></tr>
             )}
@@ -3027,7 +3028,7 @@ function HistoricoPersonaModal({ persona, onClose }: { persona: Personal; onClos
         <table className="table" style={{ fontSize: '.82rem' }}>
           <thead><tr><th>Nómina</th><th>Período</th><th style={{ textAlign: 'right' }}>Días</th><th style={{ textAlign: 'right' }}>Neto</th><th style={{ textAlign: 'center' }}>Estado</th><th>Pagada</th></tr></thead>
           <tbody>
-            {loading && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={6} etiqueta={"Cargando…"} />}
             {!loading && !rows.length && <tr><td colSpan={6}><EmptyState message="Sin pagos registrados" /></td></tr>}
             {!loading && rows.map((r) => (
               <tr key={r.id}>

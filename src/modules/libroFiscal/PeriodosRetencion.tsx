@@ -5,6 +5,7 @@
    reabrir con motivo; el vencimiento y quién declara (GT u otro sistema).
    Reemplaza la pestaña estática de Períodos.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -153,7 +154,7 @@ export function PeriodosRetencion({
       </p>
 
       {error && <div className="card" style={{ borderColor: 'var(--danger)' }}>{error} <button type="button" className="btn btn-sm btn-ghost" onClick={() => void cargar()}>Reintentar</button></div>}
-      {!periodos && !error && <p className="muted">Leyendo los períodos…</p>}
+      {!periodos && !error && <CargaModulo tipo="panel" etiqueta={"Leyendo los períodos…"} />}
       {periodos && periodos.length === 0 && <p className="muted">No hay períodos de {anio}.{puedeEditar ? ' Usa «Generar períodos».' : ''}</p>}
       {periodos && periodos.length > 0 && aplicables.length === 0 && (
         <p className="muted">

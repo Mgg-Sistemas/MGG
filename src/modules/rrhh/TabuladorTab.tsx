@@ -11,6 +11,7 @@
    su sueldo actual y una casilla de sueldo nuevo (altas y cambios de una
    vez); 📄 PDF y 📊 Excel imprimen el tabulador con sueldo anterior y nuevo.
    ============================================================ */
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -149,7 +150,7 @@ export function TabuladorTab({ canWrite, actor, actorName, empresa = EMPRESA_POR
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={8} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={8} etiqueta={"Cargando…"} />}
             {!loading && !visibles.length && (
               <tr><td colSpan={8}><EmptyState icon="📐" message={filas.length ? 'Ningún cargo coincide con la búsqueda' : 'Sin cargos en el tabulador'} /></td></tr>
             )}
@@ -387,7 +388,7 @@ function HistorialTabuladorModal({ cargos, onClose }: { cargos: string[]; onClos
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={9} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+            {loading && <CargaFilas columnas={9} etiqueta={"Cargando…"} />}
             {!loading && !visibles.length && <tr><td colSpan={9}><EmptyState icon="📜" message="Sin movimientos" /></td></tr>}
             {!loading && visibles.map((h) => {
               const v = variacionSueldo(h.sueldoAnterior, h.sueldoNuevo);

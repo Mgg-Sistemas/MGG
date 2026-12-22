@@ -9,6 +9,7 @@
      · Ajuste manual (Admin) plegable para no recargar la vista principal.
      · Calendario bancario SUDEBAN.
    ============================================================ */
+import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -816,7 +817,7 @@ export function HistorialTasasModal({ tasaHoy, onClose, onRefreshed }: {
 
           {vistaHist === 'tarjetas' ? (
             loading ? (
-              <div className="card muted" style={{ textAlign: 'center' }}>Cargando…</div>
+              <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
             ) : !filasPorDia.length ? (
               <div className="card muted" style={{ textAlign: 'center' }}>Sin registros en ese rango o día.</div>
             ) : (
@@ -882,7 +883,7 @@ export function HistorialTasasModal({ tasaHoy, onClose, onRefreshed }: {
                   </tr>
                 </thead>
                 <tbody>
-                  {loading && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+                  {loading && <CargaFilas columnas={6} etiqueta={"Cargando…"} />}
                   {!loading && !filasPorDia.length && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Sin registros en ese rango o día.</td></tr>}
                   {!loading && filasPorDia.map((d) => (
                     <tr key={d.fecha}>
@@ -910,7 +911,7 @@ export function HistorialTasasModal({ tasaHoy, onClose, onRefreshed }: {
               <table className="table" style={{ fontSize: '.86rem' }}>
                 <thead><tr><th>Fecha</th><th>Moneda</th><th style={{ textAlign: 'right' }}>Tasa</th><th>Fuente</th></tr></thead>
                 <tbody>
-                  {loading && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center' }}>Cargando…</td></tr>}
+                  {loading && <CargaFilas columnas={4} etiqueta={"Cargando…"} />}
                   {!loading && !filasFiltradasDia.length && <tr><td colSpan={4} className="muted" style={{ textAlign: 'center' }}>Sin registros.</td></tr>}
                   {!loading && filasFiltradasDia.map((r) => (
                     <tr key={r.id}>

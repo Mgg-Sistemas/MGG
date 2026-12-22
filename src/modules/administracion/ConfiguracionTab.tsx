@@ -12,6 +12,7 @@
    · Tasa BCV del día en uso (la misma de Tesorería) — referencia.
    · Base legal de los parafiscales FAOV — referencia.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { getTasaHoy } from '@/modules/tesoreria/tasas.repository';
 import { toast } from '@/shared/ui/Toast';
@@ -463,7 +464,7 @@ export function ConfiguracionTab({
         )}
 
         {cargandoCentros ? (
-          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo centros…</p>
+          <CargaModulo tipo="panel" etiqueta={"Leyendo centros…"} />
         ) : centros.length === 0 ? (
           <div>
             <EmptyState icon="🏭" message={puedeFull ? 'Todavía no hay centros. Cree el primero arriba.' : 'El módulo no tiene centros cargados.'} />
@@ -685,7 +686,7 @@ export function ConfiguracionTab({
         )}
 
         {cargandoProfs ? (
-          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo profesionales…</p>
+          <CargaModulo tipo="panel" etiqueta={"Leyendo profesionales…"} />
         ) : profs.length === 0 ? (
           <EmptyState icon="👤" message={puedeModificar ? 'Sin profesionales todavía. Agregue el primero arriba.' : 'El módulo no tiene profesionales cargados.'} />
         ) : profsFiltrados.length === 0 ? (
@@ -764,7 +765,7 @@ export function ConfiguracionTab({
           La tasa que usan los equivalentes del tablero, el reporte y la calculadora de parafiscales. Sale de Tesorería (la misma de todo el sistema).
         </p>
         {cargandoTasa ? (
-          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo la tasa…</p>
+          <CargaModulo tipo="panel" etiqueta={"Leyendo la tasa…"} />
         ) : tasa && (tasa.usd > 0 || tasa.eur > 0) ? (
           <div className="adm-kpis" style={{ marginTop: '.6rem', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
             <div className="adm-kpi oro"><span className="adm-kpi-lbl">USD</span><span className="adm-kpi-num">{num2(tasa.usd)}</span><span className="adm-kpi-sub">Bs por dólar</span></div>
@@ -881,7 +882,7 @@ export function ConfiguracionTab({
         )}
 
         {cargandoCats ? (
-          <p className="muted" style={{ marginTop: '.4rem' }}>Leyendo categorías…</p>
+          <CargaModulo tipo="panel" etiqueta={"Leyendo categorías…"} />
         ) : cats.length === 0 ? (
           <EmptyState icon="🗂" message={puedeModificar ? 'Sin categorías todavía. Agregue la primera arriba.' : 'El módulo no tiene categorías cargadas.'} />
         ) : catsFiltradas.length === 0 ? (

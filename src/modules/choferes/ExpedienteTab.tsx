@@ -9,6 +9,7 @@
    La flota es el catálogo de vehículos compartido con Asignaciones, con
    estado operativo (operativo / taller / inactivo), seguro y capacidad.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { BotonPapeleraRegistros, EnviarRegistroPapelera } from '@/shared/ui/PapeleraRegistros';
@@ -138,7 +139,7 @@ export function ExpedienteTab({ datos, canWrite, actor, actorName }: PropsTab) {
         </div>
       </div>
 
-      {loading ? <div className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Cargando…</div>
+      {loading ? <CargaModulo tipo="formulario" etiqueta={"Cargando…"} />
         : !conductores.length ? (
           <EmptyState icon="🪪" message={candidatosRrhh.length
             ? `Todavía no hay expedientes. RRHH tiene ${candidatosRrhh.length} ficha(s) con cargo de conductor: usa «Traer de RRHH» o «+ Conductor».`

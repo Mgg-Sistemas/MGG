@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Modal } from '@/shared/ui/Modal';
@@ -453,7 +454,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
       {/* ───────── MGG (todos los centros) ───────── */}
       <div className="card" style={{ marginBottom: '1.25rem' }}>
         <div className="card-title">🏭 Recepciones MGG</div>
-        {loading ? <p className="hint muted">Cargando…</p> : <TablaResumen rows={localVisible} etiquetaTotal="Total MGG" />}
+        {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : <TablaResumen rows={localVisible} etiquetaTotal="Total MGG" />}
       </div>
 
       {/* ───────── Sistema externo (puente · solo lectura) ───────── */}
@@ -502,7 +503,7 @@ export function ResumenGeneral({ grupo, onBack }: { grupo: RecepcionGrupo; onBac
           <span>📜 Historial de los centros seleccionados <span className="badge" style={{ marginLeft: '.35rem' }}>Solo lectura</span></span>
           <MostrarRecepcionesCero marcado={mostrarCeros} onChange={setMostrarCeros} />
         </div>
-        {loading ? <p className="hint muted">Cargando…</p> : <HistorialTable filas={filtrarRecepcionesPorPeso(historial, mostrarCeros)} />}
+        {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : <HistorialTable filas={filtrarRecepcionesPorPeso(historial, mostrarCeros)} />}
       </div>
 
       {/* ───────── Histórico global de recepciones CERRADAS (por tarjeta) ───────── */}

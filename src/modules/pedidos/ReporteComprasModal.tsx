@@ -11,6 +11,7 @@
    emojis, listo para copiar o mandar) e impresión por sistema.
    Se actualiza en vivo (realtime).
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -97,7 +98,7 @@ export function ReporteComprasModal({ onClose }: { onClose: () => void }) {
         {' · '}<strong>{filas.length}</strong> renglón(es) · se actualiza en vivo
       </div>
 
-      {loading && <div className="card"><p className="hint muted" style={{ margin: 0 }}>Cargando…</p></div>}
+      {loading && <div className="card"><CargaModulo tipo="tabla" etiqueta={"Cargando…"} /></div>}
 
       {vacio && (
         <div className="card"><p className="hint muted" style={{ margin: 0 }}>✅ No hay compras pendientes en este momento.</p></div>

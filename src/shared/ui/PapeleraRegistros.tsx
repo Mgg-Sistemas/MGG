@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import type { ModuleKey } from '@/modules/usuarios/permisos.repository';
@@ -101,7 +102,7 @@ function PapeleraRegistros({ acciones, onChanged, onClose }: {
         <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>
     }>
-      {cargando && <p>Cargando papelera…</p>}
+      {cargando && <CargaModulo tipo="tabla" etiqueta={"Cargando papelera…"} />}
       {error && <p role="alert">{error}</p>}
       {!cargando && !error && !registros.length && <p>La papelera está vacía.</p>}
       {registros.map((r) => <article className="card" key={r.id}>

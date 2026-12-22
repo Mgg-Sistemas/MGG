@@ -13,6 +13,7 @@
      aviso puntual por WhatsApp. Las preferencias se guardan en este navegador.
    Salen los proveedores que se están viendo (con los filtros de la pantalla).
    ============================================================ */
+import { CargaEnLinea } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -203,7 +204,7 @@ export function ExportarProveedoresModal({ proveedores, total, filtro, onClose }
       onClose={onClose}
       footer={
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: '.5rem', flexWrap: 'wrap' }}>
-          <div className="muted" style={{ fontSize: '.8rem' }}>{cargandoCompras ? 'Cargando compras…' : `${filas.length} fila(s) a exportar`}</div>
+          <div className="muted" style={{ fontSize: '.8rem' }}>{cargandoCompras ? <CargaEnLinea etiqueta={"Cargando compras…"} /> : `${filas.length} fila(s) a exportar`}</div>
           <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <button className="btn btn-ghost" onClick={onClose} disabled={!!ocupado}>Cerrar</button>
             <button className="btn btn-ghost" onClick={() => void descargar('csv')} disabled={!!ocupado || sinColumnas || !filas.length}>{ocupado === 'csv' ? 'Generando…' : '📝 CSV'}</button>

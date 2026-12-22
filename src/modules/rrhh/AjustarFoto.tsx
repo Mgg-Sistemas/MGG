@@ -8,6 +8,7 @@
    El archivo no se recorta: se guardan tres números y el recorte se aplica al
    dibujar. Se puede volver a ajustar cuantas veces haga falta.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import {
@@ -140,7 +141,7 @@ export function AjustarFoto({ fotoDataUrl, encuadreInicial, guardando, onGuardar
         </span>
       </div>
 
-      {!medidas && <p className="muted" style={{ fontSize: '.8rem' }}>Cargando la foto…</p>}
+      {!medidas && <CargaModulo tipo="tarjetas" etiqueta={"Cargando la foto…"} />}
     </Modal>
   );
 }

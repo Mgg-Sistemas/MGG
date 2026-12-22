@@ -12,6 +12,7 @@
    Lo que no se toca no se guarda: una fila sin monto nuevo no se crea.
    Guardar acá NO cambia sueldos de nadie: para eso sigue «⚡ Aplicar tabulador».
    ============================================================ */
+import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -161,7 +162,7 @@ export function ArmarTabuladorModal({ filas, personal, actor, actorName, onClose
             </tr>
           </thead>
           <tbody>
-            {!cargos && <tr><td colSpan={6} className="muted" style={{ textAlign: 'center' }}>Cargando cargos…</td></tr>}
+            {!cargos && <CargaFilas columnas={6} etiqueta={"Cargando cargos…"} />}
             {cargos && !visibles.length && <tr><td colSpan={6}><EmptyState icon="📐" message={renglones.length ? 'Ningún cargo coincide' : 'No hay cargos en el catálogo ni en las fichas'} /></td></tr>}
             {cargos && visibles.map((r) => {
               const k = normalizarCargo(r.cargo);

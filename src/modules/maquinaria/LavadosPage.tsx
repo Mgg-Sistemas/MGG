@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { quienSync } from '@/shared/lib/directorioUsuarios';
 import { Quien } from '@/shared/ui/Quien';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -95,7 +96,7 @@ export function LavadosPage() {
 
       <div className="flo-sec">
         <div className="flo-sec-head"><h3>⏳ Más días sin lavar</h3></div>
-        {loading ? <EmptyState message="Cargando…" /> : sinLavar.length ? (
+        {loading ? <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} /> : sinLavar.length ? (
           <div className="flo-hist">
             {visiblesSinLavar.map(({ equipo: e, ultimo, dias }) => (
               <div key={e.id}>

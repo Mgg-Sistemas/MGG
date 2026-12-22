@@ -4,6 +4,7 @@
    (analista, ordenable), Avisos (bandeja interna) y Asignar/compartir.
    Responsables = usuarios del sistema. Herencia por carpeta.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
@@ -164,7 +165,7 @@ export function ResponsabilidadTab({ repo, empresaClave, puedeEscribir = true }:
       {error && <div className="adm-aviso">No se pudo leer: {/relation|does not exist|schema cache|jwt|sesi|permission/i.test(error) ? 'inicia sesión o la base aún no tiene las tablas del módulo.' : error}</div>}
 
       {cargando ? (
-        <p className="muted">Leyendo…</p>
+        <CargaModulo tipo="panel" etiqueta={"Leyendo…"} />
       ) : vista === 'carga' ? (
         carga.length === 0 ? <EmptyState icon="👥" message="Nadie tiene ítems a cargo todavía. Asigna responsables en «Asignar» o en la carpeta/documento." /> : (
           <div style={{ display: 'grid', gap: '.5rem' }}>

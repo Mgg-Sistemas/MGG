@@ -1,6 +1,6 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
-import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import type { ClasificacionAcopio, GrupoClasificacion } from '@/shared/lib/types';
@@ -79,7 +79,7 @@ export function CategoriasModal({ canWrite, onClose }: { canWrite: boolean; onCl
 
       <input className="input" placeholder="🔍 Filtrar categorías…" value={filtro} onChange={(e) => setFiltro(e.target.value)} style={{ marginBottom: '.5rem' }} />
 
-      {loading ? <EmptyState message="Cargando…" icon="◔" /> : (
+      {loading ? <CargaModulo tipo="tabla" etiqueta={"Cargando…"} /> : (
         <div className="table-wrap" style={{ maxHeight: 420, overflow: 'auto' }}>
           <table className="table" style={{ fontSize: '.86rem' }}>
             <thead><tr><th style={{ width: 50 }}>#</th><th>Categoría</th><th style={{ width: 110 }}>Estado</th>{canWrite && <th style={{ width: 220 }}></th>}</tr></thead>

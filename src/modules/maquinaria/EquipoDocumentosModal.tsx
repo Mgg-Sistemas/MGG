@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -84,7 +85,7 @@ export function EquipoDocumentosModal({ equipo, canWrite, actor, actorName, onCl
       </datalist>
 
       {cargando ? (
-        <p className="muted">Cargando…</p>
+        <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '.75rem' }}>
           {espaciosVisibles(docs).map(({ espacio, doc }) => (

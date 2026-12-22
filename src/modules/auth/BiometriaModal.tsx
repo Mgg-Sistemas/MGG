@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import {
@@ -103,7 +104,7 @@ export function BiometriaModal({ onClose }: { onClose: () => void }) {
       <div style={{ marginTop: '1.2rem' }}>
         <div className="card-title" style={{ marginBottom: '.5rem' }}>Dispositivos activos</div>
         {cargando ? (
-          <p className="hint muted" style={{ fontSize: '.82rem' }}>Cargando…</p>
+          <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />
         ) : creds.length === 0 ? (
           <p className="hint muted" style={{ fontSize: '.82rem' }}>Todavía no activaste la huella en ningún dispositivo.</p>
         ) : (

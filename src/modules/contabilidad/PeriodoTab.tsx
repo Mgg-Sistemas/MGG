@@ -10,6 +10,7 @@
    ejercicio siguiente.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useState } from 'react';
 import { ConfirmDialog, Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -61,7 +62,7 @@ export function PeriodoTab({ empresaClave = 'GT' }: { empresaClave?: string } = 
   const [cerrar, setCerrar] = useState<ContPeriodo | null>(null);
   const [abrir, setAbrir] = useState<ContPeriodo | null>(null);
 
-  if (!datos) return <p className="muted">Cargando…</p>;
+  if (!datos) return <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />;
   return (
     <>
       {datos.ejercicios.map((ej) => {
@@ -223,7 +224,7 @@ export function CerrarPeriodoTab({ empresaClave = 'GT' }: { empresaClave?: strin
   const [accion, setAccion] = useState<Accion>({ kind: 'ninguna' });
   const [motivo, setMotivo] = useState('');
 
-  if (!datos) return <p className="muted">Cargando…</p>;
+  if (!datos) return <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />;
   const ej = datos.ejercicios.find((x) => x.estado !== 'cerrado' || !datos.ejercicios.some((y) => y.fecha_inicio > x.fecha_fin)) ?? datos.ejercicios[0];
   if (!ej) return <EmptyState icon="📅" message="No hay ejercicios." />;
   const meses = datos.periodos.filter((p) => p.ejercicio_id === ej.id && p.numero <= 12);

@@ -1,8 +1,8 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
-import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
 import { num as fmtNum, date as fmtDate, statusBadge } from '@/shared/lib/format';
 import { listEquipos, type MaquinariaEquipo } from './maquinariaEquipos.repository';
@@ -130,7 +130,7 @@ export function RepuestosComprasPage() {
 
       <div className="flo-sec">
         <div className="flo-sec-head"><h3>🔩 Piezas nuevas pendientes de Compras</h3><span className="muted" style={{ fontSize: '.76rem' }}>{pendientes.length}</span></div>
-        {loading ? <EmptyState message="Cargando…" /> : pendientes.length ? (
+        {loading ? <CargaModulo tipo="tablero" etiqueta={"Cargando…"} /> : pendientes.length ? (
           <div className="flo-hist">
             {pendientes.map(({ orden: o, pieza, indice }) => (
               <div key={`${o.id}-${indice}`}>

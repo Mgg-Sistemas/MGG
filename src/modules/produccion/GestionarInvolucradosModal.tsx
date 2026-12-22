@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -120,7 +121,7 @@ export function GestionarInvolucradosModal({ actor, onClose, onCambio }: {
         onChange={(e) => setTexto(e.target.value)} style={{ marginBottom: '.6rem' }} />
 
       {cargando ? (
-        <div className="muted" style={{ padding: '1rem' }}>Cargando…</div>
+        <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />
       ) : (
         <div className="table-wrap" style={{ maxHeight: 420, overflowY: 'auto' }}>
           <table className="table" style={{ fontSize: '.88rem' }}>

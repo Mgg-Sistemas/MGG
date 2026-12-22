@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ServicioEquipoPcModal } from './ServicioEquipoPcModal';
 import { useQuien } from '@/shared/lib/directorioUsuarios';
 import { Quien } from '@/shared/ui/Quien';
@@ -206,7 +207,7 @@ export function EquipoExpedientePage() {
   const cuenta: Partial<Record<Tab, number>> = { servicios: abiertas.length, compras: comprasAbiertas.length, lavados: lavados.length, fotos: fotos.length };
   const lavado = ultimoLavado(lavados);
 
-  if (loading && !eq) return <EmptyState message="Cargando expediente…" />;
+  if (loading && !eq) return <CargaModulo tipo="formulario" etiqueta={"Cargando expediente…"} />;
   if (!eq) {
     return (
       <div className="flo">

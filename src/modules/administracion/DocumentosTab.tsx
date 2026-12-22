@@ -17,6 +17,7 @@
      10. Reporte dinámico moldeable y mensaje de WhatsApp listos.
    ============================================================ */
 
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { toast } from '@/shared/ui/Toast';
@@ -871,7 +872,7 @@ export function DocumentosTab({
       )}
 
       {cargando ? (
-        <div className="card"><p className="muted">Cargando permisología y documentos…</p></div>
+        <div className="card"><CargaModulo tipo="tabla" etiqueta={"Cargando permisología y documentos…"} /></div>
       ) : docs.length === 0 ? (
         <div className="card">
           <EmptyState

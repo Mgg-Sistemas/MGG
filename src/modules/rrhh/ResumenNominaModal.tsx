@@ -5,6 +5,7 @@
    columnas salen, con totales al pie, y en Excel o PDF para imprimir.
    La cuenta es la del recibo (`calcularRecibo`): acá no se recalcula nada.
    ============================================================ */
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
@@ -173,7 +174,7 @@ export function ResumenNominaModal({ empresa, onClose }: { empresa: Empresa; onC
       {modo === 'periodo' ? (
         <div className="form-row">
           <label>Nómina</label>
-          {cargando && !periodos.length ? <div className="muted">Cargando nóminas…</div>
+          {cargando && !periodos.length ? <CargaModulo tipo="tabla" etiqueta={"Cargando nóminas…"} />
             : !periodos.length ? <div className="muted">No hay nóminas cargadas.</div>
               : <SearchSelect id="resumen-periodo" options={opcionesPeriodo} value={periodoId} onChange={setPeriodoId} placeholder="🔍 Buscar nómina…" />}
           <small className="hint muted">Las más nuevas primero, con su estado y cuántos renglones van pagados.</small>
@@ -262,7 +263,7 @@ export function ResumenNominaModal({ empresa, onClose }: { empresa: Empresa; onC
             {filas.length > MUESTRA ? ` (se muestran las primeras ${MUESTRA})` : ''}
           </span>
         </label>
-        {ocupado && <div className="muted" style={{ padding: '.6rem', textAlign: 'center' }}>Cargando…</div>}
+        {ocupado && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
         {!ocupado && !filas.length && <div className="muted" style={{ padding: '.6rem', textAlign: 'center' }}>No hay renglones en ese alcance.</div>}
         {!ocupado && filas.length > 0 && columnas.length > 0 && (
           <div className="table-wrap" style={{ maxHeight: 300, overflow: 'auto' }}>

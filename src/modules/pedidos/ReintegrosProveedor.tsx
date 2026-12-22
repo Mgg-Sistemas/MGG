@@ -1,3 +1,4 @@
+import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ExcedentesRecepcion } from './ExcedentesRecepcion';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { mensajeReintegroRecibido } from './mensajeReintegroRecibido';
@@ -319,7 +320,7 @@ function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes }: { tesor
         <button className="btn btn-primary" disabled={saving} onClick={() => void solicitar()}>{saving ? 'Guardando…' : 'Enviar a Tesorería'}</button>
       </>}
     </section>}
-    {loading && <p>Cargando…</p>}
+    {loading && <CargaModulo tipo="tabla" etiqueta={"Cargando…"} />}
     {!loading && vista !== 'nuevo' && !totalVisible && <p className="compras-vacio">No hay órdenes que coincidan con estos filtros.</p>}
     {vista === 'reintegros' && <div className="compras-tarjetas">{reintegrosVisibles.slice(inicio, inicio + POR_PAGINA_COMPRAS).map(r => <article key={r.id} className="card compras-tarjeta">
       <header><strong>{r.ordenes.oc_codigo || r.ordenes.codigo}</strong><span>{Number(r.monto).toFixed(2)} {r.moneda}</span><span className={'badge ' + (r.estado === 'recibido' ? 'success' : 'warning')}>{r.estado === 'recibido' ? 'Recibido' : 'Pendiente'}</span></header>
