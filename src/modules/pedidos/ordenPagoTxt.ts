@@ -1,3 +1,4 @@
+import { lineasBinanceWhatsapp } from '@/shared/lib/binanceWhatsapp';
 import { lineasAnticipoWhatsapp } from './formatoAnticipo';
 /* ============================================================
    MGG · Compras · Mensaje de WhatsApp de una orden para pagar
@@ -83,7 +84,7 @@ function datosPago(metodo: string, d: Record<string, string> = {}): string[] {
   } else if (metodo === 'zelle') {
     add('Titular', d.nombre); add('Correo', d.email);
   } else if (metodo === 'binance_usdt') {
-    add('Correo/ID', d.email_o_id);
+    return lineasBinanceWhatsapp(d);
   }
   return out;
 }
@@ -113,7 +114,7 @@ function bloquePago(
       && Number.isFinite(tasa) && tasa > 0
       ? ` (${montoTxt(importeNum / tasa, 'USD')} a ${etq} ${tasaTxt(tasa)})`
       : '';
-    out.push(`💳 *${labelMetodoPago(m.metodo)}:*${importe}${equivalente}`);
+    out.push(`💳 *${m.metodo === 'binance_usdt' ? 'Binance (USDT)' : labelMetodoPago(m.metodo)}:*${importe}${equivalente}`);
     out.push(...datosPago(m.metodo, (m.datos ?? {}) as Record<string, string>));
   });
   return out;

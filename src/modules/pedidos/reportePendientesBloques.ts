@@ -1,3 +1,4 @@
+import { lineasBinanceWhatsapp } from '@/shared/lib/binanceWhatsapp';
 /* ============================================================
    Software Product Line (GT + MGG) · Compras y Cuentas Pendientes por Pagar
    Formato institucional de 3 bloques (Excel y PDF) alineado al Drive:
@@ -152,7 +153,7 @@ export function formatearInfoCuenta(metodos: PagoMetodo[] | null | undefined, ri
       if (d.email) partes.push(d.email.trim());
     } else if (m.metodo === 'binance_usdt') {
       partes.push('Binance/USDT');
-      if (d.email_o_id) partes.push(d.email_o_id.trim());
+      partes.push(...lineasBinanceWhatsapp(d, false));
     } else {
       partes.push(m.metodo.replaceAll('_', ' '));
     }

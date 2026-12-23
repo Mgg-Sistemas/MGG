@@ -153,8 +153,8 @@ describe('textoOrdenPago · formato corto para WhatsApp', () => {
     ] } as Partial<Orden>);
     expect(t).toContain('💳 *Zelle:* $40,00');
     expect(t).toContain('* *Correo: ana@x.com*');
-    expect(t).toContain('💳 *Binance / USDT:* $39,00');
-    expect(t).toContain('* *Correo/ID: 12345678*');
+    expect(t).toContain('💳 *Binance (USDT):* $39,00');
+    expect(t).toContain('ID: 12345678');
   });
 
   it('un monto en cero no sale: Tesorería todavía no definió cuánto se paga', () => {
@@ -670,3 +670,15 @@ describe('versión corta de WhatsApp (07-12-2026)', () => {
     expect(corto).not.toContain('tasa BCV');
   });
 });
+
+for (const estado of ['confirmada_pagar', 'cuenta_abierta'] as const) {
+  it('muestra solo el campo Binance elegido para un servicio ' + estado, () => {
+    const patch = { tipo: 'servicio', estado, metodo_pago: [{ metodo: 'binance_usdt', moneda: 'USDT', monto: 0, datos: { nombre: 'PERSONA DE PRUEBA', correo: 'prueba@example.test', alias: 'ALIAS_PRUEBA', id: '123456', trc20: 'DIRECCION_DE_PRUEBA', binance_whatsapp: 'trc20' } }] } as Partial<Orden>;
+    const mensaje = txt(patch);
+    expect(mensaje).toContain('Binance (USDT)');
+    expect(mensaje).toContain('TRC20: DIRECCION_DE_PRUEBA');
+    for (const oculto of ['PERSONA DE PRUEBA', 'prueba@example.test', 'ALIAS_PRUEBA', 'ID: 123456']) {
+      expect(mensaje).not.toContain(oculto);
+    }
+  });
+}

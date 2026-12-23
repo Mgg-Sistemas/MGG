@@ -6,7 +6,8 @@ const root = new URL('../', import.meta.url);
 const rrhh = process.argv[2] === '--check-rrhh' || process.argv[2] === '--sync-rrhh';
 const inventario = ['--check-inventario', '--sync-inventario'].includes(process.argv[2]);
 const carga = ['--check-carga', '--sync-carga'].includes(process.argv[2]);
-const lockName = carga ? 'product-line.carga.lock.json' : inventario ? 'product-line.inventario.lock.json' : rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json';
+const binance = ['--check-binance', '--sync-binance'].includes(process.argv[2]);
+const lockName = binance ? 'product-line.binance.lock.json' : carga ? 'product-line.carga.lock.json' : inventario ? 'product-line.inventario.lock.json' : rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json';
 const lockFile = new URL(lockName, root);
 const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
 
@@ -17,7 +18,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!(carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
+    if (!(binance ? /^src\/shared\/lib\/binanceWhatsapp\.ts$/ : carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
@@ -28,10 +29,10 @@ function check() {
 
 const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
 try {
-  if ((action === '--check' || action === '--check-rrhh' || action === '--check-inventario' || action === '--check-carga') && !sourceDirectory) {
+  if ((action === '--check' || action === '--check-rrhh' || action === '--check-inventario' || action === '--check-carga' || action === '--check-binance') && !sourceDirectory) {
     check();
     console.log(`Los activos coinciden con ${lock.source}@${lock.commit}`);
-  } else if ((action === '--sync' || action === '--sync-rrhh' || action === '--sync-inventario' || action === '--sync-carga') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
+  } else if ((action === '--sync' || action === '--sync-rrhh' || action === '--sync-inventario' || action === '--sync-carga' || action === '--sync-binance') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
     check();
     // Lee todos los activos antes de escribir para detectar revisiones incompletas.
     const contents = Object.keys(lock.assets).map((path) => [
