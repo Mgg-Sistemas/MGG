@@ -17,7 +17,7 @@ import { useSession } from '@/modules/auth/authStore';
 import { usePermissions } from '@/modules/auth/PermissionsContext';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { hoyISO, money, num, dateTime } from '@/shared/lib/format';
-import type { CocinaComida, TipoComida, Cocina, Almacen, TipoCocina } from '@/shared/lib/types';
+import type { CocinaComida, TipoComida, Cocina, Almacen, TipoCocina, Producto } from '@/shared/lib/types';
 import { crearAlmacen, nombreCortoAlmacen } from '@/modules/inventario/almacenes.repository';
 import { agruparPorCategoria, normCategoria } from './agruparPorCategoria';
 import { CategoriasCocinaModal } from './CategoriasCocinaModal';
@@ -49,6 +49,11 @@ import { MercadosHistoricoModal } from './MercadosHistorico';
 import { FotosDelMovimiento } from '@/modules/combustible/FotosMovimiento';
 import { MODULO_ADJUNTO_COMIDA } from '@/modules/combustible/adjuntosCombustible.repository';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
+import { firmarPortadasRecetas, listRecetasCocina, type CocinaReceta } from './cocinaRecetas.repository';
+import { RecetasCatalogoModal } from './RecetasCatalogoModal';
+import {
+  listReportesStockPendientes, marcarReporteStockAtendido, type ReporteStockDiferencia,
+} from './reportesStock.repository';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -61,7 +66,7 @@ function fmtDiaCorto(iso: string): string {
 /* ───────────── Página: tarjetas de cocinas ───────────── */
 export function CocinaPage() {
   const { user } = useSession();
-  const { can, soloTelefono, puedeVista, isAdmin, loading: cargandoPermisos } = usePermissions();
+  const { can, appUser, soloTelefono, puedeVista, isAdmin, loading: cargandoPermisos } = usePermissions();
   // «🖥 Módulo completo» desde Comidas llega con ?completo=1 (13-10): única puerta a la PC
   // para quien tiene esa pantalla dada.
   const [paramsUrl] = useSearchParams();
@@ -77,6 +82,20 @@ export function CocinaPage() {
   const [borrar, setBorrar] = useState<CocinaConInfo | null>(null);
   const [verCategorias, setVerCategorias] = useState(false);
   const [reporteDinamicoOpen, setReporteDinamicoOpen] = useState(false);
+  const [recetas, setRecetas] = useState<CocinaReceta[]>([]);
+  const [portadas, setPortadas] = useState<Record<string, string>>({});
+  const [viveresCatalogo, setViveresCatalogo] = useState<Producto[]>([]);
+  const [recetasOpen, setRecetasOpen] = useState(false);
+
+  const reloadRecetas = useCallback(async () => {
+    try {
+      const rs = await listRecetasCocina();
+      setRecetas(rs);
+      setPortadas(await firmarPortadasRecetas(rs));
+    } catch {
+      /* tabla cocina_recetas puede no estar migrada aún */
+    }
+  }, []);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -84,17 +103,35 @@ export function CocinaPage() {
     catch (e) { toast(e instanceof Error ? e.message : 'No se pudieron cargar las cocinas', 'error'); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => { void reload(); void reloadRecetas(); }, [reload, reloadRecetas]);
   useEffect(() => { listAlmacenesParaCocina().then(setAlmacenes).catch(() => setAlmacenes([])); }, []);
+  useEffect(() => {
+    if (!recetasOpen) return;
+    listViveresGlobal(null)
+      .then((vs) => setViveresCatalogo(vs.map((v) => ({ ...v.producto, stock: v.stock }))))
+      .catch(() => setViveresCatalogo([]));
+  }, [recetasOpen]);
   // Incluye inventario (productos/existencias/movimientos): la cocina refleja en vivo
   // el stock del almacén vinculado.
   useRealtime(['cocinas', 'cocina_comidas', 'productos', 'existencias', 'movimientos'], () => { void reload(); });
+  useRealtime(['cocina_recetas'], () => { void reloadRecetas(); });
   // Si alguien cambia las categorías que entran a Cocina, la lista se relee en vivo.
   useRealtime(['categorias_cocina'], () => { void recargarCategoriasCocina().then(reload); });
 
   const selInfo = cocinas.find((c) => c.cocina.id === sel) ?? null;
   if (selInfo) {
-    return <CocinaDetalle info={selInfo} canWrite={canWrite} actor={actor} userEmail={user?.email ?? null} onBack={() => setSel(null)} />;
+    return (
+      <CocinaDetalle
+        info={selInfo}
+        canWrite={canWrite}
+        actor={actor}
+        userEmail={user?.email ?? null}
+        recetas={recetas}
+        portadas={portadas}
+        onReloadRecetas={reloadRecetas}
+        onBack={() => setSel(null)}
+      />
+    );
   }
 
   async function confirmarBorrar() {
@@ -117,6 +154,7 @@ export function CocinaPage() {
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           {/* La vista de teléfono del cocinero: personas, consumo, fotos y WhatsApp. */}
           <Link to="/app/cocina/telefono" className="btn btn-ghost" title="Vista sencilla para cargar desayuno, almuerzo y cena desde el celular">📱 Vista teléfono</Link>
+          <button type="button" className="btn btn-ghost" onClick={() => setRecetasOpen(true)} title="Catálogo de recetas compartidas">📖 Recetas{recetas.length ? ` (${recetas.length})` : ''}</button>
           <button type="button" className="btn btn-ghost" onClick={() => setReporteDinamicoOpen(true)}>📊 Reporte dinámico</button>
           <button className="btn btn-ghost" onClick={() => setVerCategorias(true)} title="Qué categorías del inventario entran a Cocina">🏷 Categorías</button>
         {canWrite && (
@@ -204,6 +242,18 @@ export function CocinaPage() {
         <ReporteDinamicoGenericoModal
           config={CONFIG_REPORTE_COCINA}
           onClose={() => setReporteDinamicoOpen(false)}
+        />
+      )}
+      {recetasOpen && (
+        <RecetasCatalogoModal
+          recetas={recetas}
+          portadas={portadas}
+          viveres={viveresCatalogo}
+          canWrite={canWrite}
+          actor={actor}
+          actorName={appUser?.nombre ?? null}
+          onClose={() => setRecetasOpen(false)}
+          onChanged={reloadRecetas}
         />
       )}
     </div>
@@ -317,8 +367,10 @@ function CocinaFormModal({ cocina, tipo, almacenes, actor, onAlmacenCreado, onCl
 }
 
 /* ───────────── Página de UNA cocina (comidas + resumen) ───────────── */
-function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
-  info: CocinaConInfo; canWrite: boolean; actor: string; userEmail: string | null; onBack: () => void;
+function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, onReloadRecetas, onBack }: {
+  info: CocinaConInfo; canWrite: boolean; actor: string; userEmail: string | null;
+  recetas: CocinaReceta[]; portadas: Record<string, string>; onReloadRecetas: () => Promise<void>;
+  onBack: () => void;
 }) {
   const cocinaId = info.cocina.id;
   const almacen = info.almacenNombre;
@@ -331,6 +383,14 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
   const [delComida, setDelComida] = useState<CocinaComida | null>(null);
   const [alertando, setAlertando] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
+  const [recetasOpen, setRecetasOpen] = useState(false);
+  const [viveresCentro, setViveresCentro] = useState<Producto[]>([]);
+  const [reportesStock, setReportesStock] = useState<ReporteStockDiferencia[]>([]);
+
+  const reloadReportesStock = useCallback(async () => {
+    try { setReportesStock(await listReportesStockPendientes()); }
+    catch { /* tabla cocina_reportes_stock puede no existir aún */ }
+  }, []);
 
   // Alerta "a restablecer el mercado": avisa a Pedidos/Compras que hay que reponer víveres.
   async function enviarAlertaMercado() {
@@ -392,12 +452,19 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
     catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cargar', 'error'); }
     finally { setLoading(false); }
   }, [cocinaId]);
-  useEffect(() => { void reload(); void loadMercado(); }, [reload, loadMercado]);
+  useEffect(() => { void reload(); void loadMercado(); void reloadReportesStock(); }, [reload, loadMercado, reloadReportesStock]);
+  useEffect(() => {
+    if (!recetasOpen) return;
+    listViveresGlobal(almacen)
+      .then((vs) => setViveresCentro(vs.map((v) => ({ ...v.producto, stock: v.stock }))))
+      .catch(() => setViveresCentro([]));
+  }, [recetasOpen, almacen]);
   // `existencias` no afecta al resumen del mercado (deriva de saldo + movimientos + comidas),
   // así que no dispara recarga. El resto recarga en segundo plano (sin borrar el panel).
   // `solicitudes_salida`: el aviso de repartos pendientes tiene que irse solo cuando Salidas
   // autoriza o ejecuta el traslado, no cuando alguien recarga la página.
   useRealtime(['cocina_comidas', 'productos', 'movimientos', 'mercados_cocina', 'solicitudes_salida'], () => { void reload(); void loadMercado({ background: true }); });
+  useRealtime(['cocina_reportes_stock'], () => { void reloadReportesStock(); });
   // Cambió la lista de categorías que entran a Cocina: se relee y se recalcula el mercado.
   useRealtime(['categorias_cocina'], () => { void recargarCategoriasCocina().then(() => { void reload(); void loadMercado({ background: true }); }); });
 
@@ -432,6 +499,7 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
         <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
           <button className="btn btn-ghost" onClick={() => setModal('resumen')}>📊 Resumen detallado</button>
           <button className="btn btn-ghost" onClick={() => void import('./cocinaPdf').then(({ descargarReporteCocinaPdf }) => descargarReporteCocinaPdf(comidas, 'Todas las comidas registradas')).catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'))} disabled={!comidas.length}>↓ Reporte PDF</button>
+          <button className="btn btn-ghost" onClick={() => setRecetasOpen(true)} title="Catálogo de recetas compartidas">📖 Recetas{recetas.length ? ` (${recetas.length})` : ''}</button>
           <button className="btn btn-ghost" onClick={() => setHistOpen(true)} title="Mercados cerrados: ver, reportes, reabrir">🔒 Mercados cerrados</button>
           {canWrite && (
             <button className="btn btn-ghost" style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}
@@ -442,6 +510,37 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
         </div>
         {canWrite && <button className="btn btn-primary" onClick={() => setModal('add')}>{resguardo ? '＋ Registrar salida' : '＋ Añadir movimiento'}</button>}
       </div>
+
+      {reportesStock.length > 0 && (
+        <div className="card" style={{ borderColor: 'var(--warning)', marginBottom: '.75rem', display: 'grid', gap: '.45rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+            <strong style={{ color: 'var(--warning)' }}>⚠ Diferencias de stock reportadas ({reportesStock.length})</strong>
+            <span className="muted" style={{ fontSize: '.78rem' }}>Reportado desde vista teléfono</span>
+          </div>
+          {reportesStock.map((rep) => (
+            <div key={rep.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap', padding: '.4rem .55rem', background: 'var(--bg-1)', borderRadius: 8, border: '1px solid var(--border)' }}>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontWeight: 600, fontSize: '.85rem' }}>{rep.nombre} <span className="muted mono">({rep.sku})</span></div>
+                <div className="muted" style={{ fontSize: '.76rem' }}>
+                  Sistema: {num(rep.stock_sistema)} {rep.unidad ?? ''}
+                  {rep.cantidad_real != null ? ` · Real: ${num(rep.cantidad_real)} ${rep.unidad ?? ''}` : ''}
+                  {rep.nota ? ` · ${rep.nota}` : ''}
+                  {rep.reportado_por_nombre || rep.reportado_por ? ` · Por ${rep.reportado_por_nombre || rep.reportado_por}` : ''}
+                </div>
+              </div>
+              {canWrite && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => void marcarReporteStockAtendido(rep.id, actor, 'atendido').then(() => { toast('Reporte marcado como atendido', 'success'); void reloadReportesStock(); }).catch((e) => toast(e instanceof Error ? e.message : 'No se pudo actualizar', 'error'))}
+                >
+                  ✓ Atendido
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Mercado (cierre manual): tarjetas + disponible + kardex, o iniciar */}
       {mercadoLoading ? (
@@ -490,8 +589,21 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
       {(modal === 'add' || editComida) && (
         <AnadirMovimientoModal cocinaId={cocinaId} almacen={almacen} actor={actor} actorName={userEmail}
           comida={editComida} mercado={mercado} resguardo={resguardo}
+          recetas={recetas} portadas={portadas}
           onClose={() => { setModal('none'); setEditComida(null); }}
           onSaved={async () => { setModal('none'); setEditComida(null); await reload(); await loadMercado({ background: true }); }} />
+      )}
+      {recetasOpen && (
+        <RecetasCatalogoModal
+          recetas={recetas}
+          portadas={portadas}
+          viveres={viveresCentro}
+          canWrite={canWrite}
+          actor={actor}
+          actorName={userEmail}
+          onClose={() => setRecetasOpen(false)}
+          onChanged={onReloadRecetas}
+        />
       )}
       {delComida && (
         <ConfirmDialog title="Eliminar movimiento"
@@ -516,9 +628,11 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, onBack }: {
 }
 
 /* ───────────── Añadir movimiento (consumo de víveres) ───────────── */
-function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, mercado, resguardo, onClose, onSaved }: {
+function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, mercado, resguardo, recetas, portadas, onClose, onSaved }: {
   cocinaId: string; almacen: string | null; actor: string; actorName: string | null;
-  comida?: CocinaComida | null; mercado?: MercadoCocina | null; resguardo?: boolean; onClose: () => void; onSaved: () => void;
+  comida?: CocinaComida | null; mercado?: MercadoCocina | null; resguardo?: boolean;
+  recetas: CocinaReceta[]; portadas: Record<string, string>;
+  onClose: () => void; onSaved: () => void;
 }) {
   const esEdicion = !!comida;
   const [viveres, setViveres] = useState<ViverDisponible[]>([]);
@@ -533,6 +647,8 @@ function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, me
     comida ? Object.fromEntries((comida.items ?? []).map((it) => [it.producto_id, String(it.cantidad)])) : {});
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [selectorRecetaOpen, setSelectorRecetaOpen] = useState(false);
+  const [recetaElegida, setRecetaElegida] = useState<CocinaReceta | null>(null);
 
   // TODOS los víveres del inventario general (categoría VÍVERES), sin importar el almacén.
   useEffect(() => { listViveresGlobal(almacen).then(setViveres).catch(() => setViveres([])); }, [almacen]);
@@ -655,8 +771,41 @@ function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, me
           </div>
         )}
 
-        {/* Víveres: TODOS los del inventario (categoría VÍVERES), sin importar el almacén.
+        {/* Víveres: TODOS los del inventario general (categoría VÍVERES), sin importar el almacén.
             Se eligen con checkboxes; al tildar aparece la cantidad. */}
+        {!resguardo && recetas.length > 0 && (
+          <div className="form-row">
+            <label>📖 Receta (opcional)</label>
+            {recetaElegida ? (
+              <div className="coc-rec-selected">
+                <div className="coc-rec-sel-thumb">
+                  {recetaElegida.foto_path && portadas[recetaElegida.foto_path] ? (
+                    <img src={portadas[recetaElegida.foto_path]} alt={recetaElegida.nombre} />
+                  ) : (
+                    <span aria-hidden="true">🍽</span>
+                  )}
+                </div>
+                <div className="coc-rec-sel-body">
+                  <div className="coc-rec-sel-name">{recetaElegida.nombre}</div>
+                  <div className="coc-rec-sel-meta">{(recetaElegida.items ?? []).length} artículo(s) · cantidades vacías</div>
+                </div>
+                <div className="coc-rec-sel-acts">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectorRecetaOpen(true)}>Cambiar</button>
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecetaElegida(null)} title="Quitar receta">✕</button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" className="coc-rec-launcher" onClick={() => setSelectorRecetaOpen(true)}>
+                <span className="coc-rec-launcher-ic" aria-hidden="true">📖</span>
+                <span className="coc-rec-launcher-body">
+                  <strong>Elegir receta del catálogo ({recetas.length})</strong>
+                  <small>Precarga los víveres habituales con cantidad vacía</small>
+                </span>
+                <span className="coc-rec-launcher-go" aria-hidden="true">→</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="form-row">
           <label>{resguardo ? 'Productos consumidos por día' : 'Víveres consumidos'} <span className="muted" style={{ fontWeight: 400 }}>(de este centro · agrupados por categoría · {num(viveres.length)} productos{cats.length ? ` · ${num(filtrados.length)} en el filtro` : ''}{nSel > 0 ? ` · ${num(nSel)} elegido(s)` : ''})</span></label>
           <input className="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar por nombre o SKU…" style={{ marginBottom: '.5rem' }} />
@@ -749,6 +898,38 @@ function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, me
             sinFotosTexto="Esta comida no tiene fotos." />
         )}
       </form>
+      {selectorRecetaOpen && (
+        <RecetasCatalogoModal
+          recetas={recetas}
+          portadas={portadas}
+          viveres={viveres.map((v) => ({ ...v.producto, stock: v.stock }))}
+          canWrite={false}
+          soloSeleccion
+          filtroTipoInicial={tipo}
+          onClose={() => setSelectorRecetaOpen(false)}
+          onUsarReceta={(r) => {
+            setSelectorRecetaOpen(false);
+            setRecetaElegida(r);
+            if (r.tipo_sugerido && !esEdicion && !resguardo) setTipo(r.tipo_sugerido);
+            const next: Record<string, string> = {};
+            const sinStock: string[] = [];
+            for (const it of r.items ?? []) {
+              const v = mapV.get(it.producto_id);
+              if (v && esSeleccionable(v.stock, esEdicion && cantidadPrevia.has(it.producto_id))) {
+                next[it.producto_id] = '';
+              } else {
+                sinStock.push(it.nombre);
+              }
+            }
+            setSel(next);
+            if (sinStock.length) {
+              toast(`Receta «${r.nombre}» aplicada · sin stock en este centro: ${sinStock.join(', ')}`, 'warning');
+            } else {
+              toast(`Receta «${r.nombre}» aplicada · ingresa las cantidades`, 'success');
+            }
+          }}
+        />
+      )}
     </Modal>
   );
 }

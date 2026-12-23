@@ -24,11 +24,14 @@ import { toast } from '@/shared/ui/Toast';
 import { Modal } from '@/shared/ui/Modal';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { num, dateTime } from '@/shared/lib/format';
-import type { CocinaComida, TipoComida, Cocina } from '@/shared/lib/types';
+import type { CocinaComida, TipoComida, Cocina, Producto } from '@/shared/lib/types';
 import {
   crearComida, editarComida, eliminarComida, labelTipoComida, listComidas, listCocinasQueSirven,
   listViveresGlobal, esResguardo, type ViverDisponible,
 } from './cocina.repository';
+import { firmarPortadasRecetas, listRecetasCocina, type CocinaReceta } from './cocinaRecetas.repository';
+import { RecetasCatalogoModal } from './RecetasCatalogoModal';
+import { StockMovilModal } from './StockMovilModal';
 import { EMOJI_COMIDA, enlaceWhatsapp, fechaComidaTexto, mensajeComida } from './mensajeComida';
 import { compartirMovimiento, puedeCompartir } from '@/modules/combustible/mensajeMovimiento';
 import { FotosDelMovimiento, SelectorFotos } from '@/modules/combustible/FotosMovimiento';
@@ -69,6 +72,21 @@ export function CocinaMovilView() {
   const turnoComidas = useRef(0);
   const [form, setForm] = useState<{ tipo: TipoComida; comida: CocinaComida | null } | null>(null);
   const [detalleId, setDetalleId] = useState<string | null>(null);
+  const [viveresSel, setViveresSel] = useState<Producto[]>([]);
+  const [recetas, setRecetas] = useState<CocinaReceta[]>([]);
+  const [portadas, setPortadas] = useState<Record<string, string>>({});
+  const [modalRecetas, setModalRecetas] = useState(false);
+  const [modalStock, setModalStock] = useState(false);
+
+  const reloadRecetas = useCallback(async () => {
+    try {
+      const rs = await listRecetasCocina();
+      setRecetas(rs);
+      setPortadas(await firmarPortadasRecetas(rs));
+    } catch {
+      /* si aún no existe la tabla cocina_recetas, no bloquea el módulo */
+    }
+  }, []);
 
   const reloadCocinas = useCallback(async () => {
     const cs = await listCocinasQueSirven();
@@ -110,6 +128,19 @@ export function CocinaMovilView() {
   const cargandoComidas = cocinaLeida !== selId && errorComidas !== selId;
   const detalle = !cargandoComidas && errorComidas !== selId && detalleId ? comidas.find((c) => c.id === detalleId) ?? null : null;
 
+  const reloadViveresSel = useCallback(async (almacenNombre: string | null) => {
+    try {
+      const vs = await listViveresGlobal(almacenNombre);
+      setViveresSel(vs.map((v) => ({ ...v.producto, stock: v.stock })));
+    } catch {
+      setViveresSel([]);
+    }
+  }, []);
+
+  useEffect(() => { void reloadRecetas(); }, [reloadRecetas]);
+  useEffect(() => { void reloadViveresSel(sel?.almacenNombre ?? null); }, [sel?.almacenNombre, reloadViveresSel]);
+  useRealtime(['cocina_recetas'], () => { void reloadRecetas(); });
+
   return (
     <div className="surtidor">
       <header className="surt-head">
@@ -117,7 +148,19 @@ export function CocinaMovilView() {
           <h1>{esResguardoSel ? '🏬 Resguardo' : '🍳 Comidas'}</h1>
           <div className="muted" style={{ fontSize: '.85rem' }}><NombreUsuario nombre={actorName} correo={actor} /></div>
         </div>
-        {!esCocinero && <Link to="/app/cocina?completo=1" className="btn btn-ghost">🖥 Módulo completo</Link>}
+        <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {sel && (
+            <>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModalStock(true)} title="Consultar stock y reportar por WhatsApp">
+                📦 Stock
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModalRecetas(true)} title="Catálogo de recetas compartidas">
+                📖 Recetas{recetas.length ? ` (${recetas.length})` : ''}
+              </button>
+            </>
+          )}
+          {!esCocinero && <Link to="/app/cocina?completo=1" className="btn btn-ghost">🖥 Módulo completo</Link>}
+        </div>
       </header>
       <AtajosTelefono actual={RUTA_COCINA_TELEFONO} />
 
@@ -186,6 +229,7 @@ export function CocinaMovilView() {
         <FormularioComida key={`${sel.cocina.id}-${form.tipo}-${form.comida?.id ?? 'nueva'}`}
           tipoInicial={form.tipo} comida={form.comida} cocinaId={sel.cocina.id} cocinaNombre={sel.cocina.nombre}
           almacen={sel.almacenNombre} actor={actor} actorName={actorName} resguardo={esResguardoSel}
+          recetas={recetas} portadas={portadas}
           onCancel={() => setForm(null)}
           onSaved={async (id) => { setForm(null); await reloadComidas(sel.cocina.id).catch(() => {}); setDetalleId(id); }} />
       )}
@@ -234,14 +278,38 @@ export function CocinaMovilView() {
           onEditar={() => { setDetalleId(null); setForm({ tipo: detalle.tipo_comida, comida: detalle }); }}
           onBorrada={async () => { setDetalleId(null); await reloadComidas(sel.cocina.id).catch(() => {}); }} />
       )}
+
+      {modalRecetas && sel && (
+        <RecetasCatalogoModal
+          recetas={recetas}
+          portadas={portadas}
+          viveres={viveresSel}
+          canWrite={canWrite}
+          actor={actor}
+          actorName={actorName}
+          grande
+          onClose={() => setModalRecetas(false)}
+          onChanged={reloadRecetas}
+        />
+      )}
+
+      {modalStock && sel && (
+        <StockMovilModal
+          viveres={viveresSel}
+          actor={actor}
+          actorName={actorName}
+          onClose={() => setModalStock(false)}
+        />
+      )}
     </div>
   );
 }
 
 /* ───────────── Formulario: personas, consumo, fecha y fotos ───────────── */
-function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen, actor, actorName, resguardo, onCancel, onSaved }: {
+function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen, actor, actorName, resguardo, recetas, portadas, onCancel, onSaved }: {
   tipoInicial: TipoComida; comida: CocinaComida | null; cocinaId: string; cocinaNombre: string; almacen: string | null;
-  actor: string; actorName: string | null; resguardo?: boolean; onCancel: () => void; onSaved: (comidaId: string) => Promise<void>;
+  actor: string; actorName: string | null; resguardo?: boolean; recetas: CocinaReceta[]; portadas: Record<string, string>;
+  onCancel: () => void; onSaved: (comidaId: string) => Promise<void>;
 }) {
   const hoy = hoyVE();
   const [tipo, setTipo] = useState<TipoComida>(tipoInicial);
@@ -257,6 +325,8 @@ function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen
   const [guardando, setGuardando] = useState(false);
   const [etapa, setEtapa] = useState<'comida' | 'fotos'>('comida');
   const [error, setError] = useState<string | null>(null);
+  const [selectorRecetaOpen, setSelectorRecetaOpen] = useState(false);
+  const [recetaElegida, setRecetaElegida] = useState<CocinaReceta | null>(null);
 
   useEffect(() => { listViveresGlobal(almacen).then(setViveres).catch(() => setViveres([])); }, [almacen]);
   // Si en la PC dan de baja (o alta) un víver, el buscador del teléfono lo refleja al instante.
@@ -287,6 +357,28 @@ function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen
   function agregar(id: string) { setItems((xs) => [...xs, { id, cant: '' }]); setBuscar(''); }
   function setCant(id: string, cant: string) { setItems((xs) => xs.map((x) => (x.id === id ? { ...x, cant } : x))); }
   function quitar(id: string) { setItems((xs) => xs.filter((x) => x.id !== id)); }
+
+  function aplicarReceta(r: CocinaReceta) {
+    setSelectorRecetaOpen(false);
+    setRecetaElegida(r);
+    if (r.tipo_sugerido && !comida && !resguardo) setTipo(r.tipo_sugerido);
+    const next: { id: string; cant: string }[] = [];
+    const sinStock: string[] = [];
+    for (const it of r.items ?? []) {
+      const v = mapV.get(it.producto_id);
+      if (v && esSeleccionable(v.stock, cantidadPrevia.has(it.producto_id))) {
+        next.push({ id: it.producto_id, cant: '' });
+      } else {
+        sinStock.push(it.nombre);
+      }
+    }
+    setItems(next);
+    if (sinStock.length) {
+      toast(`Receta «${r.nombre}» aplicada · sin stock en este centro: ${sinStock.join(', ')}`, 'warning');
+    } else {
+      toast(`Receta «${r.nombre}» aplicada · ingresa las cantidades`, 'success');
+    }
+  }
 
   async function guardar(e: FormEvent) {
     e.preventDefault(); setError(null);
@@ -372,6 +464,40 @@ function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen
         </div>
       )}
 
+      {!resguardo && recetas.length > 0 && (
+        <div className="surt-campo">
+          <label>📖 Receta (opcional)</label>
+          {recetaElegida ? (
+            <div className="coc-rec-selected">
+              <div className="coc-rec-sel-thumb">
+                {recetaElegida.foto_path && portadas[recetaElegida.foto_path] ? (
+                  <img src={portadas[recetaElegida.foto_path]} alt={recetaElegida.nombre} />
+                ) : (
+                  <span aria-hidden="true">🍽</span>
+                )}
+              </div>
+              <div className="coc-rec-sel-body">
+                <div className="coc-rec-sel-name">{recetaElegida.nombre}</div>
+                <div className="coc-rec-sel-meta">{(recetaElegida.items ?? []).length} artículo(s) · cantidades vacías</div>
+              </div>
+              <div className="coc-rec-sel-acts">
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setSelectorRecetaOpen(true)}>Cambiar</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRecetaElegida(null)} title="Quitar receta">✕</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="coc-rec-launcher" onClick={() => setSelectorRecetaOpen(true)}>
+              <span className="coc-rec-launcher-ic" aria-hidden="true">📖</span>
+              <span className="coc-rec-launcher-body">
+                <strong>Elegir receta del catálogo ({recetas.length})</strong>
+                <small>Precarga los víveres habituales con cantidad vacía</small>
+              </span>
+              <span className="coc-rec-launcher-go" aria-hidden="true">→</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="surt-campo">
         <label htmlFor="com-buscar">{resguardo ? `📦 Productos consumidos por día (${items.length})` : `📦 Consumo (${items.length})`}</label>
         <input id="com-buscar" className="input surt-input" value={buscar} onChange={(e) => setBuscar(e.target.value)}
@@ -433,6 +559,20 @@ function FormularioComida({ tipoInicial, comida, cocinaId, cocinaNombre, almacen
           : `✔ ${comida ? 'Guardar cambios' : (resguardo ? 'Registrar salida' : `Registrar ${labelTipoComida(tipo).toLowerCase()}`)}`}
       </button>
       <button type="button" className="btn btn-ghost btn-grande" onClick={onCancel} disabled={guardando}>Cancelar</button>
+
+      {selectorRecetaOpen && (
+        <RecetasCatalogoModal
+          recetas={recetas}
+          portadas={portadas}
+          viveres={viveres.map((v) => ({ ...v.producto, stock: v.stock }))}
+          canWrite={false}
+          grande
+          soloSeleccion
+          filtroTipoInicial={tipo}
+          onClose={() => setSelectorRecetaOpen(false)}
+          onUsarReceta={aplicarReceta}
+        />
+      )}
     </form>
   );
 }
