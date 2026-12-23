@@ -35,7 +35,6 @@ import {
   describirEvento, explicarSobrante, productosAjustados, separarMovidos,
   type DiferenciaViver, type SalidaFueraDelCiclo,
 } from './mercadoComparar';
-import { alternarVista, vistaEncendida, TARJETAS_VISTA, type LlaveVista, type Vista } from './vistaMercado';
 import { explicarCifra, type ClaveCifra, type DatosCifra } from './explicacionCifra';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import {
@@ -882,37 +881,9 @@ export function MercadoPanel({
   );
 }
 
-/** Un número de la ecuación del ciclo, con su rótulo debajo. */
-function Cifra({ clave, rotulo, valor, nota, color, fuerte, onVer }: {
-  clave: ClaveCifra; rotulo: string; valor: string; nota?: string; color?: string; fuerte?: boolean;
-  onVer: (c: ClaveCifra) => void;
-}) {
-  return (
-    <button type="button" className="card" onClick={() => onVer(clave)}
-      title={`Ver de dónde sale ${rotulo.replace(/^[+−±=]\s*/, '')}`}
-      style={{
-        margin: 0, padding: '.6rem .8rem', background: 'var(--bg-2)', cursor: 'pointer',
-        textAlign: 'left', font: 'inherit',
-        borderColor: fuerte ? 'var(--primary, #ff8a00)' : 'var(--border)',
-        display: 'flex', flexDirection: 'column', gap: '.12rem',
-      }}>
-      {/* El rótulo primero y en mayúsculas: es lo que dice de qué es el número,
-          y con siete tarjetas seguidas leer la cifra sin saber qué mide no sirve. */}
-      <div className="muted" style={{ fontSize: '.68rem', letterSpacing: '.06em', textTransform: 'uppercase' }}>{rotulo}</div>
-      {/* Cifras tabulares (.mono) para que los dígitos se alineen entre tarjetas
-          y entre mercados, cuando se comparan dos cortes uno debajo del otro. */}
-      <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, lineHeight: 1.15, color }}>{valor}</div>
-      {/* Qué es, en palabras. Contestaba «¿y esto de dónde sale?» por mensaje una
-          vez por ciclo; ahora lo dice la tarjeta, y el detalle está a un toque. */}
-      {nota && <div className="dim" style={{ fontSize: '.7rem' }}>{nota}</div>}
-    </button>
-  );
-}
+function conSigno(n: number): string { return n > 0 ? `+${num(n)}` : n < 0 ? `−${num(Math.abs(n))}` : '0'; }
 
-/**
- * Una tarjeta del bloque de movimientos. Igual que `Cifra` pero sin toque: su
- * número ya ES el detalle —cambia con el filtro— así que no hay nada que abrir.
- */
+/** Tarjeta de movimientos. Su valor responde al filtro actual. */
 function CifraKardex({ rotulo, valor, nota, color, fuerte }: {
   rotulo: string; valor: string; nota?: string; color?: string; fuerte?: boolean;
 }) {
