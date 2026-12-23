@@ -21,3 +21,9 @@ export function lineasBinanceWhatsapp(datos: Record<string, string> = {}, soloSe
   }
   return lineas;
 }
+
+export function pagoSoloDivisaOBinance(metodos: readonly { metodo: string }[] | null | undefined): boolean {
+  return Boolean(metodos?.length && metodos.every(
+    ({ metodo }) => metodo === 'divisas_efectivo' || metodo === 'binance_usdt' || metodo === 'zelle',
+  ));
+}

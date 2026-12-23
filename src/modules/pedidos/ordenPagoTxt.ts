@@ -1,4 +1,4 @@
-import { lineasBinanceWhatsapp } from '@/shared/lib/binanceWhatsapp';
+import { lineasBinanceWhatsapp, pagoSoloDivisaOBinance } from '@/shared/lib/binanceWhatsapp';
 import { lineasAnticipoWhatsapp } from './formatoAnticipo';
 /* ============================================================
    MGG · Compras · Mensaje de WhatsApp de una orden para pagar
@@ -277,6 +277,7 @@ export function textoOrdenPago(
 ): string {
   const version: VersionWhatsappPago = opts?.version ?? 'larga';
   const esCorta = version === 'corta';
+  const soloDivisa = pagoSoloDivisaOBinance(orden.metodo_pago);
   const mon = (orden.moneda ?? 'USD').toUpperCase() === 'BS' ? 'Bs' : '$';
   const detalle = detalleTxt(orden);
   const nota = (orden.notas ?? '').trim();
@@ -322,11 +323,11 @@ export function textoOrdenPago(
       ? 'tasa'
       : 'tasa BCV';
   // Las cotizaciones y cuál escogió el analista (solo en versión larga).
-  if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot));
+  if (!esCorta) L.push(...lineasCotizaciones(opts?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot, soloDivisa));
   else L.push('');
 
   const conBs = (valUsd: number) => {
-    if (tNum > 0 && mon !== 'Bs') {
+    if (!soloDivisa && tNum > 0 && mon !== 'Bs') {
       return ` · ${montoTxt((Number(valUsd) || 0) * tNum, 'Bs')}`;
     }
     return '';
@@ -359,7 +360,7 @@ export function textoOrdenPago(
         ? enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*')
         : enBsRaw.replace('💱 *En Bs:*', '💱 *Monto en Bs:*').replace('(tasa ', '(tasa BCV '))
     : enBsRaw;
-  if (enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
+  if (!soloDivisa && enBs && (esCuentaCredito(orden) || (orden.metodo_pago?.length ?? 0) <= 1)) L.push(enBs);
   // Quién entrega (04-11-2026): solo en versión larga.
   if (!esCorta && orden.entrega_modalidad) L.push(`🚚 *Entrega:* ${etiquetaEntregaTxt(orden.entrega_modalidad)}`);
   // En cuentas a crédito el método es opcional (se paga por abonos en Tesorería): sale solo
@@ -403,6 +404,7 @@ export function lineasCotizaciones(
   monedaOrden: string | null | undefined,
   tasaBs?: number | null,
   tasaEtiqueta?: string,
+  soloDivisa = false,
 ): string[] {
   if (!cotizaciones.length) return [];
   const enBs = (monedaOrden ?? 'USD').toUpperCase() === 'BS';
@@ -410,13 +412,13 @@ export function lineasCotizaciones(
   const montos = (n: number) => {
     const usd = enBs ? (tasa ? n / tasa : null) : n;
     const bs = enBs ? n : (tasa ? n * tasa : null);
-    return [usd != null ? montoTxt(usd, '$') : null, bs != null ? montoTxt(bs, 'Bs') : null].filter(Boolean).join(' · ');
+    return [usd != null ? montoTxt(usd, '$') : null, bs != null && (!soloDivisa || usd == null) ? montoTxt(bs, 'Bs') : null].filter(Boolean).join(' · ');
   };
   const L: string[] = ['', `📊 *COTIZACIONES (${cotizaciones.length}):*`];
   cotizaciones.forEach((c, i) => {
     L.push(`• *Cotización ${i + 1}:* ${c.proveedor || '—'} · ${montos(c.monto)}${c.elegida ? ' ✅' : ''}`);
   });
-  if (tasa && tasaEtiqueta) {
+  if (!soloDivisa && tasa && tasaEtiqueta) {
     L.push(`💱 *${tasaEtiqueta}:* ${tasaTxt(tasa)}`);
   }
   const i = cotizaciones.findIndex((c) => c.elegida);
@@ -456,7 +458,7 @@ export function textoOrdenAprobacion(
   if (orden.condiciones_pago) L.push(`📋 *Condición:* ${labelCondicionPago(orden.condiciones_pago)}`);
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
-  L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot));
+  L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot, pagoSoloDivisaOBinance(orden.metodo_pago)));
   L.push(`💵 *Total:* ${montoTxt(orden.total, mon)}`);
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n');

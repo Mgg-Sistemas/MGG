@@ -1,7 +1,7 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "6072fb2c199794abdc9a3278ed67550637b0738f",
+  "commit": "16f99592610fb298cc50f2e90583dde93f716f67",
   "assets": {
-    "src/shared/lib/binanceWhatsapp.ts": "33741750f61056946e72f624e198ca16ff754ca8"
+    "src/shared/lib/binanceWhatsapp.ts": "3a0b5d23b989de924ec9e3196e6edcff295eaca7"
   }
 }
