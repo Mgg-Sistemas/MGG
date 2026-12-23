@@ -691,7 +691,7 @@ it.each(['binance_usdt', 'divisas_efectivo'])('omite el equivalente en bolívare
           tipo, estado, total: 100, abonado_total: estado === 'cuenta_abierta' ? 25 : 0,
           metodo_pago: [{ metodo, moneda: 'USD', monto: 0, datos: {} }],
         } as Partial<Orden>;
-        const mensaje = textoOrdenPago({ ...base, ...orden } as Orden, 'PROVEEDOR', undefined, { tasaBs: 40, version, cotizaciones: [{ proveedor: 'PROVEEDOR', monto: 100 }] });
+        const mensaje = textoOrdenPago({ ...base, ...orden } as Orden, 'PROVEEDOR', undefined, { tasaBs: 40, version, cotizaciones: [{ proveedor: 'PROVEEDOR', monto: 100, elegida: true }] });
         expect(mensaje).toContain('*Total:* $100,00');
         expect(mensaje).not.toMatch(/Bs 4\.000,00|Bs 3\.000,00|Bs 1\.000,00/);
       }
