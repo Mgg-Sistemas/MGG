@@ -6,9 +6,10 @@
    ============================================================ */
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Fragment, useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { RUTA_COCINA_TELEFONO } from '@/modules/usuarios/permisos.repository';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
+import { MenuAcciones } from '@/shared/ui/MenuAcciones';
 import { SearchSelect } from '@/shared/ui/SearchSelect';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { toast } from '@/shared/ui/Toast';
@@ -34,7 +35,7 @@ import {
 } from './cocina.repository';
 import { totalesDeViveres, salidasDeInventario, ETIQUETA_CLASE, type FilaViver } from './movimientoViveres';
 // descargarReporteCocinaPdf se importa dinámicamente (al generar) para no cargar jsPDF al abrir.
-import { crearAlertaMercado, listAlertasMercadoPendientes } from './alertasMercado.repository';
+import { crearAlertaMercado, listAlertasMercadoPendientes, type AlertaMercado } from './alertasMercado.repository';
 import {
   listMercados, resumenMercado, iniciarMercado,
   type MercadoCocina, type ResumenMercado,
@@ -372,6 +373,7 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
   recetas: CocinaReceta[]; portadas: Record<string, string>; onReloadRecetas: () => Promise<void>;
   onBack: () => void;
 }) {
+  const navigate = useNavigate();
   const cocinaId = info.cocina.id;
   const almacen = info.almacenNombre;
   const resguardo = esResguardo(info.cocina);
@@ -379,18 +381,27 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
   const [comidas, setComidas] = useState<CocinaComida[]>([]);
   const [, setLoading] = useState(true);   // se carga en segundo plano (para PDF y edición); el mercado tiene su propio loading
   const [modal, setModal] = useState<'none' | 'add' | 'resumen'>('none');
+  const [tipoNuevoModal, setTipoNuevoModal] = useState<TipoComida | null>(null);
   const [editComida, setEditComida] = useState<CocinaComida | null>(null);
   const [delComida, setDelComida] = useState<CocinaComida | null>(null);
   const [alertando, setAlertando] = useState(false);
+  const [alertasPendientes, setAlertasPendientes] = useState<AlertaMercado[]>([]);
   const [histOpen, setHistOpen] = useState(false);
   const [recetasOpen, setRecetasOpen] = useState(false);
   const [viveresCentro, setViveresCentro] = useState<Producto[]>([]);
   const [reportesStock, setReportesStock] = useState<ReporteStockDiferencia[]>([]);
+  const [tabActivo, setTabActivo] = useState<'comidas' | 'existencias' | 'kardex' | 'distribucion'>('existencias');
+  const [soloDif, setSoloDif] = useState(false);
 
   const reloadReportesStock = useCallback(async () => {
     try { setReportesStock(await listReportesStockPendientes(cocinaId)); }
     catch { /* tabla cocina_reportes_stock puede no existir aún */ }
   }, [cocinaId]);
+
+  const reloadAlertas = useCallback(async () => {
+    try { setAlertasPendientes(await listAlertasMercadoPendientes()); }
+    catch { setAlertasPendientes([]); }
+  }, []);
 
   // Alerta "a restablecer el mercado": avisa a Pedidos/Compras que hay que reponer víveres.
   async function enviarAlertaMercado() {
@@ -401,6 +412,7 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
       await crearAlertaMercado({ actor });
       notify('🛒 La cocina solicitó RESTABLECER EL MERCADO — montar el pedido', 'warning', { link: '#/app/pedidos' });
       toast('Alerta enviada a Pedidos/Compras', 'success');
+      await reloadAlertas();
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo enviar la alerta', 'error');
     } finally { setAlertando(false); }
@@ -452,7 +464,7 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
     catch (e) { toast(e instanceof Error ? e.message : 'No se pudo cargar', 'error'); }
     finally { setLoading(false); }
   }, [cocinaId]);
-  useEffect(() => { void reload(); void loadMercado(); void reloadReportesStock(); }, [reload, loadMercado, reloadReportesStock]);
+  useEffect(() => { void reload(); void loadMercado(); void reloadReportesStock(); void reloadAlertas(); }, [reload, loadMercado, reloadReportesStock, reloadAlertas]);
   useEffect(() => {
     if (!recetasOpen) return;
     listViveresGlobal(almacen)
@@ -481,35 +493,242 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
     finally { setIniciando(false); }
   }
 
+  const hoyStr = hoyISO();
+  const comidasHoy = useMemo(
+    () => comidas.filter((c) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(c.at)) === hoyStr),
+    [comidas, hoyStr],
+  );
+  const platosHoy = useMemo(() => comidasHoy.reduce((a, m) => a + (Number(m.platos) || 0), 0), [comidasHoy]);
+  const valorHoy = useMemo(() => comidasHoy.reduce((a, m) => a + (Number(m.valor_total) || 0), 0), [comidasHoy]);
+  const serviciosHoy = useMemo(() => new Set(comidasHoy.map((m) => m.tipo_comida)).size, [comidasHoy]);
+  const difCount = resumen?.diferencias.length ?? 0;
+
   return (
     <div>
-      <button className="btn btn-ghost btn-sm" onClick={onBack} style={{ marginBottom: '.5rem' }}>← Volver a cocinas</button>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.3rem' }}>
-        <h1 style={{ margin: 0 }}>{resguardo ? '🏬' : '🍳'} {info.cocina.nombre}</h1>
-        {resguardo && <span className="badge" style={{ color: 'var(--info)' }}>Resguardo</span>}
-      </div>
-      <p className="hint muted" style={{ marginTop: 0 }}>
-        {resguardo
-          ? <>Almacena y distribuye a las cocinas desde <strong>{almacen ?? '— sin almacén vinculado —'}</strong>{info.sede ? <> ({info.sede})</> : null}. Registra consumos de víveres y reparte con «Distribución a otra cocina / resguardo».</>
-          : <>Toma precios y descuenta stock del almacén <strong>{almacen ?? '— sin almacén vinculado —'}</strong>.</>}
-      </p>
-      {!almacen && <div className="card" style={{ borderColor: 'var(--warning)', marginBottom: '.5rem' }}>{resguardo ? 'Este resguardo' : 'Esta cocina'} no tiene un almacén vinculado. Volvé y editálo para asignarle uno.</div>}
+      <button className="btn btn-ghost btn-sm" onClick={onBack} style={{ marginBottom: '.6rem' }}>← Volver a cocinas</button>
 
-      <div className="filterbar" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '.5rem' }}>
-        <div style={{ display: 'flex', gap: '.5rem', flexWrap: 'wrap' }}>
-          <button className="btn btn-ghost" onClick={() => setModal('resumen')}>📊 Resumen detallado</button>
-          <button className="btn btn-ghost" onClick={() => void import('./cocinaPdf').then(({ descargarReporteCocinaPdf }) => descargarReporteCocinaPdf(comidas, 'Todas las comidas registradas')).catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error'))} disabled={!comidas.length}>↓ Reporte PDF</button>
-          <button className="btn btn-ghost" onClick={() => setRecetasOpen(true)} title="Catálogo de recetas compartidas">📖 Recetas{recetas.length ? ` (${recetas.length})` : ''}</button>
-          <button className="btn btn-ghost" onClick={() => setHistOpen(true)} title="Mercados cerrados: ver, reportes, reabrir">🔒 Mercados cerrados</button>
+      {/* Cabecera estilo Mesa de Control (GT) adaptada a multicocina */}
+      <header className="coc-head coc-anim-1">
+        <div>
+          <div className="coc-eyebrow">
+            <span className="coc-live-dot" aria-hidden="true" />
+            {mercado ? (
+              <>
+                <span>Mercado #{mercado.numero}</span>
+                <span>·</span>
+                <span>Día {resumen?.dia ?? info.mercado?.dia ?? 1} (cierre manual)</span>
+              </>
+            ) : (
+              <span>Sin ciclo activo</span>
+            )}
+            <span>·</span>
+            <span>{almacen ?? 'Sin almacén'}</span>
+            {resguardo && <><span>·</span><span>Resguardo</span></>}
+          </div>
+          <h1 className="coc-title">{resguardo ? '🏬' : '🍳'} {info.cocina.nombre}</h1>
+          <p className="coc-sub">
+            {mercado && <span className="coc-ctx-chip">Desde {fmtDiaCorto(mercado.fecha_inicio)}</span>}
+            <span>
+              {resguardo
+                ? `Almacena, distribuye y registra consumos desde ${almacen ?? '— sin almacén —'}${info.sede ? ` (${info.sede})` : ''}.`
+                : 'Control de comidas, existencias, movimientos del ciclo y costo por plato.'}
+            </span>
+            {!canWrite && <span className="coc-st coc-st-info">Solo consulta</span>}
+          </p>
+        </div>
+
+        <div className="coc-head-acts">
+          <MenuAcciones
+            label="Reportes"
+            icon="📊"
+            alinear="right"
+            variant="outline"
+            items={[
+              { id: 'resumen', label: 'Resumen detallado', icon: '📊', onClick: () => setModal('resumen') },
+              {
+                id: 'pdf',
+                label: 'PDF de comidas registradas',
+                icon: '↓',
+                disabled: !comidas.length,
+                onClick: () => void import('./cocinaPdf').then(({ descargarReporteCocinaPdf }) => descargarReporteCocinaPdf(comidas, `${info.cocina.nombre} · Comidas registradas`)).catch((e) => toast(e instanceof Error ? e.message : 'No se pudo generar el PDF', 'error')),
+              },
+              { id: 'historico', label: 'Mercados cerrados', icon: '🔒', onClick: () => setHistOpen(true) },
+            ]}
+          />
+          <MenuAcciones
+            label="Gestión"
+            icon="⚙"
+            alinear="right"
+            variant="outline"
+            items={[
+              { id: 'recetas', label: `Recetas${recetas.length ? ` (${recetas.length})` : ''}`, icon: '📖', onClick: () => setRecetasOpen(true) },
+              ...(canWrite ? [{ id: 'alerta', label: alertando ? 'Enviando solicitud…' : 'Solicitar reposición a Compras', icon: '🛒', disabled: alertando, onClick: () => void enviarAlertaMercado() }] : []),
+              { id: 'movil', label: 'Ir a vista teléfono', icon: '📱', onClick: () => navigate('/app/cocina/telefono') },
+            ]}
+          />
           {canWrite && (
-            <button className="btn btn-ghost" style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}
-              onClick={enviarAlertaMercado} disabled={alertando} title="Avisar a Pedidos/Compras que hay que reponer víveres">
-              🔔 Alerta a restablecer
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => { setTipoNuevoModal(null); setModal('add'); }}
+            >
+              {resguardo ? '＋ Registrar salida' : '+ Registrar comida'}
             </button>
           )}
         </div>
-        {canWrite && <button className="btn btn-primary" onClick={() => setModal('add')}>{resguardo ? '＋ Registrar salida' : '＋ Añadir movimiento'}</button>}
-      </div>
+      </header>
+
+      {!almacen && (
+        <div className="card" style={{ borderColor: 'var(--warning)', marginBottom: '1rem' }}>
+          {resguardo ? 'Este resguardo' : 'Esta cocina'} no tiene un almacén vinculado. Volvé y editálo para asignarle uno.
+        </div>
+      )}
+
+      {/* Banda 1 · Comidas de hoy + Integración con otros módulos */}
+      <section className="coc-top-bento coc-anim-2">
+        <div className="coc-box">
+          <div className="coc-kicker-row">
+            <span className="coc-kicker">{resguardo ? `Salidas de hoy · ${fmtDiaCorto(hoyStr)}` : `Comidas de hoy · ${fmtDiaCorto(hoyStr)}`}</span>
+            <span className="muted" style={{ fontSize: '.76rem' }}>
+              <strong style={{ color: 'var(--text)' }}>{money(valorHoy)}</strong> hoy · prom.{' '}
+              <strong style={{ color: 'var(--text)' }}>{platosHoy > 0 ? money(valorHoy / platosHoy) : '—'}</strong> / plato
+            </span>
+          </div>
+          <div className="coc-hoy-head">
+            <div className="coc-hoy-big">
+              <span className="coc-hoy-num">{num(resguardo ? comidasHoy.length : platosHoy)}</span>
+              <span className="coc-hoy-unit">{resguardo ? 'salidas registradas' : 'platos servidos'}</span>
+            </div>
+            {!resguardo && (
+              <span className={`coc-st ${serviciosHoy >= 3 ? 'coc-st-ok' : serviciosHoy > 0 ? 'coc-st-info' : 'coc-st-muted'}`}>
+                {serviciosHoy >= 3
+                  ? '✓ 3 de 3 servicios registrados'
+                  : serviciosHoy > 0
+                    ? `${serviciosHoy} de 3 servicios registrados`
+                    : 'Sin registros hoy'}
+              </span>
+            )}
+          </div>
+          <div className="coc-slots">
+            {TIPOS_COMIDA.map((t) => {
+              const m = comidasHoy.find((x) => x.tipo_comida === t.value);
+              if (!m) {
+                return (
+                  <button
+                    key={t.value}
+                    type="button"
+                    className="coc-slot empty"
+                    onClick={() => { if (canWrite) { setTipoNuevoModal(t.value); setModal('add'); } }}
+                    disabled={!canWrite}
+                  >
+                    <div className="coc-slot-top">
+                      <span>{t.icon} {t.label}</span>
+                      <span className="coc-st coc-st-muted">Sin registrar</span>
+                    </div>
+                    <div className="coc-slot-val" style={{ color: 'var(--text-muted)' }}>
+                      {canWrite ? '+ Registrar' : 'Pendiente'}
+                    </div>
+                    <div className="coc-slot-sub">Pendiente de registro hoy</div>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={t.value}
+                  type="button"
+                  className="coc-slot done"
+                  onClick={() => setEditComida(m)}
+                >
+                  <div className="coc-slot-top">
+                    <span>{t.icon} {t.label}</span>
+                    <span className="coc-st coc-st-ok">✓ Registrada</span>
+                  </div>
+                  <div className="coc-slot-val">
+                    {num(m.platos)} <span style={{ fontSize: '.74rem', fontWeight: 600, color: 'var(--text-muted)' }}>platos</span>
+                  </div>
+                  <div className="coc-slot-sub">
+                    {money(Number(m.valor_total))} · {m.items?.length ?? 0} víver(es)
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="coc-box">
+          <div className="coc-kicker-row">
+            <span className="coc-kicker">Integración con otros módulos</span>
+            <span className="muted" style={{ fontSize: '.72rem' }}>En tiempo real</span>
+          </div>
+          <div className="coc-eco-list">
+            <div className="coc-eco-row">
+              <div className="coc-eco-ic">🛒</div>
+              <div className="coc-eco-body">
+                <div className="coc-eco-name">
+                  Compras · Pedidos
+                  {alertasPendientes.length > 0 && (
+                    <span className="coc-st coc-st-warn">Solicitud activa ({alertasPendientes.length})</span>
+                  )}
+                </div>
+                <div className="coc-eco-desc">
+                  {alertasPendientes.length > 0
+                    ? `Enviada el ${dateTime(alertasPendientes[0].creada_en)} · en espera de atención`
+                    : 'Sin solicitudes pendientes en Compras'}
+                </div>
+              </div>
+              {canWrite && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => void enviarAlertaMercado()} disabled={alertando}>
+                  {alertando ? 'Enviando…' : alertasPendientes.length > 0 ? 'Nueva' : 'Solicitar'}
+                </button>
+              )}
+            </div>
+
+            <div className="coc-eco-row">
+              <div className="coc-eco-ic">📦</div>
+              <div className="coc-eco-body">
+                <div className="coc-eco-name">
+                  Inventario General
+                  {mercado && (
+                    <span className={`coc-st ${difCount > 0 ? 'coc-st-danger' : 'coc-st-ok'}`}>
+                      {difCount > 0 ? `${difCount} dif.` : 'Conciliado'}
+                    </span>
+                  )}
+                </div>
+                <div className="coc-eco-desc">
+                  {difCount > 0
+                    ? 'Existen artículos cuyo saldo difiere del cálculo del ciclo'
+                    : `${num(info.viveres)} artículos activos en ${almacen ?? 'este centro'}`}
+                </div>
+              </div>
+              {mercado && (
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setSoloDif(difCount > 0); setTabActivo('existencias'); }}>
+                  Revisar
+                </button>
+              )}
+            </div>
+
+            <div className="coc-eco-row">
+              <div className="coc-eco-ic">🚨</div>
+              <div className="coc-eco-body">
+                <div className="coc-eco-name">
+                  Reportes de stock · Teléfono
+                  <span className={`coc-st ${reportesStock.length > 0 ? 'coc-st-warn' : 'coc-st-muted'}`}>
+                    {reportesStock.length > 0 ? `${reportesStock.length} pendiente(s)` : 'Al día'}
+                  </span>
+                </div>
+                <div className="coc-eco-desc">
+                  {reportesStock.length > 0
+                    ? `Último: ${reportesStock[0].nombre} (${num(reportesStock[0].stock_sistema)} sist.${reportesStock[0].cantidad_real != null ? ` vs ${num(reportesStock[0].cantidad_real)} real` : ''})`
+                    : `Sin diferencias reportadas desde teléfono para ${info.cocina.nombre}`}
+                </div>
+              </div>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate('/app/cocina/telefono')}>
+                Teléfono
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {reportesStock.length > 0 && (
         <div className="card" style={{ borderColor: 'var(--warning)', marginBottom: '.75rem', display: 'grid', gap: '.45rem' }}>
@@ -580,18 +799,33 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
           <LeyendaMercado />
         </div>
       ) : resumen ? (
-        <MercadoPanel resumen={resumen} mercados={mercados} onElegirMercado={(id) => setVerMercadoId(id)}
-          cocinaNombre={info.cocina.nombre} almacen={almacen} canWrite={canWrite} actor={actor} userEmail={userEmail} resguardo={resguardo}
+        <MercadoPanel
+          resumen={resumen}
+          mercados={mercados}
+          onElegirMercado={(id) => setVerMercadoId(id)}
+          cocinaNombre={info.cocina.nombre}
+          almacen={almacen}
+          canWrite={canWrite}
+          actor={actor}
+          userEmail={userEmail}
+          resguardo={resguardo}
+          comidas={comidas}
+          tab={tabActivo}
+          onTabChange={setTabActivo}
+          soloDif={soloDif}
+          onSoloDifChange={setSoloDif}
           onReload={async () => { await loadMercado({ background: true }); await reload(); }}
-          onEditComida={(c) => setEditComida(c)} onDelComida={(c) => setDelComida(c)} />
+          onEditComida={(c) => setEditComida(c)}
+          onDelComida={(c) => setDelComida(c)}
+        />
       ) : null}
 
       {(modal === 'add' || editComida) && (
         <AnadirMovimientoModal cocinaId={cocinaId} almacen={almacen} actor={actor} actorName={userEmail}
-          comida={editComida} mercado={mercado} resguardo={resguardo}
+          comida={editComida} tipoInicial={tipoNuevoModal} mercado={mercado} resguardo={resguardo}
           recetas={recetas} portadas={portadas}
-          onClose={() => { setModal('none'); setEditComida(null); }}
-          onSaved={async () => { setModal('none'); setEditComida(null); await reload(); await loadMercado({ background: true }); }} />
+          onClose={() => { setModal('none'); setEditComida(null); setTipoNuevoModal(null); }}
+          onSaved={async () => { setModal('none'); setEditComida(null); setTipoNuevoModal(null); await reload(); await loadMercado({ background: true }); }} />
       )}
       {recetasOpen && (
         <RecetasCatalogoModal
@@ -628,15 +862,15 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
 }
 
 /* ───────────── Añadir movimiento (consumo de víveres) ───────────── */
-function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, mercado, resguardo, recetas, portadas, onClose, onSaved }: {
+function AnadirMovimientoModal({ cocinaId, almacen, actor, actorName, comida, tipoInicial, mercado, resguardo, recetas, portadas, onClose, onSaved }: {
   cocinaId: string; almacen: string | null; actor: string; actorName: string | null;
-  comida?: CocinaComida | null; mercado?: MercadoCocina | null; resguardo?: boolean;
+  comida?: CocinaComida | null; tipoInicial?: TipoComida | null; mercado?: MercadoCocina | null; resguardo?: boolean;
   recetas: CocinaReceta[]; portadas: Record<string, string>;
   onClose: () => void; onSaved: () => void;
 }) {
   const esEdicion = !!comida;
   const [viveres, setViveres] = useState<ViverDisponible[]>([]);
-  const [tipo, setTipo] = useState<TipoComida>(comida?.tipo_comida ?? 'almuerzo');
+  const [tipo, setTipo] = useState<TipoComida>(comida?.tipo_comida ?? tipoInicial ?? 'almuerzo');
   const [platos, setPlatos] = useState(comida ? String(comida.platos) : (resguardo ? '1' : ''));
   // Fecha de la comida: por defecto hoy, pero se puede cargar/editar una comida de un día desfasado.
   const [fecha, setFecha] = useState(() => (comida?.at ?? new Date().toISOString()).slice(0, 10));

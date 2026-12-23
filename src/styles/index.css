@@ -12,6 +12,7 @@
 @import './listado.css';
 @import './retenciones-movil.css';
 @import './cocina.css';
+@import './comidas-movil.css';
 
 @tailwind utilities;
 

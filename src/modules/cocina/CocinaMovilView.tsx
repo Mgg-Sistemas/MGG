@@ -40,8 +40,9 @@ import { RUTA_COCINA_TELEFONO } from '@/modules/usuarios/permisos.repository';
 import { AtajosTelefono } from '@/shared/ui/AtajosTelefono';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 
-/** Cuántas comidas se ven en el teléfono. El libro completo está en la PC. */
+/** Cuántas comidas se ven por página en el teléfono. El libro completo está en la PC. */
 export const ULTIMAS_COMIDAS_TELEFONO = 10;
+const HISTORIAL_TELEFONO = 60;
 
 const TIPOS: TipoComida[] = ['desayuno', 'almuerzo', 'cena'];
 const CLAVE_COCINA = 'mgg.cocinaMovil.cocinaId';
@@ -77,6 +78,8 @@ export function CocinaMovilView() {
   const [portadas, setPortadas] = useState<Record<string, string>>({});
   const [modalRecetas, setModalRecetas] = useState(false);
   const [modalStock, setModalStock] = useState(false);
+  const [paginaHist, setPaginaHist] = useState(1);
+  const swipeX = useRef<number | null>(null);
 
   const reloadRecetas = useCallback(async () => {
     try {
@@ -98,9 +101,10 @@ export function CocinaMovilView() {
     const turno = ++turnoComidas.current;
     if (!id) { setComidas([]); setFotos(new Map()); setCocinaLeida(null); return; }
     try {
-      const ultimas = await listComidas({ cocinaId: id, limite: ULTIMAS_COMIDAS_TELEFONO });
+      const ultimas = await listComidas({ cocinaId: id, limite: HISTORIAL_TELEFONO });
       if (turno !== turnoComidas.current) return;
       setComidas(ultimas);
+      setPaginaHist(1);
       setFotos(new Map());
       setErrorComidas(null);
       setCocinaLeida(id);
@@ -141,26 +145,24 @@ export function CocinaMovilView() {
   useEffect(() => { void reloadViveresSel(sel?.almacenNombre ?? null); }, [sel?.almacenNombre, reloadViveresSel]);
   useRealtime(['cocina_recetas'], () => { void reloadRecetas(); });
 
+  const totalPaginas = Math.max(1, Math.ceil(comidas.length / ULTIMAS_COMIDAS_TELEFONO));
+  const paginaActual = Math.min(paginaHist, totalPaginas);
+  const comidasPagina = useMemo(() => {
+    const start = (paginaActual - 1) * ULTIMAS_COMIDAS_TELEFONO;
+    return comidas.slice(start, start + ULTIMAS_COMIDAS_TELEFONO);
+  }, [comidas, paginaActual]);
+
+  const hoy = hoyVE();
+  const hoyComidas = useMemo(() => comidas.filter((c) => diaVE(c.at) === hoy), [comidas, hoy]);
+
   return (
-    <div className="surtidor">
+    <div className="surtidor comidas-movil">
       <header className="surt-head">
         <div>
           <h1>{esResguardoSel ? '🏬 Resguardo' : '🍳 Comidas'}</h1>
           <div className="muted" style={{ fontSize: '.85rem' }}><NombreUsuario nombre={actorName} correo={actor} /></div>
         </div>
-        <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          {sel && (
-            <>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModalStock(true)} title="Consultar stock y reportar por WhatsApp">
-                📦 Stock
-              </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModalRecetas(true)} title="Catálogo de recetas compartidas">
-                📖 Recetas{recetas.length ? ` (${recetas.length})` : ''}
-              </button>
-            </>
-          )}
-          {!esCocinero && <Link to="/app/cocina?completo=1" className="btn btn-ghost">🖥 Módulo completo</Link>}
-        </div>
+        {!esCocinero && <Link to="/app/cocina?completo=1" className="btn btn-ghost">🖥 Módulo completo</Link>}
       </header>
       <AtajosTelefono actual={RUTA_COCINA_TELEFONO} />
 
@@ -199,18 +201,36 @@ export function CocinaMovilView() {
             </button>
           </div>
         ) : (
-          <div className="surt-acciones comidas">
-            {TIPOS.map((t) => (
-              <button key={t} type="button" className={`surt-btn ${t}`} onClick={() => setForm({ tipo: t, comida: null })}>
-                <span className="icono" aria-hidden>{EMOJI_COMIDA[t]}</span>
-                <span className="texto">
-                  <span>{labelTipoComida(t)}</span>
-                  <small>Personas y consumo de {sel.cocina.nombre}</small>
-                </span>
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="surt-rotulo">¿Qué comida vas a cargar?</div>
+            <div className="comida-tipos">
+              {TIPOS.map((t) => {
+                const ya = hoyComidas.find((c) => c.tipo_comida === t);
+                return (
+                  <button key={t} type="button" className={`surt-btn${ya ? ' hecha' : ''}`} onClick={() => setForm({ tipo: t, comida: null })}>
+                    <span className="icono" aria-hidden>{EMOJI_COMIDA[t]}</span>
+                    <span className="texto">
+                      <span>{labelTipoComida(t)}</span>
+                      <small>{ya ? `Ya cargada hoy (${num(ya.platos)} pers.) · agregar otra` : `Personas y consumo de ${sel.cocina.nombre}`}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </>
         )
+      )}
+      {sel && !form && (
+        <div className="comida-accesos">
+          <button type="button" className="btn btn-ghost" onClick={() => setModalRecetas(true)}>
+            <span>📖 Recetas{recetas.length > 0 ? ` (${recetas.length})` : ''}</span>
+            <small>Catálogo compartido</small>
+          </button>
+          <button type="button" className="btn btn-ghost" onClick={() => setModalStock(true)}>
+            <span>📦 Stock · {sel.cocina.nombre}</span>
+            <small>Consultar y avisar</small>
+          </button>
+        </div>
       )}
       {sel && !canWrite && (
         <div className="aviso warning sm" style={{ margin: '.75rem 0' }}>
@@ -235,8 +255,49 @@ export function CocinaMovilView() {
       )}
 
       {sel && (
-        <section className="surt-lista">
-          <h2>{esResguardoSel ? `Últimas ${ULTIMAS_COMIDAS_TELEFONO} salidas · ${sel.cocina.nombre}` : `Últimas ${ULTIMAS_COMIDAS_TELEFONO} comidas · ${sel.cocina.nombre}`}</h2>
+        <section
+          className="surt-lista"
+          onTouchStart={(e) => { swipeX.current = e.touches[0]?.clientX ?? null; }}
+          onTouchEnd={(e) => {
+            if (swipeX.current == null) return;
+            const dx = (e.changedTouches[0]?.clientX ?? swipeX.current) - swipeX.current;
+            swipeX.current = null;
+            if (Math.abs(dx) < 55) return;
+            if (dx < 0 && paginaActual < totalPaginas) setPaginaHist((p) => Math.min(totalPaginas, p + 1));
+            if (dx > 0 && paginaActual > 1) setPaginaHist((p) => Math.max(1, p - 1));
+          }}
+        >
+          <div className="comida-hist-head">
+            <h2 style={{ margin: 0 }}>{esResguardoSel ? `Salidas · ${sel.cocina.nombre}` : `Últimas comidas · ${sel.cocina.nombre}`}</h2>
+            {comidas.length > 0 && (
+              <span className="muted" style={{ fontSize: '.78rem' }}>
+                {comidas.length} {comidas.length === 1 ? 'registro' : 'registros'}
+              </span>
+            )}
+          </div>
+          {totalPaginas > 1 && (
+            <div className="comida-pag-nav comida-pag-top">
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={paginaActual <= 1}
+                onClick={() => setPaginaHist((p) => Math.max(1, p - 1))}
+              >
+                ← Anterior
+              </button>
+              <span className="comida-pag-info">
+                Pág. {paginaActual} de {totalPaginas}
+              </span>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={paginaActual >= totalPaginas}
+                onClick={() => setPaginaHist((p) => Math.min(totalPaginas, p + 1))}
+              >
+                Siguiente →
+              </button>
+            </div>
+          )}
           {cargandoComidas && <CargaModulo tipo="telefono" etiqueta="Cargando comidas de la cocina seleccionada…" />}
           {errorComidas === selId && <p role="alert">No se pudieron cargar las comidas. <button className="btn btn-ghost" onClick={() => void reloadComidas(selId)}>Reintentar</button></p>}
           {!cargandoComidas && errorComidas !== selId && !comidas.length && (
@@ -250,23 +311,27 @@ export function CocinaMovilView() {
               </small>
             </div>
           )}
-          {!cargandoComidas && errorComidas !== selId && comidas.map((c) => {
-            const n = fotos.get(c.id) ?? 0;
-            return (
-              <button key={c.id} type="button" className="surt-mov" onClick={() => setDetalleId(c.id)}>
-                <span className="icono" aria-hidden>{esResguardoSel ? '📤' : EMOJI_COMIDA[c.tipo_comida]}</span>
-                <span style={{ minWidth: 0 }}>
-                  <div className="titulo">{esResguardoSel ? `Salida · ${fechaComidaTexto(c.at)}` : `${labelTipoComida(c.tipo_comida)} · ${fechaComidaTexto(c.at)}`}</div>
-                  <div className="sub">
-                    {num((c.items ?? []).length)} {esResguardoSel ? 'producto(s)' : 'víver(es)'}{c.nota ? ` · ${c.nota}` : ''}{n > 0 ? ` · 📎 ${n}` : ''}
-                  </div>
-                </span>
-                <span className="litros">{esResguardoSel ? `📦 ${num((c.items ?? []).length)} prod.` : `👥 ${num(c.platos)}`}</span>
-              </button>
-            );
-          })}
-          {comidas.length >= ULTIMAS_COMIDAS_TELEFONO && (
-            <p className="muted" style={{ fontSize: '.85rem' }}>Acá se ven las últimas {ULTIMAS_COMIDAS_TELEFONO}. El libro completo está en Control de Alimentación en la PC.</p>
+          {!cargandoComidas && errorComidas !== selId && (
+            <div key={paginaActual} className="comida-page-anim">
+              {comidasPagina.map((c) => {
+                const n = fotos.get(c.id) ?? 0;
+                return (
+                  <button key={c.id} type="button" className="surt-mov" onClick={() => setDetalleId(c.id)}>
+                    <span className="icono" aria-hidden>{esResguardoSel ? '📤' : EMOJI_COMIDA[c.tipo_comida]}</span>
+                    <span style={{ minWidth: 0 }}>
+                      <div className="titulo">{esResguardoSel ? `Salida · ${fechaComidaTexto(c.at)}` : `${labelTipoComida(c.tipo_comida)} · ${fechaComidaTexto(c.at)}`}</div>
+                      <div className="sub">
+                        {num((c.items ?? []).length)} {esResguardoSel ? 'producto(s)' : 'víver(es)'}{c.nota ? ` · ${c.nota}` : ''}{n > 0 ? ` · 📎 ${n}` : ''}
+                      </div>
+                    </span>
+                    <span className="litros">{esResguardoSel ? `📦 ${num((c.items ?? []).length)} prod.` : `👥 ${num(c.platos)}`}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {comidas.length >= HISTORIAL_TELEFONO && (
+            <p className="muted" style={{ fontSize: '.85rem', marginTop: '.45rem' }}>Acá se ven las últimas {HISTORIAL_TELEFONO}. El libro completo está en Control de Alimentación en la PC.</p>
           )}
         </section>
       )}

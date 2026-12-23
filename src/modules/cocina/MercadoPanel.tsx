@@ -37,26 +37,28 @@ import {
 } from './mercadoComparar';
 import { alternarVista, vistaEncendida, TARJETAS_VISTA, type LlaveVista, type Vista } from './vistaMercado';
 import { explicarCifra, type ClaveCifra, type DatosCifra } from './explicacionCifra';
+import { EmptyState } from '@/shared/ui/EmptyState';
 import {
   alternarTipo, buscarTipos, filtrarKardex, hayFiltro, numerosDePagina, paginar, tiposDeKardex, totalesDeKardex,
   CLASES_KARDEX, FILTRO_KARDEX_VACIO, type FiltroKardex,
 } from './filtroKardex';
 import { NombreUsuario } from '@/shared/ui/NombreUsuario';
 
-const VISTA_KEY = 'mgg.cocina.mercado.vista';
-
 /** Un cero en una tabla de 50 filas es ruido: se muestra un punto tenue. */
 function cifra(n: number): string { return n === 0 ? '·' : num(n); }
-
-/** Un traslado se lee por su signo: «−120» salió del centro, «+120» llegó. */
-function conSigno(n: number): string { return n > 0 ? `+${num(n)}` : n < 0 ? `−${num(Math.abs(n))}` : '0'; }
 
 function fmtDia(iso: string): string { const [y, m, d] = iso.split('-'); return `${d}/${m}/${y}`; }
 function diaAntes(iso: string): string { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); }
 /** Hora local de un instante ISO: «16:38». */
 function horaDe(iso: string): string { return new Date(iso).toLocaleTimeString('es-VE', { hour: '2-digit', minute: '2-digit', hour12: false }); }
 
-export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre, almacen, canWrite, actor, userEmail, onReload, onEditComida, onDelComida, resguardo: _resguardo = false }: {
+export type TabMercadoPanel = 'comidas' | 'existencias' | 'kardex' | 'distribucion';
+
+export function MercadoPanel({
+  resumen, mercados, onElegirMercado, cocinaNombre, almacen, canWrite, actor, userEmail,
+  onReload, onEditComida, onDelComida, resguardo: _resguardo = false,
+  comidas = [], tab: tabProp, onTabChange, soloDif: soloDifProp, onSoloDifChange,
+}: {
   /** Resguardo: almacena y distribuye, ahora también registra consumos como cualquier cocina. */
   resguardo?: boolean;
   resumen: ResumenMercado;
@@ -68,6 +70,11 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
   canWrite: boolean;
   actor: string;
   userEmail: string | null;
+  comidas?: CocinaComida[];
+  tab?: TabMercadoPanel;
+  onTabChange?: (t: TabMercadoPanel) => void;
+  soloDif?: boolean;
+  onSoloDifChange?: (v: boolean) => void;
   onReload: () => void | Promise<void>;
   onEditComida: (c: CocinaComida) => void;
   onDelComida: (c: CocinaComida) => void;
@@ -86,23 +93,23 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
   const [buscaTipo, setBuscaTipo] = useState('');
   const [pagina, setPagina] = useState(1);
   const [verQuietos, setVerQuietos] = useState(false);
-  const [soloDif, setSoloDif] = useState(false);
+  const [soloDifInt, setSoloDifInt] = useState(false);
+  const soloDif = soloDifProp ?? soloDifInt;
+  const setSoloDif = onSoloDifChange ?? setSoloDifInt;
+  const [tabInt, setTabInt] = useState<TabMercadoPanel>('existencias');
+  const tab = tabProp ?? tabInt;
+  const elegirTab = (t: TabMercadoPanel) => {
+    if (onTabChange) onTabChange(t);
+    else setTabInt(t);
+  };
   const [buscaViver, setBuscaViver] = useState('');
+  const [buscaComida, setBuscaComida] = useState('');
   const [verHistorial, setVerHistorial] = useState(false);
   // Víveres cuyo saldo cambió alguien a mano al ajustar. Se marcan en la tabla:
   // «quién ajustó» sin «qué ajustó» obliga a cruzar dos pantallas.
   const ajustados = useMemo(() => productosAjustados(resumen.mercado.historial), [resumen.mercado.historial]);
   // Platos, consumo en dinero y costo por plato: ya venían en `kpis`, sin mostrarse.
   const costo = useMemo(() => costoDeAlimentar(resumen.kpis), [resumen.kpis]);
-  const [vista, setVista] = useState<Vista>(() => {
-    try { const v = localStorage.getItem(VISTA_KEY); if (v === 'disponible' || v === 'movimientos' || v === 'ambos') return v; } catch { /* modo privado */ }
-    return 'disponible';
-  });
-  function elegirVista(v: Vista) {
-    setVista(v);
-    try { localStorage.setItem(VISTA_KEY, v); } catch { /* modo privado: no se recuerda, no importa */ }
-  }
-  function tocarVista(llave: LlaveVista) { elegirVista(alternarVista(vista, llave)); }
 
   // Los víveres que se movieron en el ciclo van primero; los que solo arrastran
   // saldo quedan detrás de un botón. Con 50 víveres, mostrarlos todos es lo que
@@ -175,52 +182,143 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
     num, money, etiquetaComida,
   };
 
+  const comidasCiclo = useMemo(() => {
+    const ini = mercado.fecha_inicio;
+    const fin = mercado.estado === 'cerrado' ? fechaCierreDe(mercado) : null;
+    return comidas.filter((c) => {
+      const diaC = (c.at ?? '').slice(0, 10);
+      if (ini && diaC < ini) return false;
+      if (fin && diaC > fin) return false;
+      return true;
+    });
+  }, [comidas, mercado]);
+
+  const comidasFiltradas = useMemo(() => {
+    const q = buscaComida.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    if (!q) return comidasCiclo;
+    return comidasCiclo.filter((c) => `${c.codigo ?? ''} ${labelTipoComida(c.tipo_comida)} ${c.nota ?? ''} ${c.actor_name ?? ''} ${(c.items ?? []).map((i) => i.nombre).join(' ')}`.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').includes(q));
+  }, [comidasCiclo, buscaComida]);
+
+  const baseFlow = totales.disponible > 0 ? totales.disponible : 0;
+  const pConsumo = baseFlow > 0 ? Math.min(100, (Math.max(0, totales.consumos) / baseFlow) * 100) : 0;
+  const pMermas = baseFlow > 0 ? Math.min(100 - pConsumo, (Math.max(0, totales.mermas) / baseFlow) * 100) : 0;
+  const pSaldo = baseFlow > 0 ? Math.max(0, Math.min(100 - pConsumo - pMermas, (Math.max(0, totales.queda) / baseFlow) * 100)) : 0;
+
   return (
     <div>
-      {/* ── CAPA 1 · La ecuación del ciclo ─────────────────────────────────
-          Seis números en el orden en que se leen. Reemplaza a las cuatro tarjetas
-          que mezclaban bolívares con platos y no se sumaban entre sí. */}
-      <div className="card" style={{ margin: '.3rem 0 .7rem', padding: '.8rem 1rem' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '.6rem', flexWrap: 'wrap', marginBottom: '.35rem' }}>
-          {/* Con un solo corte el selector sería un desplegable de un elemento: hasta
-              que exista el segundo, el título es texto. */}
-          {mercados.length > 1 ? (
-            <select
-              className="select"
-              style={{ width: 'auto', fontSize: '.9rem', fontWeight: 700, padding: '.15rem 1.6rem .15rem .4rem' }}
-              value={mercado.id}
-              onChange={(e) => onElegirMercado(e.target.value)}
-              title="Cambiar de mercado"
-            >
-              {mercados.map((m) => (
-                <option key={m.id} value={m.id}>
-                  Mercado #{m.numero}{m.estado === 'abierto' ? ' · en curso' : ''}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <strong style={{ fontSize: '.95rem' }}>Mercado #{mercado.numero}</strong>
-          )}
-          {/* Abierto: «inicio → en curso · día N». No hay plazo: el mercado termina cuando
-              se cierra, y la fecha del cierre es la que se muestra como fin del cerrado. */}
-          <span className="muted" style={{ fontSize: '.78rem' }}>
-            {fmtDia(mercado.fecha_inicio)}{mercado.inicio_at ? ` ${horaDe(mercado.inicio_at)}` : ''} → {' '}
-            {mercado.estado === 'cerrado'
-              ? `${fmtDia(fechaCierreDe(mercado) ?? mercado.fecha_inicio)} · cerrado`
-              : `en curso · día ${dia}`}
+      {/* ── BANDA 2 · Triage de indicadores (estilo GT) ─────────────────── */}
+      <section className="coc-triage coc-anim-2" aria-label="Indicadores de atención">
+        <button
+          type="button"
+          aria-pressed={tab === 'comidas'}
+          className={`coc-triage-item tone-info${tab === 'comidas' ? ' active' : ''}`}
+          onClick={() => elegirTab('comidas')}
+        >
+          <span className="coc-triage-n" style={{ color: 'var(--primary)' }}>{num(comidasCiclo.length)}</span>
+          <div className="coc-triage-meta">
+            <div className="coc-triage-lbl">Comidas del ciclo</div>
+            <div className="coc-triage-sub">{num(costo.platos)} platos registrados</div>
+          </div>
+          <span className="coc-triage-arrow" aria-hidden="true">{tab === 'comidas' ? '↘' : '→'}</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={tab === 'existencias' && !soloDif}
+          className={`coc-triage-item tone-ok${tab === 'existencias' && !soloDif ? ' active' : ''}`}
+          onClick={() => { setSoloDif(false); elegirTab('existencias'); }}
+        >
+          <span className="coc-triage-n" style={{ color: 'var(--success)' }}>{num(movidos.length)}</span>
+          <div className="coc-triage-meta">
+            <div className="coc-triage-lbl">Víveres con movimiento</div>
+            <div className="coc-triage-sub">de {num(disponible.length)} en este centro</div>
+          </div>
+          <span className="coc-triage-arrow" aria-hidden="true">{tab === 'existencias' && !soloDif ? '↘' : '→'}</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={tab === 'existencias' && soloDif}
+          className={`coc-triage-item ${diferencias.length > 0 ? 'tone-danger' : 'tone-ok'}${tab === 'existencias' && soloDif ? ' active' : ''}`}
+          onClick={() => { setSoloDif(diferencias.length > 0); elegirTab('existencias'); }}
+        >
+          <span className="coc-triage-n" style={{ color: diferencias.length > 0 ? 'var(--danger)' : 'var(--success)' }}>
+            {num(diferencias.length)}
           </span>
+          <div className="coc-triage-meta">
+            <div className="coc-triage-lbl">Diferencias de saldo</div>
+            <div className="coc-triage-sub">{diferencias.length > 0 ? 'Difiere del inventario' : 'Sin diferencias'}</div>
+          </div>
+          <span className="coc-triage-arrow" aria-hidden="true">{tab === 'existencias' && soloDif ? '↘' : '→'}</span>
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={tab === 'kardex'}
+          className={`coc-triage-item tone-info${tab === 'kardex' ? ' active' : ''}`}
+          onClick={() => elegirTab('kardex')}
+        >
+          <span className="coc-triage-n" style={{ color: 'var(--info)' }}>{num(totales.mermas)}</span>
+          <div className="coc-triage-meta">
+            <div className="coc-triage-lbl">Mermas y salidas</div>
+            <div className="coc-triage-sub">und · excluidas del costo/plato</div>
+          </div>
+          <span className="coc-triage-arrow" aria-hidden="true">{tab === 'kardex' ? '↘' : '→'}</span>
+        </button>
+      </section>
+
+      {/* ── BANDA 3 · Economía del ciclo (1 KPI hero + 3 cifras + barra de flujo) ── */}
+      <section className="coc-econ coc-anim-3" aria-label="Resumen económico del ciclo">
+        <div className="coc-kicker-row" style={{ marginBottom: '.7rem', gap: '.5rem', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '.55rem', flexWrap: 'wrap' }}>
+            {mercados.length > 1 ? (
+              <select
+                className="select"
+                style={{ width: 'auto', fontSize: '.88rem', fontWeight: 700, padding: '.2rem 1.7rem .2rem .5rem' }}
+                value={mercado.id}
+                onChange={(e) => onElegirMercado(e.target.value)}
+                title="Cambiar de mercado"
+              >
+                {mercados.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    Mercado #{m.numero}{m.estado === 'abierto' ? ' · en curso' : ''}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <strong style={{ fontSize: '.92rem' }}>Mercado #{mercado.numero}</strong>
+            )}
+            <span className="muted" style={{ fontSize: '.76rem' }}>
+              {fmtDia(mercado.fecha_inicio)}{mercado.inicio_at ? ` ${horaDe(mercado.inicio_at)}` : ''} → {' '}
+              {mercado.estado === 'cerrado'
+                ? `${fmtDia(fechaCierreDe(mercado) ?? mercado.fecha_inicio)} · cerrado`
+                : `en curso · día ${dia}`}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            {almacen && canWrite && mercado.estado === 'abierto' && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setRepartir(true)} title="Trasladar víveres a otra cocina o al resguardo">
+                🚚 Distribuir
+              </button>
+            )}
+            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setHistoricoRepartos(true)} title="Histórico de distribución entre cocinas">
+              🧾 Repartos
+            </button>
+            {canWrite && mercado.estado === 'abierto' && (
+              <button type="button" className="btn btn-sm btn-primary" onClick={() => setCerrar(true)} title="Cerrar el mercado actual y trasladar el saldo">
+                🔒 Cerrar mercado
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Quién intervino: sin protagonismo. Es un dato de respaldo para cuando
-            alguien pregunta, no algo que haya que leer todos los días — así que va
-            en una línea tenue y el detalle con fechas queda a un clic.
-            Los mercados anteriores al 02/09/2026 no tienen historial. */}
         {mercado.historial.length > 0 && (
-          <div className="dim" style={{ fontSize: '.71rem', marginBottom: '.55rem' }}>
+          <div className="dim" style={{ fontSize: '.72rem', marginBottom: '.65rem' }}>
             {mercado.historial.map(describirEvento).join(' · ')}
             <button
               className="btn btn-sm btn-ghost"
-              style={{ marginLeft: '.4rem', padding: '0 .3rem', fontSize: '.68rem' }}
+              style={{ marginLeft: '.4rem', padding: '0 .35rem', fontSize: '.68rem' }}
               onClick={() => setVerHistorial((v) => !v)}
             >
               {verHistorial ? 'ocultar' : 'cuándo'}
@@ -237,87 +335,140 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
             )}
           </div>
         )}
-        {/* La ecuación, en tarjetas. Cada una se TOCA y explica de dónde sale su
-            número: las mismas tres preguntas volvían por mensaje cada ciclo. */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '.5rem' }}>
-          <Cifra clave="saldoInicial" rotulo="Saldo inicial" valor={num(totales.saldoInicial)}
-            nota="lo que quedó del ciclo anterior" onVer={setVerCifra} />
-          <Cifra clave="entradas" rotulo="+ Entradas" valor={num(totales.entradas)} nota="compras del ciclo"
-            color="var(--primary-3, #2ecc71)" onVer={setVerCifra} />
-          {/* Los traslados en su propia cifra y con signo: «−120» es lo que este centro
-              repartió, «+120» lo que le llegó. Mezclados con las entradas, la cocina que
-              reparte parecía tener un faltante del tamaño del reparto. */}
-          <Cifra clave="traslados" rotulo="± Traslados" valor={conSigno(totales.traslados)}
-            nota="− envía, + recibe" color="var(--info)" onVer={setVerCifra} />
-          <Cifra clave="disponible" rotulo="= Disponible" valor={num(totales.disponible)}
-            nota="saldo + entradas ± traslados" onVer={setVerCifra} />
-          <Cifra clave="consumos" rotulo="− Consumo" valor={num(totales.consumos)} nota="servido en comidas"
-            color="var(--danger)" onVer={setVerCifra} />
-          {/* Pérdidas, salidas manuales y ajustes a la baja. Sin esta cifra el libro no las
-              restaba y cada pérdida aparecía como un faltante contra el inventario. */}
-          <Cifra clave="mermas" rotulo="− Mermas / salidas" valor={num(totales.mermas)}
-            nota="dañado, salidas y ajustes" color="var(--warning)" onVer={setVerCifra} />
-          <Cifra clave="queda" rotulo="= Queda" valor={num(totales.queda)} nota="pasa al próximo mercado"
-            fuerte color="var(--primary-3, #2ecc71)" onVer={setVerCifra} />
+
+        <div className="coc-econ-grid">
+          <button type="button" className="coc-econ-hero" onClick={() => setVerCifra('costoPorPlato')} title="Ver cálculo de costo por plato">
+            <div className="coc-econ-eyebrow">
+              <span>★ Costo por plato</span>
+              {costo.entradas > 0 && (
+                <span className="coc-st coc-st-muted">Entradas: {money(costo.entradas)}</span>
+              )}
+            </div>
+            <div className="coc-econ-val">
+              {costo.porPlato != null ? money(costo.porPlato) : '—'}
+            </div>
+            <div className="coc-econ-sub">
+              Sobre <strong>{num(costo.platos)}</strong> platos registrados · {dia} días
+            </div>
+          </button>
+
+          <button type="button" className="coc-econ-stat" onClick={() => setVerCifra('costoConsumo')}>
+            <div className="coc-econ-stat-lbl">Consumo servido</div>
+            <div className="coc-econ-stat-val" style={{ color: 'var(--primary)' }}>{money(costo.consumo)}</div>
+            <div className="coc-econ-stat-sub">
+              {num(totales.consumos)} und{baseFlow > 0 ? ` · ${num(Math.round(pConsumo * 10) / 10)}% disponible` : ''}
+            </div>
+          </button>
+
+          <button type="button" className="coc-econ-stat" onClick={() => setVerCifra('queda')}>
+            <div className="coc-econ-stat-lbl">{mercado.estado === 'abierto' ? 'Saldo en inventario' : 'Saldo al cierre'}</div>
+            <div className="coc-econ-stat-val" style={{ color: totales.queda <= 0 ? 'var(--danger)' : 'var(--success)' }}>
+              {num(totales.queda)}
+            </div>
+            <div className="coc-econ-stat-sub">
+              und{baseFlow > 0 ? ` · ${num(Math.round(pSaldo * 10) / 10)}% disponible` : ''} · {mercado.estado === 'abierto' ? 'existencia actual' : 'trasladado al siguiente'}
+            </div>
+          </button>
+
+          <button type="button" className="coc-econ-stat" onClick={() => setVerCifra('mermas')}>
+            <div className="coc-econ-stat-lbl">Mermas y salidas</div>
+            <div className="coc-econ-stat-val" style={{ color: totales.mermas > 0 ? 'var(--danger)' : undefined }}>
+              {num(totales.mermas)}
+            </div>
+            <div className="coc-econ-stat-sub">und · excluidas del costo por plato</div>
+          </button>
         </div>
-        {/* Lo que costó dar de comer. La ecuación de arriba se lee en UNIDADES y sirve
-            para cuadrar el almacén; esta línea responde la otra pregunta, la del
-            presupuesto: cuánto salió el plato. Los tres números ya venían calculados
-            en `kpis` y no los mostraba nadie.
-            Van en su propia fila y no mezcladas con las de arriba: son otra unidad
-            (dinero y platos) y en una sola tira se leerían como si se sumaran. */}
-        <div style={{
-          marginTop: '.5rem',
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.5rem',
-        }}>
-          <Cifra clave="platos" rotulo="Platos servidos" valor={num(costo.platos)} nota="en este ciclo" onVer={setVerCifra} />
-          <Cifra clave="costoConsumo" rotulo="Costo del consumo" valor={money(costo.consumo)}
-            nota="víveres servidos" color="var(--danger)" onVer={setVerCifra} />
-          <Cifra clave="costoPorPlato" rotulo="Costo por plato"
-            valor={costo.porPlato != null ? money(costo.porPlato) : '—'}
-            nota={costo.porPlato == null ? 'todavía no se sirvió ningún plato' : 'consumo ÷ platos'}
-            color="var(--warning)" fuerte onVer={setVerCifra} />
-          {costo.entradas > 0 && (
-            <Cifra clave="entradasValoradas" rotulo="Entradas valoradas" valor={money(costo.entradas)}
-              nota="lo que costó lo que entró" onVer={setVerCifra} />
-          )}
-          {/* Lo perdido en dinero, APARTE del costo por plato: una pérdida no es comida servida. */}
-          {resumen.kpis.mermasValor > 0 && (
-            <Cifra clave="mermasValoradas" rotulo="Mermas valoradas" valor={money(resumen.kpis.mermasValor)}
-              nota="aparte del costo por plato" color="var(--warning)" onVer={setVerCifra} />
-          )}
+
+        <div className="coc-flow-wrap">
+          <div
+            className="coc-flow-bar"
+            role="img"
+            aria-label={`Consumo ${Math.round(pConsumo)}%, mermas y salidas ${Math.round(pMermas)}%, saldo ${Math.round(pSaldo)}%`}
+          >
+            {pConsumo > 0 && (
+              <div
+                className="coc-flow-seg consumo"
+                style={{ width: `${pConsumo}%` }}
+                title={`Consumo: ${num(totales.consumos)} und (${num(Math.round(pConsumo * 10) / 10)}%)`}
+                onClick={() => elegirTab('comidas')}
+              />
+            )}
+            {pMermas > 0 && (
+              <div
+                className="coc-flow-seg mermas"
+                style={{ width: `${pMermas}%` }}
+                title={`Mermas y salidas: ${num(totales.mermas)} und (${num(Math.round(pMermas * 10) / 10)}%)`}
+                onClick={() => elegirTab('kardex')}
+              />
+            )}
+            {pSaldo > 0 && (
+              <div
+                className="coc-flow-seg saldo"
+                style={{ width: `${pSaldo}%` }}
+                title={`Saldo: ${num(totales.queda)} und (${num(Math.round(pSaldo * 10) / 10)}%)`}
+                onClick={() => elegirTab('existencias')}
+              />
+            )}
+          </div>
+          <div className="coc-flow-eq">
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('saldoInicial')}>
+              <strong>{num(totales.saldoInicial)}</strong> inicial
+            </button>
+            <span>+</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('entradas')}>
+              <strong>{num(totales.entradas)}</strong> entradas
+            </button>
+            <span>±</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('traslados')}>
+              <strong>{totales.traslados > 0 ? `+${num(totales.traslados)}` : num(totales.traslados)}</strong> traslados
+            </button>
+            <span>=</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('disponible')}>
+              <strong>{num(totales.disponible)}</strong> disponible
+            </button>
+            <span>−</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('consumos')}>
+              <span className="coc-dot" style={{ background: 'var(--primary)' }} />
+              <strong style={{ color: 'var(--primary)' }}>{num(totales.consumos)}</strong> consumo
+            </button>
+            <span>−</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('mermas')}>
+              <span className="coc-dot" style={{ background: 'var(--danger)' }} />
+              <strong style={{ color: 'var(--danger)' }}>{num(totales.mermas)}</strong> mermas
+            </button>
+            <span>→</span>
+            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('queda')}>
+              <span className="coc-dot" style={{ background: 'var(--success)' }} />
+              <strong style={{ color: 'var(--success)' }}>{num(totales.queda)}</strong> saldo
+            </button>
+          </div>
         </div>
-        {/* El contraste con el inventario aparece SOLO si no cuadra. Un «0» que
-            tranquiliza ocupa lugar y enseña a no mirar. */}
+
         {totales.diferencia != null && totales.vieresConDiferencia > 0 && (
-          <div style={{ marginTop: '.6rem', paddingTop: '.55rem', borderTop: '1px solid var(--border)', fontSize: '.83rem' }}>
-            ⚠ Según el inventario{resumen.inventarioAl ? ` al ${fmtDia(resumen.inventarioAl)}` : ''} quedan <strong className="mono">{num(totales.inventario ?? 0)}</strong>
-            {' · diferencia '}
-            <strong className="mono" style={{ color: totales.diferencia < 0 ? 'var(--danger)' : 'var(--warning)' }}>
-              {totales.diferencia > 0 ? '+' : ''}{num(totales.diferencia)}
-            </strong>
-            {' en '}{totales.vieresConDiferencia} víver{totales.vieresConDiferencia === 1 ? '' : 'es'}
-            {/* Un solo botón lleva de la advertencia a los víveres concretos: enciende
-                el filtro y, si hacía falta, cambia a la vista que tiene la tabla.
-                Antes solo cambiaba de vista y dejaba al analista buscándolos a ojo. */}
+          <div style={{ marginTop: '.65rem', paddingTop: '.55rem', borderTop: '1px solid var(--border)', fontSize: '.82rem', display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+            <span>
+              ⚠ Según el inventario{resumen.inventarioAl ? ` al ${fmtDia(resumen.inventarioAl)}` : ''} quedan <strong className="mono">{num(totales.inventario ?? 0)}</strong>
+              {' · diferencia '}
+              <strong className="mono" style={{ color: totales.diferencia < 0 ? 'var(--danger)' : 'var(--warning)' }}>
+                {totales.diferencia > 0 ? '+' : ''}{num(totales.diferencia)}
+              </strong>
+              {' en '}{totales.vieresConDiferencia} víver{totales.vieresConDiferencia === 1 ? '' : 'es'}
+            </span>
             <button
               className={`btn btn-sm ${soloDif ? 'btn-primary' : 'btn-ghost'}`}
-              style={{ marginLeft: '.5rem' }}
               onClick={() => {
                 const activar = !soloDif;
                 setSoloDif(activar);
-                if (activar && vista === 'movimientos') elegirVista('disponible');
+                if (activar) elegirTab('existencias');
               }}
             >
               {soloDif ? '↩ Ver todos' : 'Ver solo estos'}
             </button>
           </div>
         )}
-        {/* Un traslado que salió y no llegó a ningún almacén NO da diferencia: el libro
-            ya lo resta de este centro y el otro nunca lo vio. Por eso se avisa aparte;
-            si no, la mercancía perdida en el camino queda muda. */}
+
         {resumen.trasladosSinLlegada.length > 0 && (
-          <div style={{ marginTop: '.6rem', paddingTop: '.55rem', borderTop: '1px solid var(--border)', fontSize: '.83rem' }}>
+          <div style={{ marginTop: '.65rem', paddingTop: '.55rem', borderTop: '1px solid var(--border)', fontSize: '.82rem' }}>
             <span style={{ color: 'var(--danger)' }}>
               ⚠ {resumen.trasladosSinLlegada.length === 1
                 ? '1 traslado salió de este centro y no aparece su llegada'
@@ -336,98 +487,11 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
             </div>
           </div>
         )}
-      </div>
-
-      {/* ── CAPA 2 · Qué se quiere mirar ─────────────────────────────────────
-          Tarjetas con switch: la tarjeta entera es el botón, y el switch de la
-          derecha dice de un vistazo qué está encendido. Disponible y Movimientos
-          se pueden tener juntos; Distribución va sola. */}
-      <div className="view-switch" role="group" aria-label="Qué mirar del mercado"
-        style={{ display: 'flex', gap: '.5rem', marginBottom: '.8rem', flexWrap: 'wrap' }}>
-        {TARJETAS_VISTA.map(({ llave, titulo, detalle }) => {
-          const on = vistaEncendida(vista, llave);
-          const unica = on && !TARJETAS_VISTA.some((t) => t.llave !== llave && vistaEncendida(vista, t.llave));
-          return (
-            <button key={llave} type="button" className="card" role="switch" aria-checked={on}
-              onClick={() => tocarVista(llave)}
-              title={unica ? 'Es lo único encendido: prendé otra tarjeta para poder apagar esta'
-                : on ? 'Tocá para apagarlo' : 'Tocá para verlo'}
-              style={{
-                flex: '1 1 200px', minWidth: 190, maxWidth: 320, padding: '.55rem .7rem',
-                background: 'var(--bg-2)', cursor: 'pointer', textAlign: 'left', font: 'inherit',
-                display: 'flex', alignItems: 'center', gap: '.6rem',
-                borderColor: on ? 'var(--primary, #ff8a00)' : 'var(--border)',
-                borderWidth: on ? 2 : 1,
-                boxShadow: on ? 'inset 3px 0 0 var(--primary, #ff8a00)' : undefined,
-                opacity: on ? 1 : .72,
-              }}>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: 'block', fontSize: '.86rem', fontWeight: 600 }}>{titulo}</span>
-                <span className="muted" style={{ display: 'block', fontSize: '.7rem' }}>{detalle}</span>
-              </span>
-              {/* El switch: sin texto, porque el color y la posición del botón ya
-                  dicen encendido o apagado, y repetirlo ensucia la tarjeta. */}
-              <span aria-hidden="true" style={{
-                flex: '0 0 auto', width: 34, height: 19, borderRadius: 999,
-                background: on ? 'var(--primary, #ff8a00)' : 'var(--border)',
-                position: 'relative', transition: 'background .15s',
-              }}>
-                <span style={{
-                  position: 'absolute', top: 2, left: on ? 17 : 2, width: 15, height: 15,
-                  borderRadius: '50%', background: '#fff', transition: 'left .15s',
-                }} />
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Un solo cierre, el día que la administradora decida (desde el 27/10/2026 no
-          hay plazo de 21 días): los movimientos pasan al histórico y lo que queda es
-          el saldo inicial del mercado siguiente, que arranca en ese instante. Hasta el
-          30/09/2026 antes del día 22 decía «anticipadamente» y parecía otro trámite.
-          Un mercado ya cerrado se está CONSULTANDO desde el selector: ofrecerle
-          «cerrar» sería una trampa. */}
-      {canWrite && mercado.estado === 'abierto' && (
-        <div style={{ marginBottom: '.8rem' }}>
-          <button
-            className="btn btn-primary"
-            onClick={() => setCerrar(true)}
-            title="Cierra el mercado con todo lo registrado hasta este instante: los movimientos pasan al histórico y lo que queda arranca el mercado siguiente"
-          >
-            🔒 Cerrar mercado
-          </button>
-          {/* REPARTIR arma la solicitud de traslado hacia la otra cocina. No mueve stock:
-              lo mueve Salidas cuando se autoriza y ejecuta. Va al lado de cerrar porque es
-              parte del ciclo, pero NO depende del cierre. */}
-          {almacen && (
-            <button className="btn btn-ghost" style={{ marginLeft: '.5rem' }} onClick={() => setRepartir(true)}
-              title="Trasladar víveres a otra cocina o al resguardo">
-              🚚 DISTRIBUCIÓN A OTRA COCINA / RESGUARDO
-            </button>
-          )}
-          {/* Acá había un botón «⊘ Descartar mercado», que cerraba el ciclo SIN
-              pasarle el remanente al siguiente. Se quitó el 28/09/2026: tirar a la
-              basura lo que quedaba en la despensa no describe nada de lo que pasa
-              en la cocina —los víveres siguen ahí— y cada cierre terminaba en una
-              discusión sobre kilos que nadie se comió. El cierre ahora siempre
-              arrastra lo que hay. Los dos ciclos que ya se descartaron se siguen
-              leyendo como se cerraron. */}
-        </div>
-      )}
-
-      <div style={{ marginBottom: '.8rem' }}>
-        <button className="btn btn-ghost" onClick={() => setHistoricoRepartos(true)}
-          title="Los repartos a otra cocina o al resguardo, con su PDF y su WhatsApp">
-          🧾 Histórico de distribución
-        </button>
-      </div>
+      </section>
 
       {/* La lista en papel de lo que entró a este mercado (fotos o PDF). */}
       <ListaFisicaMercado mercadoId={mercado.id} actor={actor} soloLectura={!canWrite} />
 
-      {/* Lo que se pidió y todavía no se movió. Sin esto, quien acaba de repartir ve el
-          mercado igual que antes y cree que no se guardó. */}
       {mercado.estado === 'abierto' && resumen.repartosPendientes.length > 0 && (
         <div className="card" style={{ marginBottom: '.8rem', padding: '.6rem .9rem', borderLeft: '3px solid var(--info)', fontSize: '.83rem' }}>
           <strong>🚚 Traslados pendientes</strong>
@@ -447,12 +511,87 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
         </div>
       )}
 
-      {/* ── CAPA 3a · Disponible a consumir ──────────────────────────────── */}
-      {vista === 'distribucion' && (
-        <DistribucionPanel resumen={resumen} cocinaId={mercado.cocina_id} cocinaNombre={cocinaNombre} canWrite={canWrite} />
+      {/* ── BANDA 4 · Pestañas unificadas estilo GT ─────────────────────── */}
+      <div className="coc-tabs-bar coc-anim-4">
+        <div className="coc-tabs" role="tablist" aria-label="Secciones del mercado">
+          <button type="button" role="tab" aria-selected={tab === 'comidas'} className={`coc-tab${tab === 'comidas' ? ' active' : ''}`} onClick={() => elegirTab('comidas')}>
+            Comidas <span className="coc-tab-count">{comidasCiclo.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'existencias'} className={`coc-tab${tab === 'existencias' ? ' active' : ''}`} onClick={() => elegirTab('existencias')}>
+            Existencias y conciliación <span className="coc-tab-count">{disponible.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'kardex'} className={`coc-tab${tab === 'kardex' ? ' active' : ''}`} onClick={() => elegirTab('kardex')}>
+            Kardex del ciclo <span className="coc-tab-count">{kardex.length}</span>
+          </button>
+          <button type="button" role="tab" aria-selected={tab === 'distribucion'} className={`coc-tab${tab === 'distribucion' ? ' active' : ''}`} onClick={() => elegirTab('distribucion')}>
+            Distribución &amp; Reorden <span className="coc-tab-count">{resumen.repartosPendientes.length}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* ── TAB: Comidas del ciclo ─────────────────────────────────────── */}
+      {tab === 'comidas' && (
+        <div className="card coc-panel-enter" style={{ marginBottom: '.9rem' }}>
+          <div className="card-title" style={{ marginBottom: '.55rem', display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
+            <span>Comidas del ciclo · {cocinaNombre}</span>
+            <input
+              className="input"
+              value={buscaComida}
+              onChange={(e) => setBuscaComida(e.target.value)}
+              placeholder="🔍 Buscar comida, código, nota o víver…"
+              style={{ marginLeft: 'auto', maxWidth: 280, fontSize: '.82rem', padding: '.25rem .55rem', fontWeight: 400 }}
+            />
+          </div>
+          {!comidasFiltradas.length ? (
+            <EmptyState icon="🍽" message={comidasCiclo.length ? 'Ninguna comida coincide con la búsqueda.' : 'No hay comidas registradas en este ciclo todavía.'} />
+          ) : (
+            <div className="coc-table-wrap">
+              <table className="table coc-table" style={{ fontSize: '.83rem' }}>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Servicio</th>
+                    <th>Código</th>
+                    <th style={{ textAlign: 'right' }}>Platos</th>
+                    <th style={{ textAlign: 'right' }}>Víveres</th>
+                    <th style={{ textAlign: 'right' }}>Valor</th>
+                    <th>Registró</th>
+                    {canWrite && <th style={{ textAlign: 'right' }}>Acciones</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comidasFiltradas.map((c) => (
+                    <tr key={c.id}>
+                      <td className="mono">{dateTime(c.at)}</td>
+                      <td><strong>{labelTipoComida(c.tipo_comida)}</strong></td>
+                      <td className="mono dim">{c.codigo}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>{num(c.platos)}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>{num((c.items ?? []).length)}</td>
+                      <td className="mono" style={{ textAlign: 'right' }}>{money(Number(c.valor_total))}</td>
+                      <td className="dim">{c.actor_name || c.actor || '—'}</td>
+                      {canWrite && (
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={() => onEditComida(c)}>Editar</button>
+                          <button type="button" className="btn btn-sm btn-ghost" style={{ color: 'var(--danger)' }} onClick={() => onDelComida(c)}>✕</button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       )}
 
-      {vista !== 'movimientos' && vista !== 'distribucion' && (
+      {/* ── TAB: Distribución & Reorden ────────────────────────────────── */}
+      {tab === 'distribucion' && (
+        <div className="coc-panel-enter">
+          <DistribucionPanel resumen={resumen} cocinaId={mercado.cocina_id} cocinaNombre={cocinaNombre} canWrite={canWrite} />
+        </div>
+      )}
+
+      {tab === 'existencias' && (
       <div className="card" style={{ marginBottom: '.9rem' }}>
         <div className="card-title" style={{ marginBottom: '.5rem', display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap' }}>
           <span>Disponible a consumir <span className="muted" style={{ fontWeight: 400, textTransform: 'none', letterSpacing: 0 }}>· saldo inicial + entradas ± traslados − consumos − mermas · tocá un víver para el detalle</span></span>
@@ -575,7 +714,7 @@ export function MercadoPanel({ resumen, mercados, onElegirMercado, cocinaNombre,
       {/* ── CAPA 3b · Kardex: entradas (verde) y consumos (rojo) ───────────
           Sus PROPIAS tarjetas arriba: son los números de lo que está a la vista,
           y cambian con el filtro. Los del encabezado son los del ciclo entero. */}
-      {vista !== 'disponible' && vista !== 'distribucion' && (
+      {tab === 'kardex' && (
       <>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '.5rem', marginBottom: '.5rem' }}>
         <CifraKardex rotulo="Platos" valor={num(totalesKardex.platos)}
