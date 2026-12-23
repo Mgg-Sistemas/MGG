@@ -56,7 +56,11 @@ begin
   ) then
     create policy "cocina_reportes_stock read" on public.cocina_reportes_stock
       for select to authenticated
-      using ((select public.is_admin()) or (select public.puede_leer('cocina')));
+      using (
+        (select public.is_admin())
+        or (select public.puede_modulo('cocina', 'lectura'))
+        or (select public.puede_modulo('cocina', 'escritura'))
+      );
   end if;
 
   if not exists (
@@ -65,7 +69,11 @@ begin
   ) then
     create policy "cocina_reportes_stock insert" on public.cocina_reportes_stock
       for insert to authenticated
-      with check ((select public.is_admin()) or (select public.puede('cocina')) or (select public.puede_leer('cocina')));
+      with check (
+        (select public.is_admin())
+        or (select public.puede_modulo('cocina', 'escritura'))
+        or (select public.puede_modulo('cocina', 'lectura'))
+      );
   end if;
 
   if not exists (
@@ -74,8 +82,8 @@ begin
   ) then
     create policy "cocina_reportes_stock update" on public.cocina_reportes_stock
       for update to authenticated
-      using ((select public.is_admin()) or (select public.puede('cocina')))
-      with check ((select public.is_admin()) or (select public.puede('cocina')));
+      using ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')))
+      with check ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')));
   end if;
 
   if not exists (

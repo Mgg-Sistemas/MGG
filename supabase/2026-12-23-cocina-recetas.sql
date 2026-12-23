@@ -54,7 +54,11 @@ begin
   ) then
     create policy "cocina_recetas read" on public.cocina_recetas
       for select to authenticated
-      using ((select public.is_admin()) or (select public.puede_leer('cocina')));
+      using (
+        (select public.is_admin())
+        or (select public.puede_modulo('cocina', 'lectura'))
+        or (select public.puede_modulo('cocina', 'escritura'))
+      );
   end if;
 
   if not exists (
@@ -63,7 +67,7 @@ begin
   ) then
     create policy "cocina_recetas insert" on public.cocina_recetas
       for insert to authenticated
-      with check ((select public.is_admin()) or (select public.puede('cocina')));
+      with check ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')));
   end if;
 
   if not exists (
@@ -72,8 +76,8 @@ begin
   ) then
     create policy "cocina_recetas update" on public.cocina_recetas
       for update to authenticated
-      using ((select public.is_admin()) or (select public.puede('cocina')))
-      with check ((select public.is_admin()) or (select public.puede('cocina')));
+      using ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')))
+      with check ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')));
   end if;
 
   if not exists (
@@ -82,7 +86,7 @@ begin
   ) then
     create policy "cocina_recetas delete" on public.cocina_recetas
       for delete to authenticated
-      using ((select public.is_admin()) or (select public.puede('cocina')));
+      using ((select public.is_admin()) or (select public.puede_modulo('cocina', 'escritura')));
   end if;
 end $$;
 
