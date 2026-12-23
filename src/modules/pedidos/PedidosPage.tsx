@@ -14,7 +14,7 @@ import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { MenuAcciones } from '@/shared/ui/MenuAcciones';
 import './compras-listas.css';
 import { errorMotivoCambio, lineaCambioProveedor, lineaReaperturaOc } from './cambioProveedor';
-import { esCuentaCredito, textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
+import { textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
 import { montoFinalOferta } from './score';
 import { MensajeWhatsappModal } from './MensajeWhatsappModal';
 import { mensajeConfirmarRetiro, puedeMostrarWhatsappRetiro } from './mensajeConfirmarRetiro';
@@ -3630,9 +3630,7 @@ function OrdenDetailModal({
     setMensajeWs({
       titulo: `Avisar para aprobar · ${o.oc_codigo ?? o.codigo}`,
       texto: textoOrdenAprobacion(o, proveedor, personas, extra),
-      textoCorto: esCuentaCredito(o)
-        ? textoOrdenAprobacion(o, proveedor, personas, { ...extra, version: 'corta' })
-        : undefined,
+      textoCorto: textoOrdenAprobacion(o, proveedor, personas, { ...extra, version: 'corta' }),
     });
   };
   const botonWhatsappPago = (titulo: string) => (
