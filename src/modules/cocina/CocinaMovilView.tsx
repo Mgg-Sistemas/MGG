@@ -78,6 +78,7 @@ export function CocinaMovilView() {
   const [portadas, setPortadas] = useState<Record<string, string>>({});
   const [modalRecetas, setModalRecetas] = useState(false);
   const [modalStock, setModalStock] = useState(false);
+  const [eligiendoCentro, setEligiendoCentro] = useState(false);
   const [paginaHist, setPaginaHist] = useState(1);
   const swipeX = useRef<number | null>(null);
 
@@ -169,26 +170,54 @@ export function CocinaMovilView() {
       {loading && <CargaModulo tipo="telefono" etiqueta={"Cargando…"} />}
       {!loading && !cocinas.length && <EmptyState icon="🍳" message="No hay cocinas ni resguardos activos. Se crean desde Control de Alimentación en la PC." />}
 
-      {cocinas.length > 1 && (
+      {cocinas.length > 1 && (eligiendoCentro || !sel) && (
         <>
-          <div className="surt-rotulo">Centro</div>
-          <div className="surt-tanques" role="tablist" aria-label="Cocina o Resguardo">
+          <div className="surt-rotulo">1. Selecciona la cocina</div>
+          <div className="comida-centros-grid" role="tablist" aria-label="Cocina o Resguardo">
             {cocinas.map(({ cocina, almacenNombre }) => {
               const resg = esResguardo(cocina);
               return (
-                <button key={cocina.id} type="button" role="tab" aria-selected={cocina.id === selId}
-                  className={`surt-tanque${cocina.id === selId ? ' sel' : ''}`}
-                  onClick={() => { setSelId(cocina.id); setForm(null); }}>
-                  <div className="nombre">{resg ? `🏬 ${cocina.nombre}` : cocina.nombre}</div>
-                  <div className="muted" style={{ fontSize: '.8rem' }}>{almacenNombre ?? 'sin almacén'}</div>
+                <button
+                  key={cocina.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={cocina.id === selId}
+                  className={`comida-centro-card${cocina.id === selId ? ' sel' : ''}`}
+                  onClick={() => { setSelId(cocina.id); setEligiendoCentro(false); setForm(null); }}
+                >
+                  <div className="nombre">{resg ? `🏬 ${cocina.nombre}` : `🍳 ${cocina.nombre}`}</div>
+                  <div className="sub">{almacenNombre ?? 'sin almacén'}{resg ? ' · Resguardo' : ''}</div>
                 </button>
               );
             })}
           </div>
+          <p className="muted" style={{ textAlign: 'center', fontSize: '.82rem', margin: '.3rem 0 1rem' }}>
+            Toca una cocina para ver sus acciones e historial.
+          </p>
         </>
       )}
 
-      {sel && !form && canWrite && (
+      {sel && cocinas.length > 1 && !eligiendoCentro && (
+        <div className="comida-centro-activo">
+          <div className="comida-centro-activo-info">
+            <div className="comida-centro-activo-nombre">
+              {esResguardoSel ? `🏬 ${sel.cocina.nombre}` : `🍳 ${sel.cocina.nombre}`}
+            </div>
+            <div className="comida-centro-activo-sub">
+              {sel.almacenNombre ?? 'Sin almacén vinculado'}{esResguardoSel ? ' · Resguardo' : ''}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => { setForm(null); setEligiendoCentro(true); }}
+          >
+            ⇄ Cambiar
+          </button>
+        </div>
+      )}
+
+      {sel && !eligiendoCentro && !form && canWrite && (
         esResguardoSel ? (
           <div className="surt-acciones resguardo">
             <button type="button" className="surt-btn-resguardo" onClick={() => setForm({ tipo: 'almuerzo', comida: null })}>
@@ -220,32 +249,30 @@ export function CocinaMovilView() {
           </>
         )
       )}
-      {sel && !form && (
+      {sel && !eligiendoCentro && !form && (
         <div className="comida-accesos">
           <button type="button" className="btn btn-ghost" onClick={() => setModalRecetas(true)}>
-            <span>📖 Recetas{recetas.length > 0 ? ` (${recetas.length})` : ''}</span>
-            <small>Catálogo compartido</small>
+            📖 Recetas{recetas.length > 0 ? ` (${recetas.length})` : ''}
           </button>
           <button type="button" className="btn btn-ghost" onClick={() => setModalStock(true)}>
-            <span>📦 Stock · {sel.cocina.nombre}</span>
-            <small>Consultar y avisar</small>
+            📦 Stock
           </button>
         </div>
       )}
-      {sel && !canWrite && (
+      {sel && !eligiendoCentro && !canWrite && (
         <div className="aviso warning sm" style={{ margin: '.75rem 0' }}>
           <span className="aviso-icono">👁</span>
           <div>Tu rol solo puede ver. Para cargar movimientos hace falta escritura en Alimentación.</div>
         </div>
       )}
-      {sel && !sel.almacenNombre && (
+      {sel && !eligiendoCentro && !sel.almacenNombre && (
         <div className="aviso warning sm" style={{ margin: '.75rem 0' }}>
           <span className="aviso-icono">⚠</span>
           <div>{esResguardoSel ? 'Este resguardo' : 'Esta cocina'} no tiene almacén vinculado: se asigna desde la PC.</div>
         </div>
       )}
 
-      {sel && form && (
+      {sel && !eligiendoCentro && form && (
         <FormularioComida key={`${sel.cocina.id}-${form.tipo}-${form.comida?.id ?? 'nueva'}`}
           tipoInicial={form.tipo} comida={form.comida} cocinaId={sel.cocina.id} cocinaNombre={sel.cocina.nombre}
           almacen={sel.almacenNombre} actor={actor} actorName={actorName} resguardo={esResguardoSel}
@@ -254,7 +281,7 @@ export function CocinaMovilView() {
           onSaved={async (id) => { setForm(null); await reloadComidas(sel.cocina.id).catch(() => {}); setDetalleId(id); }} />
       )}
 
-      {sel && (
+      {sel && !eligiendoCentro && (
         <section
           className="surt-lista"
           onTouchStart={(e) => { swipeX.current = e.touches[0]?.clientX ?? null; }}
