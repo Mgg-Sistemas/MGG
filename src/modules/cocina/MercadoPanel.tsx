@@ -316,8 +316,9 @@ export function MercadoPanel({
           <div className="dim" style={{ fontSize: '.72rem', marginBottom: '.65rem' }}>
             {mercado.historial.map(describirEvento).join(' · ')}
             <button
-              className="btn btn-sm btn-ghost"
-              style={{ marginLeft: '.4rem', padding: '0 .35rem', fontSize: '.68rem' }}
+              type="button"
+              className="coc-eq-btn"
+              style={{ marginLeft: '.35rem', textDecoration: 'underline', fontSize: '.71rem' }}
               onClick={() => setVerHistorial((v) => !v)}
             >
               {verHistorial ? 'ocultar' : 'cuándo'}
@@ -409,42 +410,45 @@ export function MercadoPanel({
               />
             )}
           </div>
-          <div className="coc-flow-eq">
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('saldoInicial')}>
-              <strong>{num(totales.saldoInicial)}</strong> inicial
+          <div className="coc-eq-line">
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('saldoInicial')}>
+              <strong className="mono">{num(totales.saldoInicial)}</strong> inicial
             </button>
             <span>+</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('entradas')}>
-              <strong>{num(totales.entradas)}</strong> entradas
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('entradas')}>
+              <strong className="mono">{num(totales.entradas)}</strong> entradas
             </button>
-            <span>±</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('traslados')}>
-              <strong>{totales.traslados > 0 ? `+${num(totales.traslados)}` : num(totales.traslados)}</strong> traslados
+            <span>{totales.traslados < 0 ? '−' : totales.traslados > 0 ? '+' : '±'}</span>
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('traslados')}>
+              <strong className="mono">{num(Math.abs(totales.traslados))}</strong> traslados
             </button>
             <span>=</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('disponible')}>
-              <strong>{num(totales.disponible)}</strong> disponible
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('disponible')}>
+              <strong className="mono">{num(totales.disponible)}</strong> disponible
             </button>
             <span>−</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('consumos')}>
-              <span className="coc-dot" style={{ background: 'var(--primary)' }} />
-              <strong style={{ color: 'var(--primary)' }}>{num(totales.consumos)}</strong> consumo
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('consumos')}>
+              <span className="coc-eq-dot" style={{ background: 'var(--primary)' }} />
+              <strong className="mono" style={{ color: 'var(--primary)' }}>{num(totales.consumos)}</strong> consumo
             </button>
             <span>−</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('mermas')}>
-              <span className="coc-dot" style={{ background: 'var(--danger)' }} />
-              <strong style={{ color: 'var(--danger)' }}>{num(totales.mermas)}</strong> mermas
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('mermas')}>
+              <span className="coc-eq-dot" style={{ background: 'var(--danger)' }} />
+              <strong className="mono" style={{ color: 'var(--danger)' }}>{num(totales.mermas)}</strong> mermas
             </button>
             <span>→</span>
-            <button type="button" className="coc-eq-link" onClick={() => setVerCifra('queda')}>
-              <span className="coc-dot" style={{ background: 'var(--success)' }} />
-              <strong style={{ color: 'var(--success)' }}>{num(totales.queda)}</strong> saldo
+            <button type="button" className="coc-eq-btn" onClick={() => setVerCifra('queda')}>
+              <span className="coc-eq-dot" style={{ background: 'var(--success)' }} />
+              <strong className="mono" style={{ color: 'var(--success)' }}>{num(totales.queda)}</strong> {mercado.estado === 'abierto' ? 'saldo' : 'saldo final'}
             </button>
           </div>
         </div>
 
         {totales.diferencia != null && totales.vieresConDiferencia > 0 && (
-          <div style={{ marginTop: '.65rem', paddingTop: '.55rem', borderTop: '1px solid var(--border)', fontSize: '.82rem', display: 'flex', alignItems: 'center', gap: '.5rem', flexWrap: 'wrap' }}>
+          <div
+            className="coc-m-callout warn"
+            style={{ marginTop: '.75rem', marginBottom: 0, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.6rem', flexWrap: 'wrap' }}
+          >
             <span>
               ⚠ Según el inventario{resumen.inventarioAl ? ` al ${fmtDia(resumen.inventarioAl)}` : ''} quedan <strong className="mono">{num(totales.inventario ?? 0)}</strong>
               {' · diferencia '}
@@ -454,6 +458,7 @@ export function MercadoPanel({
               {' en '}{totales.vieresConDiferencia} víver{totales.vieresConDiferencia === 1 ? '' : 'es'}
             </span>
             <button
+              type="button"
               className={`btn btn-sm ${soloDif ? 'btn-primary' : 'btn-ghost'}`}
               onClick={() => {
                 const activar = !soloDif;
@@ -461,7 +466,7 @@ export function MercadoPanel({
                 if (activar) elegirTab('existencias');
               }}
             >
-              {soloDif ? '↩ Ver todos' : 'Ver solo estos'}
+              {soloDif ? '↩ Mostrar todos' : 'Ver diferencias'}
             </button>
           </div>
         )}
