@@ -14,7 +14,7 @@ import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
 import { MenuAcciones } from '@/shared/ui/MenuAcciones';
 import './compras-listas.css';
 import { errorMotivoCambio, lineaCambioProveedor, lineaReaperturaOc } from './cambioProveedor';
-import { textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
+import { esCuentaCredito, textoOrdenAprobacion, textoOrdenPago, type CotizacionMensaje } from './ordenPagoTxt';
 import { montoFinalOferta } from './score';
 import { MensajeWhatsappModal } from './MensajeWhatsappModal';
 import { mensajeConfirmarRetiro, puedeMostrarWhatsappRetiro } from './mensajeConfirmarRetiro';
@@ -3624,14 +3624,17 @@ function OrdenDetailModal({
   const textoAprobacion = async () => {
     const tasaOc = Number(o.oferta_detalle?.tasa_oc) > 0 ? Number(o.oferta_detalle?.tasa_oc) : null;
     const { cotizaciones, ofertas } = await cotizacionesConOfertasMsg();
-    return textoOrdenAprobacion(o, nombreProveedorMsg(), personasMsg(), { cotizaciones, ofertas, tasaBs: tasaOc ?? tasaHoyBs });
+    const proveedor = nombreProveedorMsg();
+    const personas = personasMsg();
+    const extra = { cotizaciones, ofertas, tasaBs: tasaOc ?? tasaHoyBs };
+    setMensajeWs({
+      titulo: `Avisar para aprobar · ${o.oc_codigo ?? o.codigo}`,
+      texto: textoOrdenAprobacion(o, proveedor, personas, extra),
+      textoCorto: esCuentaCredito(o)
+        ? textoOrdenAprobacion(o, proveedor, personas, { ...extra, version: 'corta' })
+        : undefined,
+    });
   };
-  // Abre la ventana «Avisar» (la de Combustible): se ve el mensaje y se elige copiarlo o mandarlo.
-  const botonWhatsapp = (texto: () => string | Promise<string>, etiqueta: string, titulo: string, tituloVentana: string) => (
-    <button type="button" className="btn btn-ghost" title={titulo} onClick={() => { void Promise.resolve(texto()).then((t) => setMensajeWs({ titulo: tituloVentana, texto: t })); }}>
-      {etiqueta}
-    </button>
-  );
   const botonWhatsappPago = (titulo: string) => (
     <button
       type="button"
@@ -3777,7 +3780,9 @@ function OrdenDetailModal({
           <button className="btn btn-ghost" onClick={onEditarOc} title="Antes de aprobarla se corrige todo: unidad y persona que solicita, motivo, finalidad, proveedor, productos (marca, cantidad, precio), descuento, IVA e IGTF, condición y nota">✎ Editar OC (todo)</button>
           <button className="btn btn-ghost" onClick={onModificar} title="Volver a la etapa de ofertas para re-elegir la oferta ganadora">↩ Re-elegir oferta</button>
           <button className="btn btn-ghost" onClick={handleOcPdf} title="Descargar la OC en PDF">↓ OC PDF</button>
-          {botonWhatsapp(textoAprobacion, '💬 WhatsApp para aprobar', 'Avisar al Gerente General por WhatsApp para su aprobación (ver el mensaje, copiarlo o enviarlo): orden, proveedor, quién la pide y el analista, cuántos productos son, condición y total', `Avisar para aprobar · ${o.oc_codigo ?? o.codigo}`)}
+          <button type="button" className="btn btn-ghost" onClick={() => { void textoAprobacion(); }}>
+            💬 WhatsApp para aprobar
+          </button>
           <button className="btn btn-danger" onClick={onAnular} title="Anular esta OC (queda en estado Anulada)">⊘ Anular OC</button>
         </>
       )}

@@ -432,7 +432,7 @@ export function lineasCotizaciones(
 
 export function textoOrdenAprobacion(
   orden: Orden, proveedorNombre: string, personas?: PersonasOrden,
-  extra?: { cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; tasaBs?: number | null },
+  extra?: { cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; tasaBs?: number | null; version?: VersionWhatsappPago },
 ): string {
   const mon = (orden.moneda ?? 'USD').toUpperCase() === 'BS' ? 'Bs' : '$';
   const detalle = detalleTxt(orden);
@@ -458,7 +458,9 @@ export function textoOrdenAprobacion(
   if (orden.condiciones_pago) L.push(`📋 *Condición:* ${labelCondicionPago(orden.condiciones_pago)}`);
   const vigencia = lineaVigenciaCredito(orden);
   if (vigencia) L.push(vigencia);
-  L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot, pagoSoloDivisaOBinance(orden.metodo_pago)));
+  if (extra?.version !== 'corta') {
+    L.push(...lineasCotizaciones(extra?.cotizaciones ?? [], orden.moneda, tasaResuelta.tasa, etiquetaCot, pagoSoloDivisaOBinance(orden.metodo_pago)));
+  }
   L.push(`💵 *Total:* ${montoTxt(orden.total, mon)}`);
   L.push('🏢 *MINERAL GROUP GUAYANA C.A.*');
   return L.join('\n');

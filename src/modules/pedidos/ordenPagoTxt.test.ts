@@ -698,3 +698,16 @@ it.each(['binance_usdt', 'divisas_efectivo'])('omite el equivalente en bolívare
     }
   }
 });
+
+it('permite resumir el aviso de aprobación de compras y servicios a crédito', () => {
+  for (const clase of [base.clase, 'servicio'] as const) {
+    const credito: Orden = { ...base, clase, condiciones_pago: 'credito', notas: 'NOTA DE PRUEBA', total: 100 };
+    const datos = { cotizaciones: [{ proveedor: 'MAXI SHOES', monto: 100, elegida: true }] };
+    const larga = textoOrdenAprobacion(credito, 'MAXI SHOES', undefined, datos);
+    const corta = textoOrdenAprobacion(credito, 'MAXI SHOES', undefined, { ...datos, version: 'corta' });
+    expect(larga).toContain('COTIZACIONES');
+    expect(corta).not.toContain('COTIZACIONES');
+    expect(corta).toContain('NOTA DE PRUEBA');
+    expect(corta).toContain('$100,00');
+  }
+});
