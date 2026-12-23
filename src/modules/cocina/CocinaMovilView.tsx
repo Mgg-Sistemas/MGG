@@ -211,7 +211,7 @@ export function CocinaMovilView() {
                     <span className="icono" aria-hidden>{EMOJI_COMIDA[t]}</span>
                     <span className="texto">
                       <span>{labelTipoComida(t)}</span>
-                      <small>{ya ? `Ya cargada hoy (${num(ya.platos)} pers.) · agregar otra` : `Personas y consumo de ${sel.cocina.nombre}`}</small>
+                      <small>{ya ? `Hoy · ${num(ya.platos)} pers.` : 'Sin cargar hoy'}</small>
                     </span>
                   </button>
                 );
@@ -282,19 +282,21 @@ export function CocinaMovilView() {
                 className="btn btn-ghost btn-sm"
                 disabled={paginaActual <= 1}
                 onClick={() => setPaginaHist((p) => Math.max(1, p - 1))}
+                aria-label="Página anterior"
               >
-                ← Anterior
+                ←
               </button>
               <span className="comida-pag-info">
-                Pág. {paginaActual} de {totalPaginas}
+                Pág. {paginaActual}/{totalPaginas} · desliza ↔
               </span>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
                 disabled={paginaActual >= totalPaginas}
                 onClick={() => setPaginaHist((p) => Math.min(totalPaginas, p + 1))}
+                aria-label="Página siguiente"
               >
-                Siguiente →
+                →
               </button>
             </div>
           )}
