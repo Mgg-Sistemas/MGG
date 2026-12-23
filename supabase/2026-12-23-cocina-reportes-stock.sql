@@ -10,6 +10,8 @@
 
 create table if not exists public.cocina_reportes_stock (
   id uuid primary key default gen_random_uuid(),
+  cocina_id uuid,
+  cocina_nombre text,
   producto_id uuid not null,
   sku text not null,
   nombre text not null,
@@ -28,6 +30,10 @@ create table if not exists public.cocina_reportes_stock (
 
 alter table public.cocina_reportes_stock
   add column if not exists resolucion text;
+alter table public.cocina_reportes_stock
+  add column if not exists cocina_id uuid;
+alter table public.cocina_reportes_stock
+  add column if not exists cocina_nombre text;
 
 do $$
 begin

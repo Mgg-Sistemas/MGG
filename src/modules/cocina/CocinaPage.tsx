@@ -388,9 +388,9 @@ function CocinaDetalle({ info, canWrite, actor, userEmail, recetas, portadas, on
   const [reportesStock, setReportesStock] = useState<ReporteStockDiferencia[]>([]);
 
   const reloadReportesStock = useCallback(async () => {
-    try { setReportesStock(await listReportesStockPendientes()); }
+    try { setReportesStock(await listReportesStockPendientes(cocinaId)); }
     catch { /* tabla cocina_reportes_stock puede no existir aún */ }
-  }, []);
+  }, [cocinaId]);
 
   // Alerta "a restablecer el mercado": avisa a Pedidos/Compras que hay que reponer víveres.
   async function enviarAlertaMercado() {

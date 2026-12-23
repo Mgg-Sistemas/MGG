@@ -295,6 +295,8 @@ export function CocinaMovilView() {
 
       {modalStock && sel && (
         <StockMovilModal
+          cocinaId={sel.cocina.id}
+          cocinaNombre={sel.cocina.nombre}
           viveres={viveresSel}
           actor={actor}
           actorName={actorName}

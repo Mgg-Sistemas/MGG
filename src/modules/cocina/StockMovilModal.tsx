@@ -18,11 +18,15 @@ import { esStockBajo, mensajeStockDiferencia, mensajeStockItem, mensajeStockTota
 import { reportarDiferenciaStock } from './reportesStock.repository';
 
 export function StockMovilModal({
+  cocinaId,
+  cocinaNombre,
   viveres,
   actor,
   actorName,
   onClose,
 }: {
+  cocinaId: string;
+  cocinaNombre: string;
   viveres: Producto[];
   actor: string;
   actorName?: string | null;
@@ -63,13 +67,15 @@ export function StockMovilModal({
     setEnviandoDif(true);
     try {
       await reportarDiferenciaStock({
+        cocinaId,
+        cocinaNombre,
         producto: p,
         cantidadReal: parsedReal,
         nota: notaDif,
         actor,
         actorName,
       });
-      toast('Diferencia reportada al módulo de Cocina (PC)', 'success');
+      toast(`Diferencia reportada para ${cocinaNombre}`, 'success');
     } catch (e) {
       toast(e instanceof Error ? e.message : 'No se pudo enviar el aviso al sistema', 'error');
     } finally {
@@ -120,7 +126,7 @@ export function StockMovilModal({
           </div>
         </div>
 
-        <CompartirWhatsapp texto={mensajeStockItem(elegido, { reportadoPor })} />
+        <CompartirWhatsapp texto={mensajeStockItem(elegido, { cocina: cocinaNombre, reportadoPor })} />
 
         <div style={{ marginTop: '.85rem' }}>
           {!mostrarFormDif ? (
@@ -174,11 +180,12 @@ export function StockMovilModal({
               </button>
               <CompartirWhatsapp
                 texto={mensajeStockDiferencia(elegido, {
+                  cocina: cocinaNombre,
                   cantidadReal: parsedReal,
                   nota: notaDif,
                   reportadoPor,
                 })}
-                onAccion={() => { void reportarDiferenciaStock({ producto: elegido, cantidadReal: parsedReal, nota: notaDif, actor, actorName }).catch(() => {}); }}
+                onAccion={() => { void reportarDiferenciaStock({ cocinaId, cocinaNombre, producto: elegido, cantidadReal: parsedReal, nota: notaDif, actor, actorName }).catch(() => {}); }}
               />
             </div>
           )}
@@ -188,10 +195,10 @@ export function StockMovilModal({
   }
 
   return (
-    <Modal
+      <Modal
       key="stock-list"
       className="coc-modal"
-      title="📦 Stock de Cocina"
+      title={`📦 Stock · ${cocinaNombre}`}
       size="md"
       minimizable={false}
       onClose={onClose}
@@ -205,6 +212,7 @@ export function StockMovilModal({
         <CompartirWhatsapp
           texto={mensajeStockTotal(lista, {
             titulo: soloCriticos ? 'STOCK CRÍTICO DE COCINA' : 'STOCK ACTUAL DE COCINA',
+            cocina: cocinaNombre,
             reportadoPor,
           })}
         />

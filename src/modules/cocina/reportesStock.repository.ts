@@ -13,6 +13,8 @@ const TABLE = 'cocina_reportes_stock';
 
 export interface ReporteStockDiferencia {
   id: string;
+  cocina_id?: string | null;
+  cocina_nombre?: string | null;
   producto_id: string;
   sku: string;
   nombre: string;
@@ -30,6 +32,8 @@ export interface ReporteStockDiferencia {
 }
 
 export async function reportarDiferenciaStock(input: {
+  cocinaId?: string | null;
+  cocinaNombre?: string | null;
   producto: Producto;
   cantidadReal?: number | null;
   nota?: string | null;
@@ -42,6 +46,7 @@ export async function reportarDiferenciaStock(input: {
     ? Number(input.cantidadReal)
     : null;
   const nota = input.nota?.trim() || null;
+  const cocinaNombre = input.cocinaNombre?.trim() || null;
   const und = p.unidad ? ` ${p.unidad}` : '';
 
   let guardadoEnTabla = false;
@@ -50,6 +55,8 @@ export async function reportarDiferenciaStock(input: {
     const { data, error } = await supabase
       .from(TABLE)
       .insert({
+        cocina_id: input.cocinaId ?? null,
+        cocina_nombre: cocinaNombre,
         producto_id: p.id,
         sku: p.sku,
         nombre: p.nombre,
@@ -73,25 +80,28 @@ export async function reportarDiferenciaStock(input: {
   const detalleReal = real != null ? ` · real: ${num(real)}${und}` : '';
   const detalleNota = nota ? ` · ${nota}` : '';
   const quien = input.actorName?.trim() || input.actor;
+  const etiquetaCocina = cocinaNombre ? ` (${cocinaNombre})` : '';
 
   await push({
     destino: 'all',
     kind: 'warning',
-    title: `⚠ Stock de Cocina no coincide · ${p.nombre}`,
-    message: `${quien} reportó diferencia en ${p.nombre} (${p.sku}): sistema ${num(stockSistema)}${und}${detalleReal}${detalleNota}.`,
+    title: `⚠ Stock de Cocina${etiquetaCocina} no coincide · ${p.nombre}`,
+    message: `${quien} reportó diferencia${cocinaNombre ? ` en ${cocinaNombre}` : ''} para ${p.nombre} (${p.sku}): sistema ${num(stockSistema)}${und}${detalleReal}${detalleNota}.`,
     link: '#/app/cocina',
-    dedup_key: `cocina-stock-dif-${p.id}`,
+    dedup_key: `cocina-stock-dif-${input.cocinaId ?? 'global'}-${p.id}`,
   });
 
   return { guardadoEnTabla, reporte };
 }
 
-export async function listReportesStockPendientes(): Promise<ReporteStockDiferencia[]> {
-  const { data, error } = await supabase
+export async function listReportesStockPendientes(cocinaId?: string): Promise<ReporteStockDiferencia[]> {
+  let query = supabase
     .from(TABLE)
     .select('*')
     .eq('estado', 'pendiente')
     .order('reportado_en', { ascending: false });
+  if (cocinaId) query = query.eq('cocina_id', cocinaId);
+  const { data, error } = await query;
   if (error) throw error;
   return (data ?? []) as ReporteStockDiferencia[];
 }

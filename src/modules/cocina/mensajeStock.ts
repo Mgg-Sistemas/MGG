@@ -34,7 +34,7 @@ export function esStockBajo(p: Pick<Producto, 'stock' | 'stock_min'>): boolean {
 /** Reporte de WhatsApp para un solo artículo de Cocina. */
 export function mensajeStockItem(
   p: Producto,
-  opciones: { reportadoPor?: string | null; ahora?: Date } | Date = {},
+  opciones: { cocina?: string | null; reportadoPor?: string | null; ahora?: Date } | Date = {},
 ): string {
   const opts = opciones instanceof Date ? { ahora: opciones } : opciones;
   const stock = Number(p.stock) || 0;
@@ -43,8 +43,9 @@ export function mensajeStockItem(
   const lineas: string[] = [
     '📦 *EXISTENCIA DE COCINA*',
     '',
-    `🧾 *Artículo:* ${p.nombre}`,
   ];
+  if (opts.cocina?.trim()) lineas.push(`🍽 *Cocina:* ${opts.cocina.trim()}`);
+  lineas.push(`🧾 *Artículo:* ${p.nombre}`);
   if (p.sku) lineas.push(`🔢 *Código:* ${p.sku}`);
   lineas.push(`📊 *Stock actual:* ${num(stock)}${und}`);
   if (min > 0) lineas.push(`📉 *Mínimo:* ${num(min)}${und}`);
@@ -58,30 +59,30 @@ export function mensajeStockItem(
 /** Reporte de WhatsApp para todo el stock listado de Cocina. */
 export function mensajeStockTotal(
   productos: Producto[],
-  opciones: { titulo?: string; reportadoPor?: string | null; ahora?: Date } = {},
+  opciones: { titulo?: string; cocina?: string | null; reportadoPor?: string | null; ahora?: Date } = {},
 ): string {
   const titulo = (opciones.titulo?.trim() || 'STOCK ACTUAL DE COCINA').toUpperCase();
   const fecha = fechaCaracas(opciones.ahora);
+  const cocina = opciones.cocina?.trim();
   if (!productos.length) {
-    return [
-      `📦 *${titulo}*`,
-      '',
-      `📅 *Fecha:* ${fecha}`,
-      'Sin artículos para mostrar.',
-      '',
-      pie(opciones.reportadoPor),
-    ].join('\n');
+    const vacio = [`📦 *${titulo}*`, ''];
+    if (cocina) vacio.push(`🍽 *Cocina:* ${cocina}`);
+    vacio.push(`📅 *Fecha:* ${fecha}`, 'Sin artículos para mostrar.', '', pie(opciones.reportadoPor));
+    return vacio.join('\n');
   }
 
   const bajos = productos.filter((p) => (Number(p.stock) || 0) <= 0 || esStockBajo(p)).length;
   const lineas: string[] = [
     `📦 *${titulo}*`,
     '',
+  ];
+  if (cocina) lineas.push(`🍽 *Cocina:* ${cocina}`);
+  lineas.push(
     `📅 *Fecha:* ${fecha}`,
     `📊 *Artículos:* ${num(productos.length)}${bajos > 0 ? ` · ${num(bajos)} en nivel crítico` : ''}`,
     '',
     '🥘 *Existencias:*',
-  ];
+  );
 
   for (const p of productos) {
     const stock = Number(p.stock) || 0;
@@ -97,7 +98,7 @@ export function mensajeStockTotal(
 /** Reporte de WhatsApp cuando el stock real no coincide con el sistema. */
 export function mensajeStockDiferencia(
   p: Producto,
-  opciones: { cantidadReal?: number | null; nota?: string | null; reportadoPor?: string | null; ahora?: Date } = {},
+  opciones: { cocina?: string | null; cantidadReal?: number | null; nota?: string | null; reportadoPor?: string | null; ahora?: Date } = {},
 ): string {
   const stock = Number(p.stock) || 0;
   const und = p.unidad ? ` ${p.unidad.trim()}` : '';
@@ -107,8 +108,9 @@ export function mensajeStockDiferencia(
   const lineas: string[] = [
     '🚨 *DIFERENCIA DE STOCK EN COCINA*',
     '',
-    `🧾 *Artículo:* ${p.nombre}`,
   ];
+  if (opciones.cocina?.trim()) lineas.push(`🍽 *Cocina:* ${opciones.cocina.trim()}`);
+  lineas.push(`🧾 *Artículo:* ${p.nombre}`);
   if (p.sku) lineas.push(`🔢 *Código:* ${p.sku}`);
   lineas.push(`📊 *Stock en sistema:* ${num(stock)}${und}`);
   lineas.push(real != null ? `🔎 *Existencia real:* ${num(real)}${und}` : '🔎 *Existencia real:* No coincide con el sistema');

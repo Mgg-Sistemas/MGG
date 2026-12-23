@@ -79,6 +79,15 @@ describe('mensajeStock', () => {
     ]);
   });
 
+  it('incluye el nombre de la cocina seleccionada cuando se indica', () => {
+    const msg = mensajeStockItem(prod({ stock: 3, stock_min: 20 }), { cocina: 'LOS PINOS', reportadoPor: 'ANTHONY', ahora });
+    expect(msg).toContain('🍽 *Cocina:* LOS PINOS');
+    const total = mensajeStockTotal([prod({ stock: 12, stock_min: 10 })], { cocina: 'MATANZAS', ahora });
+    expect(total).toContain('🍽 *Cocina:* MATANZAS');
+    const dif = mensajeStockDiferencia(prod(), { cocina: 'LOS PINOS', cantidadReal: 4, ahora });
+    expect(dif).toContain('🍽 *Cocina:* LOS PINOS');
+  });
+
   it('ningún mensaje usa el selector invisible U+FE0F', () => {
     const m1 = mensajeStockItem(prod({ stock: 0, stock_min: 5 }), { ahora });
     const m2 = mensajeStockTotal([prod({ stock: 0, stock_min: 5 })], { ahora });
