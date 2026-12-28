@@ -152,15 +152,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   const filas = useMemo(() => {
     const excluidos = new Set(['rechazada', 'cancelada', 'borrador', 'anulada']);
-    useEffect(() => { setPagina(1); }, [desde, hasta, retFlags, filtroStatus]);
-
-  const POR_PAGINA = 10;
-  const totalPaginas = Math.max(1, Math.ceil(tabla.filas.length / POR_PAGINA));
-  const paginaActual = Math.min(pagina, totalPaginas);
-  const inicioPag = (paginaActual - 1) * POR_PAGINA;
-  const filasPagina = tabla.filas.slice(inicioPag, inicioPag + POR_PAGINA);
-
-  return (datos ?? []).filter((o) => {
+    return (datos ?? []).filter((o) => {
       const est = String(o.estado ?? '').toLowerCase();
       if (excluidos.has(est)) return false;
       const f = fechaIso(o.fecha_pago || o.created_at);
