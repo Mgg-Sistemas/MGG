@@ -155,7 +155,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         })(),
         supabase.from('proveedores').select('id, nombre, rif'),
         supabase.from('tesoreria_movimientos').select('orden_id, fecha, created_at').not('orden_id', 'is', null).order('created_at', { ascending: false }).limit(2000),
-        supabase.from('ofertas_proveedor').select('orden_id, proveedor_id, proveedor_nombre, elegida').eq('elegida', true).limit(2000),
+        supabase.from('ofertas_proveedor').select('orden_id, proveedor_id, proveedor_nombre, elegida, seleccionada, estado').limit(4000),
       ]);
       if (resOrd.error) throw resOrd.error;
       const pMap = new Map<string, { nombre: string; rif: string }>();
@@ -164,8 +164,11 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       }
       setProvMap(pMap);
       const oMap = new Map<string, { nombre: string; rif: string }>();
-      for (const ofe of (resOfertas.data ?? []) as Array<{ orden_id?: string | null; proveedor_id?: string | null; proveedor_nombre?: string | null }>) {
-        if (!ofe.orden_id || oMap.has(ofe.orden_id)) continue;
+      const ofertas = (resOfertas.data ?? []) as Array<{ orden_id?: string | null; proveedor_id?: string | null; proveedor_nombre?: string | null; elegida?: boolean | null; seleccionada?: boolean | null; estado?: string | null }>;
+      for (const ofe of ofertas) {
+        if (!ofe.orden_id) continue;
+        const esElegida = Boolean(ofe.elegida || ofe.seleccionada || String(ofe.estado ?? '').toLowerCase() === 'elegida');
+        if (oMap.has(ofe.orden_id) && !esElegida) continue;
         const p = ofe.proveedor_id ? pMap.get(ofe.proveedor_id) : undefined;
         oMap.set(ofe.orden_id, {
           nombre: p?.nombre || ofe.proveedor_nombre || '',
