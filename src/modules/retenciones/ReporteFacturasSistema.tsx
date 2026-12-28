@@ -97,14 +97,21 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   const cargar = useCallback(async () => {
     try {
-      const { data, error: err } = await supabase
+      let res = await supabase
         .from('ordenes')
         .select('*')
         .is('eliminado_en', null)
         .order('created_at', { ascending: false })
         .limit(2000);
-      if (err) throw err;
-      setDatos((data ?? []) as OrdenFila[]);
+      if (res.error && /eliminado_en/i.test(res.error.message ?? '')) {
+        res = await supabase
+          .from('ordenes')
+          .select('*')
+          .order('created_at', { ascending: false })
+          .limit(2000);
+      }
+      if (res.error) throw res.error;
+      setDatos(((res.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en));
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron leer las órdenes del sistema.');
