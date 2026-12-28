@@ -105,6 +105,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const [filtroRet, setFiltroRet] = useState<FiltroRetencion>('todas');
   const [filtroStatus, setFiltroStatus] = useState<string>('todos');
   const [colsActivas, setColsActivas] = useState<boolean[]>(() => COLUMNAS_DEF.map(() => true));
+  const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<OrdenFila[] | null>(null);
   const [error, setError] = useState('');
   const [generando, setGenerando] = useState(false);
@@ -137,7 +138,15 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   const filas = useMemo(() => {
     const excluidos = new Set(['rechazada', 'cancelada', 'borrador', 'anulada']);
-    return (datos ?? []).filter((o) => {
+    useEffect(() => { setPagina(1); }, [desde, hasta, filtroRet, filtroStatus]);
+
+  const POR_PAGINA = 10;
+  const totalPaginas = Math.max(1, Math.ceil(tabla.filas.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const inicioPag = (paginaActual - 1) * POR_PAGINA;
+  const filasPagina = tabla.filas.slice(inicioPag, inicioPag + POR_PAGINA);
+
+  return (datos ?? []).filter((o) => {
       const est = String(o.estado ?? '').toLowerCase();
       if (excluidos.has(est)) return false;
       const f = fechaIso(o.fecha_pago || o.created_at);
@@ -293,6 +302,14 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     }
   }
 
+  useEffect(() => { setPagina(1); }, [desde, hasta, filtroRet, filtroStatus]);
+
+  const POR_PAGINA = 10;
+  const totalPaginas = Math.max(1, Math.ceil(tabla.filas.length / POR_PAGINA));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const inicioPag = (paginaActual - 1) * POR_PAGINA;
+  const filasPagina = tabla.filas.slice(inicioPag, inicioPag + POR_PAGINA);
+
   return (
     <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
       <h2>Facturas cargadas · Compras / Almacén / Delivery</h2>
@@ -362,8 +379,8 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         <table className="table">
           <thead><tr>{tabla.encabezados.map((c) => <th key={c}>{c}</th>)}</tr></thead>
           <tbody>
-            {tabla.filas.map((f, i) => (
-              <tr key={filas[i].id}>
+            {filasPagina.map((f, i) => (
+              <tr key={filas[inicioPag + i].id}>
                 {f.map((c, j) => (
                   <td key={j}>
                     {j === idxRetencion ? (
@@ -381,6 +398,18 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         </table>
       </div>
       {datos && !error && !filas.length && <p className="muted">Sin registros para el rango de fechas y filtros seleccionados.</p>}
+      {datos && !error && tabla.filas.length > POR_PAGINA && (
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '.65rem', gap: '.5rem', flexWrap: 'wrap' }}>
+          <span className="muted" style={{ fontSize: '.8rem' }}>
+            Mostrando {inicioPag + 1}–{Math.min(inicioPag + POR_PAGINA, tabla.filas.length)} de {tabla.filas.length}
+          </span>
+          <div style={{ display: 'flex', gap: '.4rem', alignItems: 'center' }}>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={paginaActual <= 1} onClick={() => setPagina((p) => Math.max(1, p - 1))}>← Anterior</button>
+            <span className="muted" style={{ fontSize: '.8rem' }}>Página {paginaActual} de {totalPaginas}</span>
+            <button type="button" className="btn btn-ghost btn-sm" disabled={paginaActual >= totalPaginas} onClick={() => setPagina((p) => Math.min(totalPaginas, p + 1))}>Siguiente →</button>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
