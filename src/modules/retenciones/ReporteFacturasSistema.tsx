@@ -170,6 +170,12 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     return (datos ?? []).filter((o) => {
       const est = String(o.estado ?? '').toLowerCase();
       if (excluidos.has(est)) return false;
+      const met = String(o.metodo_pago ?? '').toLowerCase();
+      const cod = String(o.oc_codigo || o.codigo || '').toUpperCase();
+      const esOcOSv = cod.startsWith('OC') || cod.startsWith('CS') || cod.startsWith('SV') || o.tipo === 'servicio';
+      if (!esOcOSv) return false;
+      const esPermitida = est.includes('pagad') || est.includes('finaliz') || met.includes('credito') || met.includes('crédito');
+      if (!esPermitida) return false;
       const f = fechaIso(o.fecha_pago || o.created_at);
       if (desde && f && f < desde) return false;
       if (hasta && f && f > hasta) return false;
