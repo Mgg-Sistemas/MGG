@@ -82,7 +82,16 @@ function montosBs(o: OrdenFila): { montoBs: number; impuestoBs: number } {
 }
 
 function tieneFactura(o: OrdenFila): boolean {
-  return Boolean(o.factura_url || o.factura_numero || (Array.isArray(o.facturas) && o.facturas.length > 0));
+  return Boolean(
+    o.comprobante_tipo === 'factura'
+    || o.factura_url
+    || o.factura_path
+    || o.pago_factura_path
+    || o.comprobante_path
+    || o.factura_numero
+    || (Array.isArray(o.factura_paths) && o.factura_paths.length > 0)
+    || (Array.isArray(o.facturas) && o.facturas.length > 0),
+  );
 }
 
 const COLUMNAS_DEF = [
