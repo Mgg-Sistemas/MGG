@@ -1,3 +1,5 @@
+import { finMesVacacional, periodoVacacional, validarSolicitudVacacional } from './vacacionesPlan';
+import { editarSolicitudVacacional, resolverSolicitudVacacional } from './vacacionesPlan.repository';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Modal, ConfirmDialog } from '@/shared/ui/Modal';
@@ -39,7 +41,9 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
   const now = useMemo(() => new Date(), []);
   const [cursor, setCursor] = useState({ y: now.getFullYear(), m: now.getMonth() });
   const [personal, setPersonal] = useState<Personal[]>([]);
-  const [eventos, setEventos] = useState<RrhhEvento[]>([]);
+  const [registros, setEventos] = useState<RrhhEvento[]>([]);
+  const [editando, setEditando] = useState<RrhhEvento | null>(null);
+  const eventos = useMemo(() => registros.filter((e) => e.estado !== 'solicitada' && e.estado !== 'rechazada'), [registros]);
   const [loading, setLoading] = useState(true);
   const [detalle, setDetalle] = useState<RrhhEvento | null>(null);
   const [addOpen, setAddOpen] = useState(false);
@@ -52,7 +56,7 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
     // Cada carga con su propio catch: un fallo en eventos no deja sin personal al selector.
     const [ps, ev] = await Promise.all([
       listPersonal(false, empresa).catch((e) => { toast(e instanceof Error ? e.message : 'No se pudo cargar el personal', 'error'); return [] as Personal[]; }),
-      listEventos(undefined, 'vacacion', empresa).catch(() => [] as RrhhEvento[]),
+      listEventos(undefined, 'vacacion', empresa).catch(() => { toast('No se pudieron leer las vacaciones', 'error'); return [] as RrhhEvento[]; }),
     ]);
     setPersonal(ps); setEventos(ev);
     setLoading(false);
@@ -61,6 +65,7 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
   useRealtime(['rrhh_eventos', 'personal'], () => { void recargar(); });
 
   const persById = useMemo(() => new Map(personal.map((p) => [p.id, p])), [personal]);
+  const solicitudes = registros.filter((e) => persById.has(e.personal_id) && (e.estado === 'solicitada' || e.estado === 'rechazada'));
   const deptOf = (e: RrhhEvento) => persById.get(e.personal_id)?.departamento || '';
 
   // Conflictos: vacaciones del MISMO departamento con fechas que se solapan.
@@ -139,9 +144,25 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
           </select>
           <button className="btn btn-sm" onClick={() => void exportar('xlsx')} disabled={loading || !!generando} title="Vista previa del Excel">{generando === 'xlsx' ? 'Generando…' : '📊 Excel'}</button>
           <button className="btn btn-sm" onClick={() => void exportar('pdf')} disabled={loading || !!generando} title="Vista previa del PDF">{generando === 'pdf' ? 'Generando…' : '🖨 PDF'}</button>
-          {canWrite && <button className="btn btn-primary" onClick={() => setAddOpen(true)}>+ Programar vacaciones</button>}
+          {canWrite && <button className="btn btn-primary" disabled={loading} onClick={() => setAddOpen(true)}>+ Solicitar vacaciones</button>}
         </div>
       </div>
+
+      {!loading && solicitudes.length > 0 && (
+        <div className="card" style={{ marginBottom: '.75rem' }}>
+          <h3>Solicitudes de vacaciones</h3>
+          <div style={{ display: 'grid', gap: '.5rem' }}>
+            {solicitudes.map((e) => {
+              const p = persById.get(e.personal_id);
+              return (
+                <button key={e.id} type="button" className="btn btn-ghost" onClick={() => setDetalle(e)}>
+                  {p?.nombre} {p?.apellido} · {fmtDate(e.fecha_desde)} al {fmtDate(e.fecha_hasta)} · {e.dias} días hábiles · {e.estado === 'solicitada' ? 'Por aprobar' : 'Rechazada'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {hayConflictos && (
         <div className="card" style={{ borderColor: 'var(--warning)', background: 'rgba(255,170,0,.06)', marginBottom: '.6rem', fontSize: '.85rem' }}>
@@ -180,11 +201,13 @@ export function VacacionesTab({ canWrite, actor, actorName, empresa = EMPRESA_PO
       {detalle && (
         <VacacionDetalleModal evento={detalle} persona={persById.get(detalle.personal_id) ?? null}
           enConflicto={conflictoIds.has(detalle.id)} canWrite={canWrite} actor={actor} actorName={actorName}
+          onEditar={() => { setEditando(detalle); setDetalle(null); setAddOpen(true); }}
+          registros={registros}
           onClose={() => setDetalle(null)} onChanged={async () => { setDetalle(null); await recargar(); }} />
       )}
       {addOpen && (
-        <ProgramarVacacionModal personal={personal} eventos={eventos} actor={actor} actorName={actorName}
-          onClose={() => setAddOpen(false)} onSaved={async () => { setAddOpen(false); await recargar(); }} />
+        <ProgramarVacacionModal personal={personal} eventos={registros} actor={actor} actorName={actorName} editando={editando}
+          onClose={() => { setAddOpen(false); setEditando(null); }} onSaved={async () => { setAddOpen(false); setEditando(null); await recargar(); }} />
       )}
     </div>
   );
@@ -232,16 +255,51 @@ function FilaCalendario({ row, D, persona, evs, cursorY, cursorM, conflictoIds, 
 }
 
 /* ───────── Detalle de una vacación (monto + procesar) ───────── */
-function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, actorName, onClose, onChanged }: {
+function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, actorName, onClose, onChanged, onEditar, registros }: {
   evento: RrhhEvento; persona: Personal | null; enConflicto: boolean; canWrite: boolean; actor: string; actorName: string | null;
-  onClose: () => void; onChanged: () => void;
+  onClose: () => void; onChanged: () => void; onEditar: () => void; registros: RrhhEvento[];
 }) {
   const [saving, setSaving] = useState(false);
   const dias = Number(evento.dias) || (evento.fecha_desde && evento.fecha_hasta ? diasInclusive(evento.fecha_desde, evento.fecha_hasta) : 0);
   const sueldo = Number(persona?.sueldo_base) || 0;
   const monto = montoVacacion(sueldo, dias);
 
+  const pendiente = evento.estado === 'solicitada';
+  const rechazada = evento.estado === 'rechazada';
+  const permiteProcesar = !pendiente && !rechazada && !evento.procesada;
+  const [confirmarDecision, setConfirmarDecision] = useState<'aprobada' | 'rechazada' | null>(null);
+
+  async function decidir(estado: 'aprobada' | 'rechazada') {
+    setConfirmarDecision(null);
+    if (estado === 'aprobada') {
+      const desde = evento.fecha_desde ?? '';
+      const hasta = evento.fecha_hasta ?? '';
+      const periodo = periodoVacacional(persona?.fecha_ingreso, desde);
+      const otros = registros.filter((e) => e.id !== evento.id && e.personal_id === evento.personal_id && e.estado !== 'rechazada' && e.estado !== 'solicitada');
+      const error = validarSolicitudVacacional({
+        ingreso: persona?.fecha_ingreso, desde, hasta, dias,
+        comprometidos: diasComprometidos(otros, periodo),
+        excepcion: evento.descripcion?.split('\n').find((l) => l.startsWith('Excepción LOTTT: '))?.slice('Excepción LOTTT: '.length) ?? '',
+      });
+      if (error) { toast(error, 'error'); return; }
+      if (otros.some((e) => e.fecha_desde && e.fecha_hasta && solapan(desde, hasta, e.fecha_desde, e.fecha_hasta))) {
+        toast('El trabajador ya tiene vacaciones aprobadas en esas fechas.', 'error');
+        return;
+      }
+    }
+    setSaving(true);
+    try {
+      await resolverSolicitudVacacional(evento.id, estado, evento.descripcion, actorName || actor);
+      toast(estado === 'aprobada' ? 'Solicitud aprobada' : 'Solicitud rechazada', 'success');
+      onChanged();
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo revisar la solicitud', 'error');
+      setSaving(false);
+    }
+  }
+
   async function procesar() {
+    if (!permiteProcesar) return;
     if (!persona) { toast('Sin trabajador asociado', 'error'); return; }
     if (sueldo <= 0) { toast('El trabajador no tiene sueldo base cargado', 'error'); return; }
     setSaving(true);
@@ -263,8 +321,13 @@ function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, a
   return (
     <Modal title="Detalle de vacaciones" size="md" onClose={onClose} footer={
       <>
-        {canWrite && !evento.procesada && <button className="btn btn-ghost" onClick={() => setConfirmarBorrar(true)} style={{ color: 'var(--danger)' }}>🗑 Eliminar</button>}
-        {canWrite && !evento.procesada && <button className="btn btn-primary" onClick={procesar} disabled={saving || sueldo <= 0}>{saving ? 'Procesando…' : '💸 Procesar Vacación'}</button>}
+        {canWrite && pendiente && <>
+          <button className="btn btn-ghost" disabled={saving} onClick={onEditar}>Editar solicitud</button>
+          <button className="btn btn-ghost" disabled={saving} onClick={() => setConfirmarDecision('rechazada')}>Rechazar</button>
+          <button className="btn btn-primary" disabled={saving} onClick={() => setConfirmarDecision('aprobada')}>Aprobar</button>
+        </>}
+        {canWrite && permiteProcesar && <button className="btn btn-ghost" onClick={() => setConfirmarBorrar(true)} style={{ color: 'var(--danger)' }}>🗑 Eliminar</button>}
+        {canWrite && permiteProcesar && <button className="btn btn-primary" onClick={procesar} disabled={saving || sueldo <= 0}>{saving ? 'Procesando…' : '💸 Procesar Vacación'}</button>}
         <button className="btn btn-ghost" onClick={onClose}>Cerrar</button>
       </>
     }>
@@ -279,6 +342,7 @@ function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, a
         <div><span className="muted">Desde:</span> <strong>{fmtDate(evento.fecha_desde)}</strong></div>
         <div><span className="muted">Hasta:</span> <strong>{fmtDate(evento.fecha_hasta)}</strong></div>
         <div><span className="muted">Días:</span> <strong>{dias}</strong></div>
+        <div><span className="muted">Estado:</span> <strong>{pendiente ? 'Por aprobar' : rechazada ? 'Rechazada' : evento.procesada ? 'Procesada' : evento.estado === 'aprobada' ? 'Aprobada' : 'Registrada'}</strong></div>
         <div><span className="muted">Sueldo mensual:</span> <strong className="mono">{sueldo > 0 ? money(sueldo) : '—'}</strong></div>
       </div>
       {evento.descripcion && <div style={{ marginTop: '.5rem', fontSize: '.84rem' }}><span className="muted">Nota:</span> {evento.descripcion}</div>}
@@ -291,7 +355,19 @@ function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, a
         {sueldo <= 0 && <small style={{ color: 'var(--danger)' }}>Cargá el sueldo base del trabajador en la pestaña Personal para poder procesar.</small>}
       </div>
 
-      {evento.procesada ? (
+      {confirmarDecision && (
+        <ConfirmDialog
+          title={confirmarDecision === 'aprobada' ? 'Aprobar solicitud de vacaciones' : 'Rechazar solicitud de vacaciones'}
+          confirmText={confirmarDecision === 'aprobada' ? 'Aprobar' : 'Rechazar'}
+          message={confirmarDecision === 'aprobada' ? 'Las fechas aprobadas quedarán en el calendario de vacaciones.' : 'La solicitud quedará registrada como rechazada.'}
+          onConfirm={() => { void decidir(confirmarDecision); }}
+          onCancel={() => setConfirmarDecision(null)}
+        />
+      )}
+
+      {pendiente || rechazada ? (
+        <p className="muted">{pendiente ? 'Pendiente de aprobación de RRHH.' : 'Solicitud rechazada.'}</p>
+      ) : evento.procesada ? (
         <div className="muted" style={{ marginTop: '.6rem', fontSize: '.84rem' }}>✓ Ya procesada — está en la cola de pago de Tesorería (o ya pagada).</div>
       ) : (
         <div className="muted" style={{ marginTop: '.6rem', fontSize: '.84rem' }}>Al <strong>Procesar Vacación</strong> se genera un renglón en Tesorería (motivo <strong>Vacaciones</strong>) para pagarlo.</div>
@@ -310,25 +386,39 @@ function VacacionDetalleModal({ evento, persona, enConflicto, canWrite, actor, a
 }
 
 /* ───────── Programar vacaciones (con chequeo de cruce por depto) ───────── */
-function ProgramarVacacionModal({ personal, eventos, actor, actorName, onClose, onSaved }: {
-  personal: Personal[]; eventos: RrhhEvento[]; actor: string; actorName: string | null; onClose: () => void; onSaved: () => void;
+function diasComprometidos(eventos: RrhhEvento[], periodo: ReturnType<typeof periodoVacacional>): number {
+  if (!periodo) return 0;
+  return eventos.reduce((total, e) => e.fecha_desde && e.fecha_desde >= periodo.aniversario && e.fecha_desde < periodo.siguiente
+    ? total + (Number(e.dias) || 0) : total, 0);
+}
+
+function ProgramarVacacionModal({ personal, eventos, actor, actorName, editando, onClose, onSaved }: {
+  personal: Personal[]; eventos: RrhhEvento[]; actor: string; actorName: string | null; editando: RrhhEvento | null; onClose: () => void; onSaved: () => void;
 }) {
-  const [personaId, setPersonaId] = useState('');
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
-  const [descripcion, setDescripcion] = useState('');
+  const [personaId, setPersonaId] = useState(editando?.personal_id ?? '');
+  const [desde, setDesde] = useState(editando?.fecha_desde ?? '');
+  const [hasta, setHasta] = useState(editando?.fecha_hasta ?? '');
+  const [diasInput, setDiasInput] = useState(editando?.dias?.toString() ?? '');
+  const notaPrevia = editando?.descripcion?.split('\n') ?? [];
+  const [excepcion, setExcepcion] = useState(notaPrevia.find((l) => l.startsWith('Excepción LOTTT: '))?.slice('Excepción LOTTT: '.length) ?? '');
+  const [descripcion, setDescripcion] = useState(notaPrevia.filter((l) => !l.startsWith('Excepción LOTTT: ')).join('\n'));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const persona = personal.find((p) => p.id === personaId) ?? null;
-  const dias = desde && hasta ? diasInclusive(desde, hasta) : 0;
+  const dias = Number(diasInput);
+  const periodo = periodoVacacional(persona?.fecha_ingreso, desde);
+  const fueraPlazo = !!periodo && (desde < periodo.aniversario || desde > periodo.limite);
+  const otros = eventos.filter((e) => e.id !== editando?.id && e.personal_id === personaId && e.estado !== 'rechazada');
+  const comprometidos = diasComprometidos(otros, periodo);
+  const crucePersonal = otros.some((e) => e.fecha_desde && e.fecha_hasta && desde && hasta && solapan(desde, hasta, e.fecha_desde, e.fecha_hasta));
 
   // Cruce con el mismo departamento.
   const conflicto = useMemo(() => {
     if (!persona?.departamento || !desde || !hasta) return null;
     const dep = persona.departamento.toLowerCase();
     for (const e of eventos) {
-      if (e.personal_id === personaId || !e.fecha_desde || !e.fecha_hasta) continue;
+      if (e.estado === 'solicitada' || e.estado === 'rechazada' || e.personal_id === personaId || !e.fecha_desde || !e.fecha_hasta) continue;
       const otra = personal.find((p) => p.id === e.personal_id);
       if ((otra?.departamento || '').toLowerCase() !== dep) continue;
       if (solapan(desde, hasta, e.fecha_desde, e.fecha_hasta)) return otra ? `${otra.nombre} ${otra.apellido}` : 'otro trabajador';
@@ -340,21 +430,26 @@ function ProgramarVacacionModal({ personal, eventos, actor, actorName, onClose, 
     e.preventDefault(); setError(null);
     if (!persona) { setError('Elegí el trabajador.'); return; }
     if (!desde || !hasta) { setError('Indicá las fechas.'); return; }
-    if (dias <= 0) { setError('La fecha "hasta" debe ser posterior o igual a "desde".'); return; }
+    const validacion = validarSolicitudVacacional({ ingreso: persona.fecha_ingreso, desde, hasta, dias, comprometidos, excepcion });
+    if (validacion) { setError(validacion); return; }
+    if (crucePersonal) { setError('Este trabajador ya tiene una solicitud o vacaciones en esas fechas.'); return; }
     if (conflicto) { setError(`Cruce de vacaciones: ${conflicto} (mismo departamento) ya está de vacaciones en esas fechas.`); return; }
     setSaving(true);
     try {
-      await crearEvento({ personal_id: persona.id, tipo: 'vacacion', fecha_desde: desde, fecha_hasta: hasta, dias, descripcion }, actor, actorName);
-      toast('Vacaciones programadas', 'success');
+      const nota = [descripcion.trim(), fueraPlazo && 'Excepción LOTTT: ' + excepcion.trim()].filter(Boolean).join('\n') || null;
+      const cambios = { fecha_desde: desde, fecha_hasta: hasta, dias, descripcion: nota };
+      if (editando) await editarSolicitudVacacional(editando.id, cambios);
+      else await crearEvento({ ...cambios, personal_id: persona.id, tipo: 'vacacion', estado: 'solicitada' }, actor, actorName);
+      toast(editando ? 'Solicitud actualizada' : 'Solicitud registrada para aprobación', 'success');
       onSaved();
     } catch (err) { setError(err instanceof Error ? err.message : 'No se pudo guardar'); setSaving(false); }
   }
 
   return (
-    <Modal title="Programar vacaciones" size="md" onClose={() => !saving && onClose()} footer={
+    <Modal title={editando ? 'Editar solicitud de vacaciones' : 'Solicitar vacaciones'} size="md" onClose={() => !saving && onClose()} footer={
       <>
         <button className="btn btn-ghost" onClick={onClose} disabled={saving}>Cancelar</button>
-        <button type="submit" form="prog-vac" className="btn btn-primary" disabled={saving || !!conflicto}>{saving ? 'Guardando…' : 'Programar'}</button>
+        <button type="submit" form="prog-vac" className="btn btn-primary" disabled={saving || !!conflicto}>{saving ? 'Guardando…' : editando ? 'Guardar cambios' : 'Solicitar'}</button>
       </>
     }>
       <form id="prog-vac" onSubmit={guardar}>
@@ -362,16 +457,28 @@ function ProgramarVacacionModal({ personal, eventos, actor, actorName, onClose, 
         <div className="form-grid">
           <div className="form-row" style={{ gridColumn: '1 / -1' }}>
             <label>Trabajador</label>
-            <select className="select" value={personaId} onChange={(e) => setPersonaId(e.target.value)} required>
+            <select className="select" value={personaId} disabled={!!editando} onChange={(e) => setPersonaId(e.target.value)} required>
               <option value="">— elegir —</option>
               {personal.filter((p) => p.activo).map((p) => <option key={p.id} value={p.id}>{p.nombre} {p.apellido}{p.departamento ? ` · ${p.departamento}` : ''}</option>)}
             </select>
           </div>
           <div className="form-row"><label>Desde</label><input className="input" type="date" value={desde} max={hasta || undefined} onChange={(e) => setDesde(e.target.value)} required /></div>
           <div className="form-row"><label>Hasta</label><input className="input" type="date" value={hasta} min={desde || undefined} onChange={(e) => setHasta(e.target.value)} required /></div>
+          <div className="form-row">
+            <label>Días hábiles a disfrutar</label>
+            <input className="input" type="number" min={1} max={30} value={diasInput} onChange={(e) => setDiasInput(e.target.value)} required />
+            <small className="muted">Cuenta los días según la jornada del trabajador, excluyendo sus descansos y feriados.</small>
+          </div>
+          <div className="form-row">
+            <button type="button" className="btn btn-ghost" disabled={!desde} onClick={() => setHasta(finMesVacacional(desde) ?? '')}>Usar un mes calendario</button>
+          </div>
+          {fueraPlazo && <div className="form-row" style={{ gridColumn: '1 / -1' }}>
+            <label>Excepción documentada según los artículos 199 y 200</label>
+            <input className="input" value={excepcion} onChange={(e) => setExcepcion(e.target.value)} placeholder="Motivo y período al que corresponde" required />
+          </div>}
           <div className="form-row" style={{ gridColumn: '1 / -1' }}><label>Nota (opcional)</label><input className="input" value={descripcion} onChange={(e) => setDescripcion(e.target.value)} placeholder="Detalle" /></div>
         </div>
-        {dias > 0 && <div className="muted" style={{ marginTop: '.4rem', fontSize: '.84rem' }}>{dias} día(s){persona && Number(persona.sueldo_base) > 0 ? ` · pago estimado ${money(montoVacacion(Number(persona.sueldo_base), dias))}` : ''}</div>}
+        {periodo && <p className="muted">Derecho desde el {fmtDate(periodo.aniversario)} · plazo ordinario hasta el {fmtDate(periodo.limite)} · saldo de referencia {Math.max(0, periodo.diasHabiles - comprometidos)} de {periodo.diasHabiles} días hábiles.</p>}
         {conflicto && <div className="card" style={{ borderColor: 'var(--warning)', background: 'rgba(255,170,0,.06)', marginTop: '.5rem', fontSize: '.84rem' }}>⚠ <strong>{conflicto}</strong> (mismo departamento) ya tiene vacaciones que se cruzan con esas fechas. Ajustá las fechas.</div>}
       </form>
     </Modal>

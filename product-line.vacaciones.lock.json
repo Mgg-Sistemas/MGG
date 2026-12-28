@@ -1,0 +1,8 @@
+{
+  "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
+  "commit": "91a1311e62cf0249e6c43bd154f60f5c0b116d7a",
+  "assets": {
+    "src/modules/rrhh/vacacionesPlan.ts": "6a9cd497711c409dc6cf86ec542dca3f0bb42eb4",
+    "src/modules/rrhh/vacacionesPlan.repository.ts": "163969c9b97623e65aaefd4d3397ef43ee95ea2c"
+  }
+}
