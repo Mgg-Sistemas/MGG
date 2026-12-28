@@ -13,6 +13,7 @@
      - Descarga PDF (jsPDF + autotable), Excel con formato, CSV plano y WhatsApp.
    ============================================================ */
 
+import { imprimirConNombrePdf } from '@/shared/lib/descargaPdf';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -333,7 +334,7 @@ export function ExportarDocumentosModal({
             <button
               type="button"
               className="btn btn-primary btn-sm"
-              onClick={() => window.print()}
+              onClick={() => imprimirConNombrePdf(`documentos-${desde || 'inicio'}-${hasta || 'hoy'}`)}
               disabled={!filasActivas.length}
               style={{ background: '#ff8a00', color: '#000', fontWeight: 700 }}
               title="Imprimir el reporte directamente con formato limpio"

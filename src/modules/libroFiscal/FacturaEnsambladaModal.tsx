@@ -6,6 +6,7 @@
    2. El soporte físico original adjunto (imagen o PDF de la factura del proveedor).
    ============================================================ */
 
+import { imprimirConNombrePdf } from '@/shared/lib/descargaPdf';
 import { useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import type { RenglonValery } from './RegistrarFacturaRetencion';
@@ -80,7 +81,7 @@ export function FacturaEnsambladaModal({
   const esPdf = archivoNombre?.toLowerCase().endsWith('.pdf') || (archivoUrl?.includes('.pdf') ?? false);
 
   const imprimir = () => {
-    window.print();
+    imprimirConNombrePdf(archivoNombre || 'factura-ensamblada');
   };
 
   return (

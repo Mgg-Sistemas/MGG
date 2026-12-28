@@ -16,6 +16,7 @@
        CSV plano con BOM UTF-8 y aviso formateado para WhatsApp.
    ============================================================ */
 
+import { imprimirConNombrePdf } from '@/shared/lib/descargaPdf';
 import { useEffect, useMemo, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -441,7 +442,7 @@ export function ExportarAdministracionModal({
             </button>
             <button
               className="btn btn-primary"
-              onClick={() => window.print()}
+              onClick={() => imprimirConNombrePdf(`administracion-${desde || 'inicio'}-${hasta || 'hoy'}`)}
               disabled={!filasActivas.length}
               title="Imprimir reporte tal como está configurado"
             >

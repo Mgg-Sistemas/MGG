@@ -1,3 +1,4 @@
+import { descargarPdfConNombre, nombreDescargaPdf } from './descargaPdf';
 /* ============================================================
    MGG · Vista previa de reportes (PDF / Excel)
    Regla del sistema: nada se descarga solo. Todo reporte se MUESTRA
@@ -92,6 +93,10 @@ function abrirVisor(opts: {
   btnCerrar.addEventListener('click', cerrar);
   // No cierra al clic afuera (consistente con el resto de modales): solo botones.
   btnDescargar.addEventListener('click', () => {
+    if (opts.blob.type === 'application/pdf') {
+      descargarPdfConNombre(opts.blob, opts.filename);
+      return;
+    }
     const url = URL.createObjectURL(opts.blob);
     const a = document.createElement('a');
     a.href = url;
@@ -155,7 +160,7 @@ function imprimirPdfGenerado(doc: DocPdf, urlVista: string): void {
   imprimirPdfEnPestana(url);
 }
 
-type DocPdf = { output: (type: string) => unknown; autoPrint?: () => unknown };
+type DocPdf = { setProperties?: (properties: { title: string }) => unknown; output: (type: string) => unknown; autoPrint?: () => unknown };
 
 /** Imprime una imagen sola, en una hoja, con un iframe oculto. */
 function imprimirImagen(url: string): void {
@@ -219,12 +224,14 @@ function avisoAbrirPdf(url: string): HTMLElement {
 
 /** Muestra un PDF (jsPDF doc) en el visor. Lo usa el patch de `save`. */
 export function previewPdfDoc(doc: DocPdf, filename: string): void {
+  filename = nombreDescargaPdf(filename);
+  doc.setProperties?.({ title: filename.slice(0, -4) });
   const blob = doc.output('blob') as Blob;
   const url = URL.createObjectURL(blob);
   let cuerpo: HTMLElement;
   if (muestraPdfEnPagina(typeof navigator === 'undefined' ? undefined : navigator)) {
     const iframe = document.createElement('iframe');
-    iframe.src = url;
+    iframe.src = url + '#toolbar=0';
     iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
     cuerpo = iframe;
   } else {
@@ -315,7 +322,7 @@ export async function previewFileUrl(url: string, filename: string, titulo = 'Fa
     imprimir = () => imprimirImagen(objUrl);
   } else {
     const iframe = document.createElement('iframe');
-    iframe.src = objUrl;
+    iframe.src = objUrl + '#toolbar=0';
     iframe.style.cssText = 'width:100%;height:100%;border:0;display:block;';
     cuerpo = iframe;
     imprimir = () => imprimirPdfEnPestana(objUrl);

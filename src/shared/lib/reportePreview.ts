@@ -1,3 +1,4 @@
+import { descargarPdfConNombre, nombreDescargaPdf } from './descargaPdf';
 /* ============================================================
    MGG · Vista previa de reportes (PDF / Excel / Archivos)
    
@@ -104,7 +105,9 @@ function htmlImagen(src: string, titulo: string): string {
 
 /** Muestra el PDF (jsPDF) en un visor embebido con soporte de interactividad y controles extra. */
 export function previewPdf(doc: JsPDFType | { output: (type: string) => unknown; save: (name: string) => void }, filename: string, opciones?: PreviewPdfOpciones): void {
+  filename = nombreDescargaPdf(filename);
   let currentDoc: any = doc;
+  currentDoc.setProperties?.({ title: filename.slice(0, -4) });
   let currentBlob = currentDoc.output('blob') as Blob;
   let currentUrl = URL.createObjectURL(currentBlob);
   const ui = buildOverlay(filename);
@@ -112,7 +115,7 @@ export function previewPdf(doc: JsPDFType | { output: (type: string) => unknown;
   const renderPdf = (_docARenderizar: any, urlARenderizar: string) => {
     ui.body.innerHTML = '';
     const iframe = document.createElement('iframe');
-    iframe.src = urlARenderizar;
+    iframe.src = urlARenderizar + '#toolbar=0';
     iframe.title = filename;
     iframe.style.cssText = 'width:100%;height:100%;border:0;background:#fff;';
     ui.body.appendChild(iframe);
@@ -123,6 +126,7 @@ export function previewPdf(doc: JsPDFType | { output: (type: string) => unknown;
   const updatePdf = (nuevoDoc: any) => {
     URL.revokeObjectURL(currentUrl);
     currentDoc = nuevoDoc;
+    currentDoc.setProperties?.({ title: filename.slice(0, -4) });
     currentBlob = currentDoc.output('blob');
     currentUrl = URL.createObjectURL(currentBlob);
     renderPdf(currentDoc, currentUrl);
@@ -132,7 +136,7 @@ export function previewPdf(doc: JsPDFType | { output: (type: string) => unknown;
     opciones.extraControls({ bar: ui.bar, updatePdf, close: ui.close });
   }
 
-  ui.btnDl.onclick = () => currentDoc.save(filename);
+  ui.btnDl.onclick = () => descargarPdfConNombre(currentBlob, filename);
   ui.btnPrint.onclick = () => imprimirUrlLocal(currentUrl, ui);
   ui.onClose(() => URL.revokeObjectURL(currentUrl));
 }
@@ -153,7 +157,7 @@ export function previewArchivo(url: string, filename = 'archivo'): void {
     ui.body.appendChild(wrap);
   } else {
     const iframe = document.createElement('iframe');
-    iframe.src = url;
+    iframe.src = /\.pdf$/i.test(filename) && !url.includes('#') ? url + '#toolbar=0' : url;
     iframe.title = filename;
     iframe.style.cssText = 'width:100%;height:100%;border:0;background:#fff;';
     ui.body.appendChild(iframe);
@@ -195,7 +199,12 @@ export function previewArchivo(url: string, filename = 'archivo'): void {
   ui.btnDl.onclick = async () => {
     try {
       const resp = await fetch(url);
+      if (!resp.ok) throw new Error('No se pudo descargar el archivo');
       const blob = await resp.blob();
+      if (blob.type === 'application/pdf' || /\.pdf$/i.test(filename)) {
+        descargarPdfConNombre(blob, filename);
+        return;
+      }
       const objUrl = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = objUrl;
