@@ -15,6 +15,9 @@ interface OrdenFila {
   estado?: string | null;
   metodo_pago?: string | null;
   fecha_pago?: string | null;
+  pago_fecha?: string | null;
+  pagado_en?: string | null;
+  fecha_pagado?: string | null;
   created_at?: string | null;
   proveedor_id?: string | null;
   proveedor_nombre?: string | null;
@@ -125,12 +128,13 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<OrdenFila[] | null>(null);
   const [provMap, setProvMap] = useState<Map<string, { nombre: string; rif: string }>>(new Map());
+  const [pagoMap, setPagoMap] = useState<Map<string, string>>(new Map());
   const [error, setError] = useState('');
   const [generando, setGenerando] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
-      const [resOrd, resProv] = await Promise.all([
+      const [resOrd, resProv, resPagos] = await Promise.all([
         (async () => {
           let r = await supabase
             .from('ordenes')
@@ -148,6 +152,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
           return r;
         })(),
         supabase.from('proveedores').select('id, nombre, rif'),
+        supabase.from('tesoreria_movimientos').select('orden_id, fecha, created_at').not('orden_id', 'is', null).order('created_at', { ascending: false }).limit(2000),
       ]);
       if (resOrd.error) throw resOrd.error;
       const pMap = new Map<string, { nombre: string; rif: string }>();
@@ -155,6 +160,13 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         pMap.set(p.id, { nombre: p.nombre || '', rif: p.rif || '' });
       }
       setProvMap(pMap);
+      const tMap = new Map<string, string>();
+      for (const t of (resPagos.data ?? []) as Array<{ orden_id?: string | null; fecha?: string | null; created_at?: string | null }>) {
+        if (t.orden_id && !tMap.has(t.orden_id)) {
+          tMap.set(t.orden_id, fechaIso(t.fecha || t.created_at));
+        }
+      }
+      setPagoMap(tMap);
       setDatos(((resOrd.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en));
       setError('');
     } catch (e) {
@@ -235,7 +247,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         const rifProv = o.proveedor_rif || prov?.rif || o.beneficiario_rif || '—';
         const todas: (string | number)[] = [
           o.oc_codigo || o.codigo || '—',
-          fechaIso(o.fecha_pago) || '—',
+          fechaIso(o.fecha_pago || o.pago_fecha || o.pagado_en || o.fecha_pagado) || pagoMap.get(o.id) || '—',
           nombreProv,
           rifProv,
           m.brutoBs,
@@ -249,7 +261,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         return indicesActivos.map((idx) => todas[idx]);
       }),
     };
-  }, [filas, indicesActivos, provMap]);
+  }, [filas, indicesActivos, provMap, pagoMap]);
 
   async function exportarPdfConTarjetas() {
     const [{ jsPDF }, { default: autoTable }, { loadLogoPdfEmpresa, dibujarLogoPdf, anchoLogoPdf }, { previewPdfDoc }] = await Promise.all([
