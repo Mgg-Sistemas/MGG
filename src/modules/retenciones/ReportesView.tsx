@@ -1,4 +1,4 @@
-import { guardarNavegacionRetenciones, leerNavegacionRetenciones } from './navegacionRetenciones';
+import { useSearchParams } from 'react-router-dom';
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
 import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 import { ReporteFacturasSistema } from './ReporteFacturasSistema';
@@ -213,8 +213,17 @@ export function ReportesView({
   const titulo = propia?.nombre ?? plantilla.titulo;
   const esCruzada = plantillaId === 'retenido_periodo';
 
-  const seleccionarPlantilla = useCallback((id: string) => {
-    guardarNavegacionRetenciones(actor, 'plantilla', id);
+  const [parametrosUrl, setParametrosUrl] = useSearchParams();
+  const guardarPlantillaUrl = useCallback((id: string) => {
+    setParametrosUrl((prev) => {
+      const siguiente = new URLSearchParams(prev);
+      siguiente.set('plantilla', id);
+      return siguiente;
+    }, { replace: true });
+  }, [setParametrosUrl]);
+
+  const seleccionarPlantilla = useCallback((id: string, guardar = true) => {
+    if (guardar) guardarPlantillaUrl(id);
     setPlantillaId(id); setPropiaId(null);
     if (id === 'estatus_empresas') { /* vista dinámica multiempresa */ }
     else if (id === 'relacion_iva') { setPeriodo('quincena_anterior'); setImpuestos(SOLO('iva')); setDireccion('practicada'); setAgrupar('ninguno'); }
@@ -224,29 +233,29 @@ export function ReportesView({
     else if (id === 'por_proveedor') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('proveedor'); setOrdenRep('retenido'); }
     else if (id === 'retenido_periodo') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); }
     else if (id === 'anual') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); setOrdenRep('fecha'); }
-  }, [actor]);
+  }, [guardarPlantillaUrl]);
 
-  const aplicarPropia = useCallback((p: PlantillaPropia) => {
-    guardarNavegacionRetenciones(actor, 'plantilla', 'propia:' + p.id);
+  const aplicarPropia = useCallback((p: PlantillaPropia, guardar = true) => {
+    if (guardar) guardarPlantillaUrl('propia:' + p.id);
     setPlantillaId(p.base); setPropiaId(p.id);
     setPeriodo(p.periodo); setEleccion(p.eleccion ?? {});
     setImpuestos(p.filtro.impuestos); setDireccion(p.filtro.direccion); setEstado(p.filtro.estado);
     setMoneda(p.filtro.moneda); setProvQ(p.filtro.proveedor); setFBase(p.filtro.fechaBase);
     setAgrupar(p.agrupar); setOrdenRep(p.orden); setColsActivas(new Set(p.columnas)); setOrientacion(p.orientacion);
-  }, [actor]);
+  }, [guardarPlantillaUrl]);
 
   const actorRestaurado = useRef<string | null>(null);
   useEffect(() => {
     if (actorRestaurado.current === actor) return;
     actorRestaurado.current = actor;
-    const guardada = leerNavegacionRetenciones(actor, 'plantilla');
+    const guardada = parametrosUrl.get('plantilla');
     if (guardada?.startsWith('propia:')) {
       const propiaGuardada = leerPlantillas(actor).find((p) => p.id === guardada.slice('propia:'.length));
-      if (propiaGuardada) aplicarPropia(propiaGuardada);
+      if (propiaGuardada) aplicarPropia(propiaGuardada, false);
     } else if (guardada && PLANTILLAS_SISTEMA.some((p) => p.id === guardada)) {
-      seleccionarPlantilla(guardada);
+      seleccionarPlantilla(guardada, false);
     }
-  }, [actor, aplicarPropia, seleccionarPlantilla]);
+  }, [actor, aplicarPropia, parametrosUrl, seleccionarPlantilla]);
 
   const filtro: FiltroReporte = useMemo(() => ({
     impuestos, direccion, estado, moneda, proveedor: provQ, fechaBase: fBase,

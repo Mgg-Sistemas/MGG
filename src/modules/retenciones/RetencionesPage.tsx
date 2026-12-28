@@ -1,4 +1,3 @@
-import { guardarNavegacionRetenciones, leerNavegacionRetenciones } from './navegacionRetenciones';
 import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
@@ -72,7 +71,7 @@ import { EditorFichasFiscalesEmpresa } from './EditorFichasFiscalesEmpresa';
 import { ReintegrosPendientesView } from './ReintegrosPendientesView';
 import { listarReintegrosRetenciones, sincronizarReintegrosRetenciones, TABLA_REINTEGROS_RETENCIONES } from './reintegrosRetenciones.repository';
 import { empresaReintegro } from './reintegrosRetenciones';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
 import { norm } from '@/shared/lib/texto';
@@ -98,11 +97,15 @@ export function RetencionesPage() {
   const actor = user?.email ?? 'sistema';
   const actorName = appUser?.nombre ?? null;
 
-  const [vista, setVista] = useState<Vista>(() => {
-    const guardada = leerNavegacionRetenciones(actor, 'vista');
-    return VISTAS.find((v) => v === guardada) ?? 'agrupada';
-  });
-  useEffect(() => { guardarNavegacionRetenciones(actor, 'vista', vista); }, [actor, vista]);
+  const [parametrosUrl, setParametrosUrl] = useSearchParams();
+  const vista: Vista = VISTAS.find((v) => v === parametrosUrl.get('vista')) ?? 'agrupada';
+  function setVista(nuevaVista: Vista) {
+    setParametrosUrl((prev) => {
+      const siguiente = new URLSearchParams(prev);
+      siguiente.set('vista', nuevaVista);
+      return siguiente;
+    }, { replace: true });
+  }
   const [parametros, setParametros] = useState(false);
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);
