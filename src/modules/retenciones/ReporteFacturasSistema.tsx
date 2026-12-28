@@ -235,7 +235,9 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       if (!coincideRet) return false;
       if (filtroStatus !== 'todos' && statusOrden(o) !== filtroStatus) return false;
       return true;
-    });
+    }).sort((a, b) =>
+      (a.oc_codigo || a.codigo || '').localeCompare(b.oc_codigo || b.codigo || '', 'es', { numeric: true }),
+    );
   }, [datos, desde, hasta, retFlags, filtroStatus]);
 
   const statusesDisponibles = useMemo(() => {
