@@ -63,3 +63,7 @@ export function respaldoLocales(): void {
 }
 
 export interface SoporteReintegro { path: string; nombre: string; tipo: string }
+
+export function esReintegroPendienteConSaldo(reintegro: Pick<ReintegroRetencion, 'estado' | 'montoBs'>): boolean {
+  return reintegro.estado === 'esperando_reintegro' && reintegro.montoBs > 0;
+}

@@ -21,7 +21,7 @@ import {
   sincronizarReintegrosRetenciones,
   TABLA_REINTEGROS_RETENCIONES,
 } from './reintegrosRetenciones.repository';
-import type { EstadoReintegro, ReintegroRetencion } from './reintegrosRetenciones';
+import { esReintegroPendienteConSaldo, type EstadoReintegro, type ReintegroRetencion } from './reintegrosRetenciones';
 export {
   esOrdenReintegroPostPago,
   cargarOrdenesEsperandoReintegro,
@@ -78,7 +78,7 @@ export interface ReintegroPendienteResumen {
 /** Carga el resumen cuantitativo de todos los reintegros aún en estado 'esperando_reintegro'. */
 export async function cargarResumenReintegrosPendientes(): Promise<ReintegroPendienteResumen[]> {
   return (await listarReintegrosRetenciones())
-    .filter((r) => r.estado === 'esperando_reintegro' && r.montoBs > 0)
+    .filter(esReintegroPendienteConSaldo)
     .map((r) => ({ empresaId: r.empresaId || ID_EMPRESA_PRINCIPAL, montoBs: r.montoBs, montoUsd: 0 }));
 }
 
@@ -118,7 +118,7 @@ export function ReintegrosPendientesView({
         }
       }
       const registros = await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
-      setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || r.montoBs > 0)
+      setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || esReintegroPendienteConSaldo(r))
         .map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
     } catch (e) {
       setErrorCarga(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de la base.');
