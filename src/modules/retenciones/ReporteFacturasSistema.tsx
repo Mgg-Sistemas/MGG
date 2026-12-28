@@ -53,10 +53,15 @@ function fechaIso(v?: string | null): string {
 function statusOrden(o: OrdenFila): string {
   const est = String(o.estado ?? '').toLowerCase();
   const met = String(o.metodo_pago ?? '').toLowerCase();
+  if (est.includes('pagad') || est.includes('finaliz')) {
+    if (met.includes('contado')) return 'Pagada · De contado';
+    if (met.includes('credito') || met.includes('crédito')) return 'Pagada · A crédito';
+    return 'Pagada';
+  }
   if (est.includes('pagar') || est === 'pendiente_pago') return 'Por pagar';
   if (met.includes('credito') || met.includes('crédito')) return 'A crédito';
   if (met.includes('contado')) return 'De contado';
-  if (est === 'aprobada' || est === 'comprada' || est === 'recibida' || est === 'finalizada') return 'Aprobada';
+  if (est === 'aprobada' || est === 'comprada' || est === 'recibida') return 'Aprobada';
   return o.estado ? String(o.estado) : '—';
 }
 
@@ -242,15 +247,46 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const totales = useMemo(() => {
     let totalBs = 0;
     let totalImpuesto = 0;
+    let conFactura = 0;
+    let conFacturaBs = 0;
+    let sinFactura = 0;
+    let sinFacturaBs = 0;
+    let conRetencion = 0;
+    let conRetencionBs = 0;
+    let cantOc = 0;
+    let cantSv = 0;
     for (const o of filas) {
       const m = montosBs(o);
+      const cod = String(o.oc_codigo || o.codigo || '').toUpperCase();
+      if (cod.startsWith('OC')) cantOc += 1;
+      else cantSv += 1;
       totalBs += m.netoBs;
       totalImpuesto += m.impuestoBs;
+      if (tieneFactura(o)) {
+        conFactura += 1;
+        conFacturaBs += m.netoBs;
+      } else {
+        sinFactura += 1;
+        sinFacturaBs += m.netoBs;
+      }
+      if (tipoRetencion(o).tiene) {
+        conRetencion += 1;
+        conRetencionBs += m.netoBs;
+      }
     }
+    const r2 = (n: number) => Math.round(n * 100) / 100;
     return {
       cantidad: filas.length,
-      totalBs: Math.round(totalBs * 100) / 100,
-      totalImpuesto: Math.round(totalImpuesto * 100) / 100,
+      cantOc,
+      cantSv,
+      totalBs: r2(totalBs),
+      totalImpuesto: r2(totalImpuesto),
+      conFactura,
+      conFacturaBs: r2(conFacturaBs),
+      sinFactura,
+      sinFacturaBs: r2(sinFacturaBs),
+      conRetencion,
+      conRetencionBs: r2(conRetencionBs),
     };
   }, [filas]);
 
@@ -259,6 +295,8 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     [colsActivas],
   );
   const idxRetencion = indicesActivos.indexOf(8);
+  const idxFactura = indicesActivos.indexOf(9);
+  const idxStatus = indicesActivos.indexOf(10);
 
   const tabla: TablaReporte = useMemo(() => {
     const encabezados = indicesActivos.map((idx) => COLUMNAS_DEF[idx]);
@@ -325,28 +363,36 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     doc.text(`Del ${desde} al ${hasta} · ${filas.length} registro(s) · Retención: ${retTexto} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`, tx, y + 28);
     y += 54;
 
-    // 3 tarjetas resumen con colores
-    const gap = 12;
-    const cardW = (W - M * 2 - gap * 2) / 3;
-    const cardH = 44;
-    const cards: Array<{ label: string; value: string; border: [number, number, number]; bg: [number, number, number]; text: [number, number, number] }> = [
-      { label: 'TOTAL DE OC/SV', value: String(totales.cantidad), border: [245, 158, 11], bg: [255, 251, 235], text: [180, 83, 9] },
-      { label: 'TOTAL EN BS', value: `Bs ${formatoMonto(totales.totalBs)}`, border: [16, 185, 129], bg: [236, 253, 245], text: [4, 120, 87] },
-      { label: 'TOTAL DE IMPUESTO', value: `Bs ${formatoMonto(totales.totalImpuesto)}`, border: [59, 130, 246], bg: [239, 246, 255], text: [29, 78, 216] },
+    // 6 tarjetas resumen con colores
+    const gap = 8;
+    const cardW = (W - M * 2 - gap * 5) / 6;
+    const cardH = 50;
+    const cards: Array<{ label: string; value: string; sub: string; border: [number, number, number]; text: [number, number, number] }> = [
+      { label: 'REGISTROS', value: String(totales.cantidad), sub: `OC: ${totales.cantOc} · SV: ${totales.cantSv}`, border: [59, 130, 246], text: [30, 41, 59] },
+      { label: 'TOTAL EN BS', value: `Bs ${formatoMonto(totales.totalBs)}`, sub: 'Total neto', border: [147, 51, 234], text: [30, 41, 59] },
+      { label: 'IMPUESTOS (BS)', value: `Bs ${formatoMonto(totales.totalImpuesto)}`, sub: 'IVA acumulado', border: [245, 158, 11], text: [180, 83, 9] },
+      { label: 'CON FACTURA (SÍ)', value: String(totales.conFactura), sub: `Bs ${formatoMonto(totales.conFacturaBs)}`, border: [16, 185, 129], text: [4, 120, 87] },
+      { label: 'SIN FACTURA (NO)', value: String(totales.sinFactura), sub: `Bs ${formatoMonto(totales.sinFacturaBs)}`, border: [239, 68, 68], text: [185, 28, 28] },
+      { label: 'CON RETENCIÓN', value: String(totales.conRetencion), sub: `Bs ${formatoMonto(totales.conRetencionBs)}`, border: [71, 85, 105], text: [30, 41, 59] },
     ];
     cards.forEach((c, idx) => {
       const cx = M + idx * (cardW + gap);
-      doc.setFillColor(...c.bg);
-      doc.setDrawColor(...c.border);
-      doc.roundedRect(cx, y, cardW, cardH, 4, 4, 'FD');
+      doc.setFillColor(255, 255, 255);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(cx, y, cardW, cardH, 3, 3, 'FD');
       doc.setFillColor(...c.border);
       doc.rect(cx, y, cardW, 3, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(c.label, cx + 7, y + 14);
+      doc.setFontSize(10.5);
       doc.setTextColor(...c.text);
-      doc.text(c.label, cx + 10, y + 16);
-      doc.setFontSize(12);
-      doc.text(c.value, cx + 10, y + 34);
+      doc.text(c.value, cx + 7, y + 30);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(c.sub, cx + 7, y + 43);
     });
     y += cardH + 14;
 
@@ -358,6 +404,20 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       styles: { fontSize: 7.5, cellPadding: 4 },
       headStyles: { fillColor: [234, 88, 12], textColor: 255, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [250, 250, 249] },
+      didParseCell: (data) => {
+        if (data.section !== 'body') return;
+        const txt = String(data.cell.raw ?? '');
+        if (data.column.index === idxStatus && txt.toLowerCase().includes('pagada')) {
+          data.cell.styles.textColor = [4, 120, 87];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (data.column.index === idxFactura) {
+          data.cell.styles.textColor = txt === 'SÍ' ? [4, 120, 87] : [185, 28, 28];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (data.column.index === idxRetencion) {
+          data.cell.styles.textColor = txt.startsWith('SÍ') ? [180, 83, 9] : [185, 28, 28];
+          data.cell.styles.fontStyle = 'bold';
+        }
+      },
     });
     previewPdfDoc(doc, `relacion-facturas-${desde}-${hasta}.pdf`);
   }
@@ -398,18 +458,36 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       <h2>Relación de Facturas cargadas por Sistemas</h2>
       <p className="muted">Órdenes de compra y servicio registradas en el sistema, con montos en Bs, impuesto, bandera de retención y soporte de factura.</p>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '.75rem', margin: '.75rem 0' }}>
-        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #f59e0b', background: 'rgba(245, 158, 11, .08)' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#f59e0b' }}>TOTAL DE OC/SV</div>
-          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24' }}>{totales.cantidad}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.65rem', margin: '.75rem 0' }}>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #3b82f6', background: 'rgba(59, 130, 246, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#60a5fa' }}>REGISTROS</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>{totales.cantidad}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>OC: {totales.cantOc} · SV: {totales.cantSv}</div>
         </div>
-        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #10b981', background: 'rgba(16, 185, 129, .08)' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#10b981' }}>TOTAL EN BS</div>
-          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399' }}>Bs {formatoMonto(totales.totalBs)}</div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #a855f7', background: 'rgba(168, 85, 247, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#c084fc' }}>TOTAL EN BS</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalBs)}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>Total neto</div>
         </div>
-        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #3b82f6', background: 'rgba(59, 130, 246, .08)' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#3b82f6' }}>TOTAL DE IMPUESTO</div>
-          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#60a5fa' }}>Bs {formatoMonto(totales.totalImpuesto)}</div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #f59e0b', background: 'rgba(245, 158, 11, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#fbbf24' }}>TOTAL IMPUESTOS (BS)</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalImpuesto)}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>IVA acumulado</div>
+        </div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #10b981', background: 'rgba(16, 185, 129, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#34d399' }}>CON FACTURA (SÍ)</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>{totales.conFactura}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>Bs {formatoMonto(totales.conFacturaBs)}</div>
+        </div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #ef4444', background: 'rgba(239, 68, 68, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#f87171' }}>SIN FACTURA (NO)</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>{totales.sinFactura}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>Bs {formatoMonto(totales.sinFacturaBs)}</div>
+        </div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #64748b', background: 'rgba(100, 116, 139, .07)' }}>
+          <div className="muted" style={{ fontSize: '.72rem', fontWeight: 700, color: '#94a3b8' }}>CON RETENCIÓN</div>
+          <div className="mono" style={{ fontSize: '1.3rem', fontWeight: 800 }}>{totales.conRetencion}</div>
+          <div className="muted" style={{ fontSize: '.72rem' }}>Bs {formatoMonto(totales.conRetencionBs)}</div>
         </div>
       </div>
 
@@ -480,6 +558,8 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
                         color: String(c).startsWith('SÍ') ? '#f59e0b' : 'inherit',
                         fontWeight: 700,
                       }}>{c}</span>
+                    ) : j === idxStatus && String(c).toLowerCase().includes('pagada') ? (
+                      <span style={{ color: '#10b981', fontWeight: 700 }}>{c}</span>
                     ) : typeof c === 'number' ? formatoMonto(c) : c}
                   </td>
                 ))}
