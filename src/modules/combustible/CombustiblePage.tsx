@@ -978,6 +978,19 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
     () => movs.filter((m) => (m.fecha || '').slice(0, 7) === mes && !!m.tanque_id && idsSede.has(m.tanque_id)),
     [movs, mes, idsSede],
   );
+  const saldoPorMov = useMemo(() => {
+    const map = new Map<string, number>();
+    const porTanque = new Map<string, number>(tanques.map((t) => [t.id, Number(t.litros ?? 0)]));
+    for (const m of movs) {
+      if (!m.tanque_id || !porTanque.has(m.tanque_id)) continue;
+      const saldoDespues = porTanque.get(m.tanque_id)!;
+      map.set(m.id, Math.round(saldoDespues * 100) / 100);
+      const suma = m.tipo === 'ingreso' || m.tipo === 'retorno';
+      const litros = Number(m.litros) || 0;
+      porTanque.set(m.tanque_id, suma ? saldoDespues - litros : saldoDespues + litros);
+    }
+    return map;
+  }, [movs, tanques]);
   const totalIng = delMes.filter((m) => m.tipo === 'ingreso' || m.tipo === 'retorno').reduce((a, m) => a + (Number(m.litros) || 0), 0);
   const totalSal = delMes.filter((m) => m.tipo === 'consumo' || m.tipo === 'merma').reduce((a, m) => a + (Number(m.litros) || 0), 0);
   const tanqueNombre = tanqueId ? (tanques.find((t) => t.id === tanqueId)?.nombre ?? '') : '';
@@ -1006,15 +1019,15 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
       <div className="table-wrap" style={{ maxHeight: 460, overflowY: 'auto' }}>
         <table className="table" style={{ fontSize: '.82rem' }}>
           <thead><tr>
-            <th>Fecha y hora</th><th>Tanque</th><th>Tipo</th><th style={{ textAlign: 'right' }}>Litros</th>
+            <th>Fecha y hora</th><th>Tanque</th><th>Tipo</th><th style={{ textAlign: 'right' }}>Litros</th><th style={{ textAlign: 'right' }}>Saldo (L)</th>
             <th>Equipo</th><th style={{ textAlign: 'right' }}>HI</th><th style={{ textAlign: 'right' }}>HF</th><th style={{ textAlign: 'right' }}>HRS</th>
             <th style={{ textAlign: 'right' }}>Contador</th><th>Autorizado por</th><th>Despachado por</th><th>Destino</th><th>Observación</th>
             {canWrite && <th></th>}
           </tr></thead>
           <tbody>
-            {loading && <CargaFilas columnas={canWrite ? 14 : 13} etiqueta={"Cargando…"} />}
-            {datos?.error && <tr><td colSpan={canWrite ? 14 : 13} role="alert">No se pudieron cargar los movimientos. <button className="btn btn-ghost" onClick={() => void recargar()}>Reintentar</button></td></tr>}
-            {!loading && !datos?.error && !delMes.length && <tr><td colSpan={canWrite ? 14 : 13} className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Sin movimientos en este mes.</td></tr>}
+            {loading && <CargaFilas columnas={canWrite ? 15 : 14} etiqueta={"Cargando…"} />}
+            {datos?.error && <tr><td colSpan={canWrite ? 15 : 14} role="alert">No se pudieron cargar los movimientos. <button className="btn btn-ghost" onClick={() => void recargar()}>Reintentar</button></td></tr>}
+            {!loading && !datos?.error && !delMes.length && <tr><td colSpan={canWrite ? 15 : 14} className="muted" style={{ textAlign: 'center', padding: '1rem' }}>Sin movimientos en este mes.</td></tr>}
             {delMes.map((m) => {
               const suma = m.tipo === 'ingreso' || m.tipo === 'retorno';
               const hrs = m.horometro_inicial != null && m.horometro_final != null ? Math.round((Number(m.horometro_final) - Number(m.horometro_inicial)) * 100) / 100 : null;
@@ -1023,7 +1036,7 @@ function MovimientosModal({ tanques, vehiculos, tanqueId, actor, actorName, canW
                   <td className="muted">{dateTime(m.fecha)}</td>
                   <td>{m.tanque_nombre || '—'}</td>
                   <td><span className="badge">{TIPO_TANQUE_LABEL[m.tipo]}</span></td>
-                  <td className="mono" style={{ textAlign: 'right', color: suma ? 'var(--success)' : 'var(--danger)', fontWeight: 700 }}>{suma ? '+' : '−'}{num(m.litros)}</td>
+                  <td className="mono" style={{ textAlign: 'right', color: suma ? 'var(--success)' : 'var(--danger)', fontWeight: 700 }}>{suma ? '+' : '−'}{num(m.litros)}</td><td className="mono" style={{ textAlign: 'right', fontWeight: 600 }}>{saldoPorMov.has(m.id) ? `${num(saldoPorMov.get(m.id)!)} L` : '—'}</td>
                   <td>{m.equipo || '—'}</td>
                   <td className="mono" style={{ textAlign: 'right' }}>{m.horometro_inicial != null ? num(m.horometro_inicial) : '—'}</td>
                   <td className="mono" style={{ textAlign: 'right' }}>{m.horometro_final != null ? num(m.horometro_final) : '—'}</td>

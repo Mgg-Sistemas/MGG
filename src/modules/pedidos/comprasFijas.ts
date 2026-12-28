@@ -166,8 +166,8 @@ export function renglonesDePlantilla(
   for (const f of c.productos ?? []) sumar1(porId.get(f.producto_id));
 
   // 2. Productos activos que pertenecen a las categorías de la plantilla
-  for (const p of activos) {
-    if (entraPorCategoria(p.categoria, c.categorias ?? [])) sumar1(p);
+  if ((c.categorias ?? []).length > 0) for (const p of activos) {
+    if (previas.size > 0) { if ((previas.has(p.id) || (p.sku ? previas.has(p.sku) : false)) && (!(c.categorias?.length) || entraPorCategoria(p.categoria, c.categorias))) sumar1(p); } else if (entraPorCategoria(p.categoria, c.categorias ?? [])) { sumar1(p); }
   }
 
   const fija = new Map((c.productos ?? []).map((f) => [f.producto_id, Number(f.cantidad) || 0]));
