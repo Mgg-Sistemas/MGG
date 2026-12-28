@@ -34,7 +34,7 @@ const PLANTILLAS_SISTEMA: PlantillaReporte[] = [
   { id: 'traza_auditoria', nombre: 'Traza de auditoría · CSV', titulo: 'Traza de auditoría' },
   { id: 'resumen_buzon', nombre: 'Resumen del Buzón por empresa', titulo: 'Resumen del Buzón por empresa' },
   { id: 'facturas_cargadas', nombre: 'Facturas cargadas en el mes · Buzón', titulo: 'Facturas cargadas en el mes' },
-  { id: 'facturas_sistema', nombre: 'RELACIÓN FACTURAS', titulo: 'RELACIÓN FACTURAS' },
+  { id: 'facturas_sistema', nombre: 'Relación Facturas', titulo: 'Relación Facturas' },
   { id: 'estatus_empresas', nombre: '📊 Estatus general de empresas', titulo: 'Estatus general y consolidado de empresas' },
   { id: 'relacion_iva', nombre: 'Relación quincenal de IVA', titulo: 'Relación quincenal de IVA' },
   { id: 'relacion_islr', nombre: 'Relación mensual de ISLR', titulo: 'Relación mensual de ISLR' },

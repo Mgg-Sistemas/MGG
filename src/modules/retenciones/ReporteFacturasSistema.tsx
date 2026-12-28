@@ -170,7 +170,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   async function exportar(tipo: 'pdf' | 'excel' | 'csv') {
     const cabecera: CabeceraReporte = {
-      titulo: `Facturas cargadas (Compras / Almacén / Delivery) · ${empresaNombre || 'Sistema'}`,
+      titulo: `Relación Facturas · ${empresaNombre || 'Sistema'}`,
       rango: { desde, hasta },
       filtros: `Retención: ${filtroRet.toUpperCase()}`,
       registros: filas.length,
@@ -196,17 +196,17 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       <p className="muted">Órdenes de compra y servicio registradas en el sistema, con montos en Bs, impuesto, bandera de retención y soporte de factura.</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '.75rem', margin: '.75rem 0' }}>
-        <div className="card" style={{ padding: '.75rem' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL DE OC/SV</div>
-          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>{totales.cantidad}</div>
+        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #f59e0b', background: 'rgba(245, 158, 11, .08)' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#f59e0b' }}>TOTAL DE OC/SV</div>
+          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#fbbf24' }}>{totales.cantidad}</div>
         </div>
-        <div className="card" style={{ padding: '.75rem' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL EN BS</div>
-          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalBs)}</div>
+        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #10b981', background: 'rgba(16, 185, 129, .08)' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#10b981' }}>TOTAL EN BS</div>
+          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#34d399' }}>Bs {formatoMonto(totales.totalBs)}</div>
         </div>
-        <div className="card" style={{ padding: '.75rem' }}>
-          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL DE IMPUESTO</div>
-          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalImpuesto)}</div>
+        <div className="card" style={{ padding: '.85rem', borderTop: '3px solid #3b82f6', background: 'rgba(59, 130, 246, .08)' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700, color: '#3b82f6' }}>TOTAL DE IMPUESTO</div>
+          <div className="mono" style={{ fontSize: '1.4rem', fontWeight: 800, color: '#60a5fa' }}>Bs {formatoMonto(totales.totalImpuesto)}</div>
         </div>
       </div>
 
