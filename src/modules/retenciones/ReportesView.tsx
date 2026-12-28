@@ -1,5 +1,6 @@
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
 import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
+import { ReporteFacturasSistema } from './ReporteFacturasSistema';
 /* ============================================================
    Golden Touch · Retenciones · Reportes
    Estructura visual de la maqueta v8 §sec-reportes, con datos reales del
@@ -33,6 +34,7 @@ const PLANTILLAS_SISTEMA: PlantillaReporte[] = [
   { id: 'traza_auditoria', nombre: 'Traza de auditoría · CSV', titulo: 'Traza de auditoría' },
   { id: 'resumen_buzon', nombre: 'Resumen del Buzón por empresa', titulo: 'Resumen del Buzón por empresa' },
   { id: 'facturas_cargadas', nombre: 'Facturas cargadas en el mes · Buzón', titulo: 'Facturas cargadas en el mes' },
+  { id: 'facturas_sistema', nombre: 'RELACIÓN FACTURAS', titulo: 'RELACIÓN FACTURAS' },
   { id: 'estatus_empresas', nombre: '📊 Estatus general de empresas', titulo: 'Estatus general y consolidado de empresas' },
   { id: 'relacion_iva', nombre: 'Relación quincenal de IVA', titulo: 'Relación quincenal de IVA' },
   { id: 'relacion_islr', nombre: 'Relación mensual de ISLR', titulo: 'Relación mensual de ISLR' },
@@ -396,6 +398,8 @@ export function ReportesView({
       {/* ── Constructor del reporte o Estatus General de Empresas ── */}
       {plantillaId === 'traza_auditoria' && !propiaId ? (
         <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}><AuditoriaRetenciones /></section>
+      ) : plantillaId === 'facturas_sistema' && !propiaId ? (
+        <ReporteFacturasSistema empresaNombre={empresaNombre} config={config} />
       ) : ['facturas_cargadas', 'resumen_buzon'].includes(plantillaId) && !propiaId ? (
         <ReporteFacturasCargadas resumenGeneral={plantillaId === 'resumen_buzon'} empresaId={empresaId} empresaNombre={empresaNombre} config={config} />
       ) : plantillaId === 'estatus_empresas' && !propiaId ? (
