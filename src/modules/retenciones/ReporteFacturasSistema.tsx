@@ -16,8 +16,11 @@ interface OrdenFila {
   metodo_pago?: string | null;
   fecha_pago?: string | null;
   created_at?: string | null;
+  proveedor_id?: string | null;
   proveedor_nombre?: string | null;
   proveedor_rif?: string | null;
+  beneficiario_nombre?: string | null;
+  beneficiario_rif?: string | null;
   total?: number | null;
   total_bs?: number | null;
   tasa_bcv?: number | null;
@@ -121,26 +124,38 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const [colsActivas, setColsActivas] = useState<boolean[]>(() => COLUMNAS_DEF.map(() => true));
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<OrdenFila[] | null>(null);
+  const [provMap, setProvMap] = useState<Map<string, { nombre: string; rif: string }>>(new Map());
   const [error, setError] = useState('');
   const [generando, setGenerando] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
-      let res = await supabase
-        .from('ordenes')
-        .select('*')
-        .is('eliminado_en', null)
-        .order('created_at', { ascending: false })
-        .limit(2000);
-      if (res.error && /eliminado_en/i.test(res.error.message ?? '')) {
-        res = await supabase
-          .from('ordenes')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .limit(2000);
+      const [resOrd, resProv] = await Promise.all([
+        (async () => {
+          let r = await supabase
+            .from('ordenes')
+            .select('*')
+            .is('eliminado_en', null)
+            .order('created_at', { ascending: false })
+            .limit(2000);
+          if (r.error && /eliminado_en/i.test(r.error.message ?? '')) {
+            r = await supabase
+              .from('ordenes')
+              .select('*')
+              .order('created_at', { ascending: false })
+              .limit(2000);
+          }
+          return r;
+        })(),
+        supabase.from('proveedores').select('id, nombre, rif'),
+      ]);
+      if (resOrd.error) throw resOrd.error;
+      const pMap = new Map<string, { nombre: string; rif: string }>();
+      for (const p of (resProv.data ?? []) as Array<{ id: string; nombre?: string | null; rif?: string | null }>) {
+        pMap.set(p.id, { nombre: p.nombre || '', rif: p.rif || '' });
       }
-      if (res.error) throw res.error;
-      setDatos(((res.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en));
+      setProvMap(pMap);
+      setDatos(((resOrd.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en));
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron leer las órdenes del sistema.');
@@ -209,11 +224,14 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       filas: filas.map((o) => {
         const m = montosBs(o);
         const ret = tipoRetencion(o);
+        const prov = o.proveedor_id ? provMap.get(o.proveedor_id) : undefined;
+        const nombreProv = o.proveedor_nombre || prov?.nombre || o.beneficiario_nombre || '—';
+        const rifProv = o.proveedor_rif || prov?.rif || o.beneficiario_rif || '—';
         const todas: (string | number)[] = [
           o.oc_codigo || o.codigo || '—',
           fechaIso(o.fecha_pago) || '—',
-          o.proveedor_nombre || '—',
-          o.proveedor_rif || '—',
+          nombreProv,
+          rifProv,
           m.brutoBs,
           m.tipoImpuesto,
           m.impuestoBs > 0 ? m.impuestoBs : 'No (0,00)',
@@ -225,7 +243,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         return indicesActivos.map((idx) => todas[idx]);
       }),
     };
-  }, [filas, indicesActivos]);
+  }, [filas, indicesActivos, provMap]);
 
   async function exportarPdfConTarjetas() {
     const [{ jsPDF }, { default: autoTable }, { loadLogoPdfEmpresa, dibujarLogoPdf, anchoLogoPdf }, { previewPdfDoc }] = await Promise.all([
