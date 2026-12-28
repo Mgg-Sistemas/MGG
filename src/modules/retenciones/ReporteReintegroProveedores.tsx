@@ -3,6 +3,7 @@ import { supabase } from '@/shared/lib/supabase';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { toast } from '@/shared/ui/Toast';
+import { listRetenciones } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import type { ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
 import { cargarOrdenesEsperandoReintegro } from '@/modules/conciliacion/conciliacionEntradas';
 import { listarReintegrosRetenciones } from './reintegrosRetenciones.repository';
@@ -52,18 +53,11 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
 
   const cargar = useCallback(async () => {
     try {
-      const [guardados, pendientesOrd, resPagos] = await Promise.all([
+      const [guardados, pendientesOrd, retenciones] = await Promise.all([
         listarReintegrosRetenciones(empresaId),
         cargarOrdenesEsperandoReintegro().catch(() => []),
-        supabase.from('tesoreria_movimientos').select('orden_id, fecha, created_at').not('orden_id', 'is', null).order('created_at', { ascending: false }).limit(2000),
+        listRetenciones({ direccion: 'practicada', empresaId }).catch(() => []),
       ]);
-
-      const pagoMap = new Map<string, string>();
-      for (const p of (resPagos.data ?? []) as Array<{ orden_id?: string | null; fecha?: string | null; created_at?: string | null }>) {
-        if (p.orden_id && !pagoMap.has(p.orden_id)) {
-          pagoMap.set(p.orden_id, fechaIso(p.fecha || p.created_at));
-        }
-      }
 
       const combinados = new Map<string, ReintegroRetencion>();
       for (const r of guardados) {
@@ -90,41 +84,46 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
         if (!combinados.has(key)) combinados.set(key, cand);
       }
 
-      const ordenIds = Array.from(new Set(
-        Array.from(combinados.values()).map((r) => r.ordenId).filter((id): id is string => Boolean(id)),
-      ));
-      const ordenMap = new Map<string, { codigo?: string | null; oc_codigo?: string | null; proveedor_id?: string | null; proveedor_nombre?: string | null; proveedor_rif?: string | null; fecha_pago?: string | null; updated_at?: string | null }>();
-      const provMap = new Map<string, { nombre: string; rif: string }>();
-      if (ordenIds.length > 0) {
-        const [resOrd, resProv] = await Promise.all([
-          supabase.from('ordenes').select('id, codigo, oc_codigo, proveedor_id, proveedor_nombre, proveedor_rif, fecha_pago, updated_at').in('id', ordenIds.slice(0, 500)),
-          supabase.from('proveedores').select('id, nombre, rif'),
-        ]);
-        for (const p of (resProv.data ?? []) as Array<{ id: string; nombre?: string | null; rif?: string | null }>) {
-          provMap.set(p.id, { nombre: p.nombre || '', rif: p.rif || '' });
-        }
-        for (const o of (resOrd.data ?? []) as Array<{ id: string; codigo?: string | null; oc_codigo?: string | null; proveedor_id?: string | null; proveedor_nombre?: string | null; proveedor_rif?: string | null; fecha_pago?: string | null; updated_at?: string | null }>) {
-          ordenMap.set(o.id, o);
-        }
+      const codigosPorDocumento = new Map<string, Set<string>>();
+      for (const linea of retenciones) {
+        if (!linea.documentoId || linea.anulada || !linea.docCodigo) continue;
+        const codigos = codigosPorDocumento.get(linea.documentoId) ?? new Set<string>();
+        codigos.add(linea.docCodigo);
+        codigosPorDocumento.set(linea.documentoId, codigos);
       }
 
-      const lista: ReintegroFila[] = Array.from(combinados.values()).map((r) => {
+      const ordenIds = [...new Set([...combinados.values()].map((r) => r.ordenId).filter((id): id is string => Boolean(id)))];
+      const ordenMap = new Map<string, { id: string; oc_codigo: string | null; codigo: string | null; pagada_en: string | null; proveedor_id: string | null }>();
+      for (let i = 0; i < ordenIds.length; i += 100) {
+        const { data, error } = await supabase.from('ordenes').select('id, oc_codigo, codigo, pagada_en, proveedor_id').in('id', ordenIds.slice(i, i + 100));
+        if (error) throw error;
+        for (const orden of data ?? []) ordenMap.set(orden.id, orden);
+      }
+
+      const proveedorIds = [...new Set([...ordenMap.values()].map((o) => o.proveedor_id).filter((id): id is string => Boolean(id)))];
+      const proveedores = new Map<string, { nombre: string; rif: string | null }>();
+      for (let i = 0; i < proveedorIds.length; i += 100) {
+        const { data } = await supabase.from('proveedores').select('id, nombre, rif').in('id', proveedorIds.slice(i, i + 100));
+        for (const proveedor of data ?? []) proveedores.set(proveedor.id, proveedor);
+      }
+
+      const lista: ReintegroFila[] = [...combinados.values()].map((r) => {
         const ord = r.ordenId ? ordenMap.get(r.ordenId) : undefined;
-        const prov = ord?.proveedor_id ? provMap.get(ord.proveedor_id) : undefined;
+        const proveedor = ord?.proveedor_id ? proveedores.get(ord.proveedor_id) : undefined;
+        const codigosFiscales = r.documentoId ? codigosPorDocumento.get(r.documentoId) : undefined;
         const status: 'PENDIENTE' | 'REINTEGRADA' = r.estado === 'reintegrado' ? 'REINTEGRADA' : 'PENDIENTE';
         const fechaPago = fechaIso(
           r.fechaReintegro
-          || ord?.fecha_pago
-          || (r.ordenId ? pagoMap.get(r.ordenId) : '')
+          || ord?.pagada_en
           || r.fechaEmision
           || r.registradoEn,
         );
         return {
           id: r.id,
-          codigoOc: r.codigoOc || ord?.oc_codigo || ord?.codigo || '—',
+          codigoOc: ord?.oc_codigo || r.codigoOc || (codigosFiscales?.size ? [...codigosFiscales].sort().join(' / ') : '') || (ord?.codigo && /^(OC|CS|SV)-/i.test(ord.codigo) ? ord.codigo : '') || 'Sin OC/SV vinculada',
           fechaPago: fechaPago || '—',
-          proveedor: r.proveedor || ord?.proveedor_nombre || prov?.nombre || '—',
-          rifCi: r.proveedorRif || ord?.proveedor_rif || prov?.rif || '—',
+          proveedor: r.proveedor || proveedor?.nombre || '—',
+          rifCi: r.proveedorRif || proveedor?.rif || '—',
           montoBs: Math.round((Number(r.montoBs) || 0) * 100) / 100,
           status,
         };

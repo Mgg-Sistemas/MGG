@@ -33,7 +33,8 @@ export function CobrarReintegroRetencion({
   const [cuentas, setCuentas] = useState<string[]>([]);
   const [cuenta, setCuenta] = useState('');
   const [referencia, setReferencia] = useState('');
-  const esperado = item.moneda === 'USD' ? item.montoUsd ?? 0 : item.montoBs;
+  const moneda = historico ? item.moneda : 'Bs';
+  const esperado = historico && moneda === 'USD' ? item.montoUsd ?? 0 : item.montoBs;
   const [monto, setMonto] = useState(numeroATexto(esperado));
   const [fecha, setFecha] = useState(hoyVE());
   const [archivos, setArchivos] = useState<File[]>([]);
@@ -62,7 +63,7 @@ export function CobrarReintegroRetencion({
     } else {
       listCajasActivas()
         .then((r) => {
-          if (vivo) setCajas(r.filter((c) => !c.externo && c.moneda === item.moneda));
+          if (vivo) setCajas(r.filter((c) => !c.externo && c.moneda === 'Bs' && c.tipo !== 'centro_acopio'));
         })
         .catch(() => {
           if (vivo) setError('No se pudieron leer las cajas de Tesorería.');
@@ -76,7 +77,7 @@ export function CobrarReintegroRetencion({
     setCuentas([]);
     setCuenta('');
     if (caja) {
-      void Promise.resolve(supabase.from('caja_saldos').select('cuenta').eq('caja_id', caja).eq('moneda', item.moneda))
+      void Promise.resolve(supabase.from('caja_saldos').select('cuenta').eq('caja_id', caja).eq('moneda', moneda))
         .then(({ data, error: e }) => {
           if (!vivo) return;
           if (e) {
@@ -92,7 +93,7 @@ export function CobrarReintegroRetencion({
         });
     }
     return () => { vivo = false; };
-  }, [caja, item.moneda]);
+  }, [caja, moneda]);
 
   async function guardar() {
     setError('');
@@ -107,6 +108,7 @@ export function CobrarReintegroRetencion({
           await vincularIngresoRetencion(item.id, ingreso);
         }
       } else {
+        if (!(esperado > 0)) throw new Error('Verifica el importe retenido en Bs antes de registrar el reintegro.');
         const valor = montoReintegro(monto);
         if (Math.abs(valor - esperado) > 0.001) throw new Error('El monto debe coincidir con la deuda pendiente. Actualiza la lista si el importe cambió.');
         if (!caja || !cuenta || !referencia.trim() || !archivos.length) throw new Error('Selecciona caja y cuenta, e indica referencia y comprobante.');
@@ -128,7 +130,7 @@ export function CobrarReintegroRetencion({
           referencia: referencia.trim(),
           comprobantePath: soportes[0].path, soportes,
           monto: valor,
-          moneda: item.moneda,
+          moneda,
           fecha,
         });
       }
@@ -137,7 +139,7 @@ export function CobrarReintegroRetencion({
           ? sinIngreso
             ? 'Revisión guardada. El reintegro vuelve a pendientes; el saldo no cambió.'
             : 'Ingreso vinculado. El saldo no se acreditó otra vez.'
-          : 'Ingreso registrado en Tesorería.',
+          : 'REINTEGRO POR PROVEEDOR registrado en Tesorería.',
         'success',
       );
       await onSaved();
@@ -150,8 +152,9 @@ export function CobrarReintegroRetencion({
   }
 
   return (
-    <Modal title={historico ? 'Cotejar reintegro histórico' : 'Registrar ingreso por retención'} onClose={() => { if (!saving) onClose(); }}>
-      <p>{item.proveedor} · {esperado.toLocaleString('es-VE', { minimumFractionDigits: 2 })} {item.moneda}</p>
+    <Modal title={historico ? 'Cotejar reintegro histórico' : 'Reintegro por proveedor'} onClose={() => { if (!saving) onClose(); }}>
+      <p>{item.proveedor} · {esperado.toLocaleString('es-VE', { minimumFractionDigits: 2 })} {moneda}</p>
+      {!historico && !(esperado > 0) && <p role="alert">Monto retenido en Bs por verificar. Revisa la retención de origen antes de acreditar el ingreso.</p>}
       {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
       <form onSubmit={(e) => { e.preventDefault(); void guardar(); }}>
         <fieldset disabled={saving} style={{ border: 0, padding: 0, display: 'grid', gap: '.7rem' }}>
@@ -188,7 +191,7 @@ export function CobrarReintegroRetencion({
               {sinIngreso && (
                 <>
                   <label>
-                    Importe verificado ({item.moneda})
+                    Importe verificado ({moneda})
                     <input className="input" inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} />
                   </label>
                   <label>
@@ -216,7 +219,7 @@ export function CobrarReintegroRetencion({
                 </select>
               </label>
               <label>
-                Monto recibido ({item.moneda})
+                Monto recibido ({moneda})
                 <input className="input" inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} />
               </label>
               <label>
@@ -232,7 +235,7 @@ export function CobrarReintegroRetencion({
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', justifyContent: 'flex-end' }}>
             <button type="button" className="btn btn-ghost" onClick={onClose}>Cancelar</button>
-            <button type="submit" className="btn btn-primary">
+            <button type="submit" className="btn btn-primary" disabled={!historico && !(esperado > 0)}>
               {saving
                 ? 'Confirmando…'
                 : historico

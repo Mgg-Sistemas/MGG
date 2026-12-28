@@ -37,7 +37,6 @@ export {
 } from './reintegrosLocales';
 
 const fmtMonto = (n: number) => n.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const usd = (n: number | null) => (n == null ? '—' : `$ ${fmtMonto(n)}`);
 const bs = (n: number | null) => (n == null ? '—' : `Bs ${fmtMonto(n)}`);
 
 /**
@@ -169,10 +168,8 @@ export function ReintegrosPendientesView({
     const reintegradas = filtradas.filter((f) => f.estado === 'reintegrado');
 
     const totalBsPendiente = pendientes.reduce((acc, f) => acc + (f.montoBs || 0), 0);
-    const totalUsdPendiente = pendientes.reduce((acc, f) => acc + (f.montoUsd || 0), 0);
 
     const totalBsCobrado = reintegradas.reduce((acc, f) => acc + (f.montoBs || 0), 0);
-    const totalUsdCobrado = reintegradas.reduce((acc, f) => acc + (f.montoUsd || 0), 0);
 
     const promedioDias = pendientes.length
       ? Math.round(pendientes.reduce((acc, f) => acc + f.diasEspera, 0) / pendientes.length)
@@ -181,10 +178,8 @@ export function ReintegrosPendientesView({
     return {
       pendientesCount: pendientes.length,
       totalBsPendiente,
-      totalUsdPendiente,
       reintegradasCount: reintegradas.length,
       totalBsCobrado,
-      totalUsdCobrado,
       promedioDias,
     };
   }, [filtradas]);
@@ -235,7 +230,7 @@ export function ReintegrosPendientesView({
             {bs(kpis.totalBsPendiente)}
           </div>
           <div style={{ fontSize: '.74rem', color: '#94a3b8', marginTop: '.15rem' }}>
-            {kpis.pendientesCount} comprobante(s) en espera {kpis.totalUsdPendiente > 0 && `· ${usd(kpis.totalUsdPendiente)}`}
+            {kpis.pendientesCount} comprobante(s) en espera
           </div>
         </div>
 
@@ -487,13 +482,8 @@ export function ReintegrosPendientesView({
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
                       <div style={{ fontWeight: 700, color: esPendiente ? '#f59e0b' : '#22c55e', fontSize: '.9rem' }}>
-                        {bs(item.montoBs)}
+                        {esPendiente && !(item.montoBs > 0) ? 'Monto en Bs por verificar' : bs(item.montoBs)}
                       </div>
-                      {item.montoUsd != null && item.montoUsd > 0 && (
-                        <div style={{ fontSize: '.72rem', color: '#94a3b8' }}>
-                          {usd(item.montoUsd)}
-                        </div>
-                      )}
                     </td>
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'center', verticalAlign: 'middle' }}>
@@ -591,7 +581,7 @@ export function ReintegrosPendientesView({
           codigoOc: cobroItem.codigoOc,
           numeroComprobante: cobroItem.numeroComprobante,
           facturas: cobroItem.facturas,
-          monto: bs(cobroItem.montoBs) + (cobroItem.montoUsd ? ' (' + usd(cobroItem.montoUsd) + ')' : ''),
+          monto: bs(cobroItem.montoBs),
           diasEspera: cobroItem.diasEspera,
         }}
         onClose={() => setCobroItem(null)}

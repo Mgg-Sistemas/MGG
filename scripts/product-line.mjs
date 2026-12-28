@@ -21,7 +21,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!(vacaciones ? /^src\/modules\/rrhh\/vacacionesPlan(?:\.repository)?\.ts$/ : facturas ? /^src\/modules\/retenciones\/(?:ReporteFacturasSistema\.tsx|navegacionRetenciones\.ts|MensajeCobroReintegroModal\.tsx|SoportesReintegro\.tsx)$/ : pdf ? /^src\/shared\/lib\/descargaPdf\.ts$/ : binance ? /^src\/shared\/lib\/binanceWhatsapp\.ts$/ : carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
+    if (!(vacaciones ? /^src\/modules\/rrhh\/vacacionesPlan(?:\.repository)?\.ts$/ : facturas ? /^src\/modules\/retenciones\/(?:ReporteFacturasSistema\.tsx|navegacionRetenciones\.ts|MensajeCobroReintegroModal\.tsx|SoportesReintegro\.tsx|ReintegrosRetencionesAcceso\.tsx|ReporteReintegroProveedores\.tsx)$/ : pdf ? /^src\/shared\/lib\/descargaPdf\.ts$/ : binance ? /^src\/shared\/lib\/binanceWhatsapp\.ts$/ : carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
