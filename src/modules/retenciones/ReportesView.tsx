@@ -1,6 +1,7 @@
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
 import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 import { ReporteFacturasSistema } from './ReporteFacturasSistema';
+import { ReporteReintegroProveedores } from './ReporteReintegroProveedores';
 /* ============================================================
    Golden Touch · Retenciones · Reportes
    Estructura visual de la maqueta v8 §sec-reportes, con datos reales del
@@ -35,6 +36,7 @@ const PLANTILLAS_SISTEMA: PlantillaReporte[] = [
   { id: 'resumen_buzon', nombre: 'Resumen del Buzón por empresa', titulo: 'Resumen del Buzón por empresa' },
   { id: 'facturas_cargadas', nombre: 'Facturas cargadas en el mes · Buzón', titulo: 'Facturas cargadas en el mes' },
   { id: 'facturas_sistema', nombre: 'Relación de Facturas cargadas por Sistemas', titulo: 'Relación de Facturas cargadas por Sistemas' },
+  { id: 'reintegro_proveedores', nombre: 'Reintegro de Proveedores', titulo: 'Reintegro de Proveedores' },
   { id: 'estatus_empresas', nombre: '📊 Estatus general de empresas', titulo: 'Estatus general y consolidado de empresas' },
   { id: 'relacion_iva', nombre: 'Relación quincenal de IVA', titulo: 'Relación quincenal de IVA' },
   { id: 'relacion_islr', nombre: 'Relación mensual de ISLR', titulo: 'Relación mensual de ISLR' },
@@ -419,6 +421,8 @@ export function ReportesView({
         <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}><AuditoriaRetenciones /></section>
       ) : plantillaId === 'facturas_sistema' && !propiaId ? (
         <ReporteFacturasSistema empresaNombre={empresaNombre} config={config} />
+      ) : plantillaId === 'reintegro_proveedores' && !propiaId ? (
+        <ReporteReintegroProveedores empresaId={empresaId} empresaNombre={empresaNombre} config={config} />
       ) : ['facturas_cargadas', 'resumen_buzon'].includes(plantillaId) && !propiaId ? (
         <ReporteFacturasCargadas resumenGeneral={plantillaId === 'resumen_buzon'} empresaId={empresaId} empresaNombre={empresaNombre} config={config} />
       ) : plantillaId === 'estatus_empresas' && !propiaId ? (
