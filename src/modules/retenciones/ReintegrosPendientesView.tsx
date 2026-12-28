@@ -188,10 +188,6 @@ export function ReintegrosPendientesView({
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
       {errorCarga && <p role="alert" className="aviso error">{errorCarga}</p>}
-      <button type="button" className="btn btn-ghost" disabled={cargando} onClick={() => void cargarDatos(true)}>
-        {cargando ? 'Consultando…' : canWrite && !tesoreria ? 'Actualizar y sincronizar registros locales' : 'Actualizar reintegros'}
-      </button>
-
       {/* ── Banner explicativo normativo / operativo ── */}
       <div
         style={{
