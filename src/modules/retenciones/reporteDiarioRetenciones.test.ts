@@ -120,6 +120,19 @@ describe('reporteDiarioRetenciones', () => {
     expect(res.texto).not.toContain('Resumen general');
   });
 
+  it('omite reintegros sin saldo en bolívares aunque estén en la lista', () => {
+    const resultado = armarReporteDiarioRetenciones({
+      fechaVe: '2026-12-28',
+      empresas: [empMgg],
+      empresasSeleccionadas: new Set(['empresa-mgg']),
+      retenciones: [],
+      reintegrosPendientes: [{ empresaId: 'empresa-mgg', montoBs: 0, montoUsd: 0 }],
+    });
+    expect(resultado.totalReintegrosPendientes).toBe(0);
+    expect(resultado.texto).toContain('Sin retenciones cargadas ni actualizadas hoy');
+    expect(resultado.texto).not.toContain('Reintegros pendientes');
+  });
+
   it('cuando hay múltiples empresas muestra resumen general y detalle solo de las activas', () => {
     const res = armarReporteDiarioRetenciones({
       fechaVe: '2026-11-30',

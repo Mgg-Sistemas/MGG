@@ -148,13 +148,13 @@ export function armarReporteDiarioRetenciones({
   const idsMapa = new Set(empresasLista.map((e) => e.id));
   const elegidas = empresasLista.filter((e) => empresasSeleccionadas.has(e.id));
 
-  const reintPorEmp = new Map<string, { count: number; bs: number; usd: number }>();
+  const reintPorEmp = new Map<string, { count: number; bs: number }>();
   for (const re of reintegrosPendientes) {
+    if (!(re.montoBs > 0)) continue;
     const eid = resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa);
-    const prev = reintPorEmp.get(eid) ?? { count: 0, bs: 0, usd: 0 };
+    const prev = reintPorEmp.get(eid) ?? { count: 0, bs: 0 };
     prev.count += 1;
     prev.bs += re.montoBs;
-    prev.usd += re.montoUsd;
     reintPorEmp.set(eid, prev);
   }
 
@@ -190,13 +190,11 @@ export function armarReporteDiarioRetenciones({
 
   let totalReintCount = 0;
   let totalReintBs = 0;
-  let totalReintUsd = 0;
   for (const e of elegidas) {
     const re = reintPorEmp.get(e.id);
     if (re) {
       totalReintCount += re.count;
       totalReintBs += re.bs;
-      totalReintUsd += re.usd;
     }
   }
 
@@ -212,11 +210,7 @@ export function armarReporteDiarioRetenciones({
       }
       L.push(`💰 Total retenido hoy: *${bsTxt(totalBs)}* · *${usdTxt(totalUsd)}*`);
     }
-    L.push(
-      totalReintCount > 0
-        ? `🔄 Reintegros pendientes: *${totalReintCount}* (*${bsTxt(totalReintBs)}* · *${usdTxt(totalReintUsd)}*)`
-        : '✅ Reintegros pendientes: *0*',
-    );
+    if (totalReintCount > 0) L.push(`🔄 Reintegros pendientes: *${totalReintCount}* (*${bsTxt(totalReintBs)}*)`);
 
     if (usuariosGlobal.size > 0) {
       L.push('');
@@ -249,11 +243,7 @@ export function armarReporteDiarioRetenciones({
     }
     L.push(`💰 Total retenido hoy: *${bsTxt(totalBs)}* · *${usdTxt(totalUsd)}*`);
   }
-  L.push(
-    totalReintCount > 0
-      ? `🔄 Reintegros pendientes totales: *${totalReintCount}* (*${bsTxt(totalReintBs)}* · *${usdTxt(totalReintUsd)}*)`
-      : '✅ Reintegros pendientes totales: *0*',
-  );
+  if (totalReintCount > 0) L.push(`🔄 Reintegros pendientes totales: *${totalReintCount}* (*${bsTxt(totalReintBs)}*)`);
 
   if (usuariosGlobal.size > 0) {
     L.push('');
@@ -268,7 +258,7 @@ export function armarReporteDiarioRetenciones({
   let empresasEnCero = 0;
   for (const emp of elegidas) {
     const retsEmp = retsElegidas.filter((r) => resolverEmpresaIdRet(r, gtId, idsMapa) === emp.id);
-    const reEmp = reintPorEmp.get(emp.id) ?? { count: 0, bs: 0, usd: 0 };
+    const reEmp = reintPorEmp.get(emp.id) ?? { count: 0, bs: 0 };
     if (retsEmp.length === 0 && reEmp.count === 0) {
       empresasEnCero += 1;
       continue;
@@ -297,11 +287,7 @@ export function armarReporteDiarioRetenciones({
       const detalleUsers = [...eUsers.entries()].map(([u, c]) => `${u} (${c})`).join(', ');
       if (detalleUsers) L.push(`👤 Quién cargó: ${detalleUsers}`);
     }
-    L.push(
-      reEmp.count > 0
-        ? `🔄 Reintegros pendientes: *${reEmp.count}* (*${bsTxt(reEmp.bs)}*)`
-        : '✅ Reintegros pendientes: *0*',
-    );
+    if (reEmp.count > 0) L.push(`🔄 Reintegros pendientes: *${reEmp.count}* (*${bsTxt(reEmp.bs)}*)`);
   }
 
   if (empresasEnCero > 0 && elegidas.length > empresasEnCero) {
@@ -356,7 +342,7 @@ export function armarEstatusConsolidadoWhatsappRetenciones({
 
   for (const emp of elegidas) {
     const lista = enPeriodo.filter((r) => resolverEmpresaIdRet(r, gtId, idsMapa) === emp.id);
-    const reCount = reintegrosPendientes.filter((re) => resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa) === emp.id);
+    const reCount = reintegrosPendientes.filter((re) => re.montoBs > 0 && resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa) === emp.id);
     const reBs = reCount.reduce((a, x) => a + x.montoBs, 0);
 
     let bs = 0;
@@ -404,26 +390,26 @@ export function armarReintegrosPendientesWhatsapp({
   const elegidas = empresasLista.filter((e) => empresasSeleccionadas.has(e.id));
 
   const filtrados = reintegrosPendientes.filter((re) =>
-    empresasSeleccionadas.has(resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa)),
+    re.montoBs > 0 && empresasSeleccionadas.has(resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa)),
   );
   const totBs = filtrados.reduce((a, x) => a + x.montoBs, 0);
-  const totUsd = filtrados.reduce((a, x) => a + x.montoUsd, 0);
 
   const L: string[] = [];
   L.push('🔄 *REPORTE DE REINTEGROS PENDIENTES*');
   L.push(`📅 Corte: *${formatoFechaCorta(fechaVe)}*`);
   L.push('');
-  L.push(`📊 Total pendiente general: *${filtrados.length}* reintegro(s)`);
-  L.push(`💰 Monto total por cobrar: *${bsTxt(totBs)}* · *${usdTxt(totUsd)}*`);
+  if (filtrados.length > 0) {
+    L.push(`📊 Total pendiente general: *${filtrados.length}* reintegro(s)`);
+    L.push(`💰 Monto total por cobrar: *${bsTxt(totBs)}*`);
+  }
 
   for (const emp of elegidas) {
     const deEmp = filtrados.filter((re) => resolverEmpresaIdRet({ empresaId: re.empresaId }, gtId, idsMapa) === emp.id);
     if (deEmp.length === 0) continue;
     const eBs = deEmp.reduce((a, x) => a + x.montoBs, 0);
-    const eUsd = deEmp.reduce((a, x) => a + x.montoUsd, 0);
     L.push('');
     L.push(`🏢 *${emp.nombre.toUpperCase()}*`);
-    L.push(`🔄 Pendientes: *${deEmp.length}* · *${bsTxt(eBs)}* (${usdTxt(eUsd)})`);
+    L.push(`🔄 Pendientes: *${deEmp.length}* · *${bsTxt(eBs)}*`);
   }
 
   if (filtrados.length === 0) {
