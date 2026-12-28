@@ -245,7 +245,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(13);
     doc.setTextColor(217, 119, 6);
-    doc.text(`Relación Facturas · ${empresaNombre || 'Sistema'}`, tx, y + 14);
+    doc.text(`Relación de Facturas cargadas por Sistemas · ${empresaNombre || 'Sistema'}`, tx, y + 14);
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
@@ -293,7 +293,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   async function exportar(tipo: 'pdf' | 'excel' | 'csv') {
     const retTexto = retFlags.size === 3 ? 'TODAS' : Array.from(retFlags).map((x) => x.toUpperCase()).join(', ') || 'NINGUNA';
     const cabecera: CabeceraReporte = {
-      titulo: `Relación Facturas · ${empresaNombre || 'Sistema'}`,
+      titulo: `Relación de Facturas cargadas por Sistemas · ${empresaNombre || 'Sistema'}`,
       rango: { desde, hasta },
       filtros: `Retención: ${retTexto} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`,
       registros: filas.length,
@@ -323,7 +323,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   return (
     <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
-      <h2>Facturas cargadas · Compras / Almacén / Delivery</h2>
+      <h2>Relación de Facturas cargadas por Sistemas</h2>
       <p className="muted">Órdenes de compra y servicio registradas en el sistema, con montos en Bs, impuesto, bandera de retención y soporte de factura.</p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '.75rem', margin: '.75rem 0' }}>
