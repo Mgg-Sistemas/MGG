@@ -1,3 +1,4 @@
+import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 /* ============================================================
    MGG · Retenciones · Devoluciones Pendientes (Reintegros Post-Pago)
 
@@ -97,6 +98,7 @@ export function ReintegrosPendientesView({
   const [hasta, setHasta] = useState('');
 
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
+  const [cobroItem, setCobroItem] = useState<ReintegroItemFila | null>(null);
   const [errorCarga, setErrorCarga] = useState('');
   const esPrincipal = !empresaId || esIdEmpresaPrincipal(empresaId) || esEmpresaPrincipal({ id: empresaId });
 
@@ -185,30 +187,6 @@ export function ReintegrosPendientesView({
       promedioDias,
     };
   }, [filtradas]);
-
-  const copiarMensajeCobro = (item: ReintegroItemFila) => {
-    const ordenDoc = item.codigoOc
-      ? `orden *${item.codigoOc}*`
-      : item.numeroComprobante
-        ? `retención con comprobante *N° ${item.numeroComprobante}*`
-        : `factura ${item.facturas.join(', ') || 'de compra'}`;
-
-    const txt = [
-      `*🔔 AVISO DE REINTEGRO PENDIENTE · ${empresaNombre || 'MINERAL GROUP GUAYANA'}*`,
-      `Estimado proveedor *${item.proveedor}*,`,
-      `Le informamos que tenemos pendiente el reembolso de la retención correspondiente a la ${ordenDoc}${item.facturas.length && item.codigoOc ? ` (Factura ${item.facturas.join(', ')})` : ''}.`,
-      item.numeroComprobante && item.codigoOc ? `Comprobante de retención emitido: *N° ${item.numeroComprobante}*` : '',
-      `*Monto por reintegrar:* ${bs(item.montoBs)}${item.montoUsd ? ` (${usd(item.montoUsd)})` : ''}`,
-      `Días transcurridos: *${item.diasEspera} día(s)*`,
-      `Favor realizar el reintegro a nuestras cuentas autorizadas y remitir el soporte correspondiente.`,
-    ].filter(Boolean).join('\n');
-
-    navigator.clipboard.writeText(txt).then(() => {
-      toast('📋 Mensaje de cobranza copiado al portapapeles para WhatsApp o correo.', 'success');
-    }).catch(() => {
-      toast('No se pudo copiar el texto', 'error');
-    });
-  };
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
@@ -594,8 +572,8 @@ export function ReintegrosPendientesView({
                           type="button"
                           className="btn btn-xs btn-ghost"
                           disabled={!esPendiente}
-                          onClick={() => copiarMensajeCobro(item)}
-                          title="Copiar texto de reclamo para WhatsApp / Correo"
+                          onClick={() => setCobroItem(item)}
+                          title="Ver mensaje de cobro y compartir por WhatsApp"
                         >
                           💬 Cobro
                         </button>
@@ -609,6 +587,18 @@ export function ReintegrosPendientesView({
         </div>
       )}
 
+      {cobroItem && <MensajeCobroReintegroModal
+        cobro={{
+          empresa: empresaNombre || 'MINERAL GROUP GUAYANA',
+          proveedor: cobroItem.proveedor,
+          codigoOc: cobroItem.codigoOc,
+          numeroComprobante: cobroItem.numeroComprobante,
+          facturas: cobroItem.facturas,
+          monto: bs(cobroItem.montoBs) + (cobroItem.montoUsd ? ' (' + usd(cobroItem.montoUsd) + ')' : ''),
+          diasEspera: cobroItem.diasEspera,
+        }}
+        onClose={() => setCobroItem(null)}
+      />}
       {modalItem && (
         <CobrarReintegroRetencion
           item={modalItem}
