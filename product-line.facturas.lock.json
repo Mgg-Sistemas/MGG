@@ -1,12 +1,12 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "fee50a7c30e7e5e44b196e8fff2718389aff9152",
+  "commit": "5dd482e7f2b9e7617034a6bf33c9378d6517dab7",
   "assets": {
     "src/modules/retenciones/ReporteFacturasSistema.tsx": "77546ab2a89f84f8f641b68198a6fd9ecefdde0c",
     "src/modules/retenciones/navegacionRetenciones.ts": "b2149129c6cff08465c48d15f05cba5f3dac7295",
     "src/modules/retenciones/MensajeCobroReintegroModal.tsx": "e9422014229e93c0ce229429e02c5dd2f9500727",
-    "src/modules/retenciones/SoportesReintegro.tsx": "062ee4233dc110d6e8065c37d7271fb46f83dfcf",
-    "src/modules/retenciones/ReintegrosRetencionesAcceso.tsx": "3730b309079ebd86fddd318ba59b55820eb38e54",
-    "src/modules/retenciones/ReporteReintegroProveedores.tsx": "604cee4909857f4423f1e0392461fa735fcba5e1"
+    "src/modules/retenciones/SoportesReintegro.tsx": "8769c36d6ee2540c03e99763be10bf1c1c1a01da",
+    "src/modules/retenciones/ReintegrosRetencionesAcceso.tsx": "731123ee88e3f418987ff314550f69311140edcb",
+    "src/modules/retenciones/ReporteReintegroProveedores.tsx": "42a5e0243f7a22c6e4c679dcdf0ede79c0eab6ca"
   }
 }

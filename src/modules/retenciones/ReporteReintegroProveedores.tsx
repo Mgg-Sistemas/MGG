@@ -107,27 +107,29 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
         for (const proveedor of data ?? []) proveedores.set(proveedor.id, proveedor);
       }
 
-      const lista: ReintegroFila[] = [...combinados.values()].map((r) => {
-        const ord = r.ordenId ? ordenMap.get(r.ordenId) : undefined;
-        const proveedor = ord?.proveedor_id ? proveedores.get(ord.proveedor_id) : undefined;
-        const codigosFiscales = r.documentoId ? codigosPorDocumento.get(r.documentoId) : undefined;
-        const status: 'PENDIENTE' | 'REINTEGRADA' = r.estado === 'reintegrado' ? 'REINTEGRADA' : 'PENDIENTE';
-        const fechaPago = fechaIso(
-          r.fechaReintegro
-          || ord?.pagada_en
-          || r.fechaEmision
-          || r.registradoEn,
-        );
-        return {
-          id: r.id,
-          codigoOc: ord?.oc_codigo || r.codigoOc || (codigosFiscales?.size ? [...codigosFiscales].sort().join(' / ') : '') || (ord?.codigo && /^(OC|CS|SV)-/i.test(ord.codigo) ? ord.codigo : '') || 'Sin OC/SV vinculada',
-          fechaPago: fechaPago || '—',
-          proveedor: r.proveedor || proveedor?.nombre || '—',
-          rifCi: r.proveedorRif || proveedor?.rif || '—',
-          montoBs: Math.round((Number(r.montoBs) || 0) * 100) / 100,
-          status,
-        };
-      });
+      const lista: ReintegroFila[] = [...combinados.values()]
+        .filter((r) => r.estado === 'reintegrado' || r.montoBs > 0)
+        .map((r) => {
+          const ord = r.ordenId ? ordenMap.get(r.ordenId) : undefined;
+          const proveedor = ord?.proveedor_id ? proveedores.get(ord.proveedor_id) : undefined;
+          const codigosFiscales = r.documentoId ? codigosPorDocumento.get(r.documentoId) : undefined;
+          const status: 'PENDIENTE' | 'REINTEGRADA' = r.estado === 'reintegrado' ? 'REINTEGRADA' : 'PENDIENTE';
+          const fechaPago = fechaIso(
+            r.fechaReintegro
+            || ord?.pagada_en
+            || r.fechaEmision
+            || r.registradoEn,
+          );
+          return {
+            id: r.id,
+            codigoOc: ord?.oc_codigo || r.codigoOc || (codigosFiscales?.size ? [...codigosFiscales].sort().join(' / ') : '') || (ord?.codigo && /^(OC|CS|SV)-/i.test(ord.codigo) ? ord.codigo : '') || 'Sin OC/SV vinculada',
+            fechaPago: fechaPago || '—',
+            proveedor: r.proveedor || proveedor?.nombre || '—',
+            rifCi: r.proveedorRif || proveedor?.rif || '—',
+            montoBs: Math.round((Number(r.montoBs) || 0) * 100) / 100,
+            status,
+          };
+        });
 
       setDatos(lista);
       setError('');

@@ -11,7 +11,7 @@ export function ReintegrosRetencionesAcceso({ canWrite = false, conciliacion = f
   const cargarPendientes = useCallback(async () => {
     if (conciliacion) return;
     const { count, error } = await supabase.from(TABLA_REINTEGROS_RETENCIONES)
-      .select('id', { count: 'exact', head: true }).eq('estado', 'pendiente');
+      .select('id', { count: 'exact', head: true }).eq('estado', 'pendiente').gt('monto_bs', 0);
     if (!error) setPendientes(count);
   }, [conciliacion]);
   useEffect(() => { void cargarPendientes(); }, [cargarPendientes]);

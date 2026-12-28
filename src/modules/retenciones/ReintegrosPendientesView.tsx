@@ -78,8 +78,8 @@ export interface ReintegroPendienteResumen {
 /** Carga el resumen cuantitativo de todos los reintegros aún en estado 'esperando_reintegro'. */
 export async function cargarResumenReintegrosPendientes(): Promise<ReintegroPendienteResumen[]> {
   return (await listarReintegrosRetenciones())
-    .filter((r) => r.estado === 'esperando_reintegro')
-    .map((r) => ({ empresaId: r.empresaId || ID_EMPRESA_PRINCIPAL, montoBs: r.montoBs, montoUsd: r.montoUsd || 0 }));
+    .filter((r) => r.estado === 'esperando_reintegro' && r.montoBs > 0)
+    .map((r) => ({ empresaId: r.empresaId || ID_EMPRESA_PRINCIPAL, montoBs: r.montoBs, montoUsd: 0 }));
 }
 
 export function ReintegrosPendientesView({
@@ -118,7 +118,8 @@ export function ReintegrosPendientesView({
         }
       }
       const registros = await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
-      setFilas(registros.map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
+      setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || r.montoBs > 0)
+        .map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
     } catch (e) {
       setErrorCarga(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de la base.');
     } finally {
@@ -482,7 +483,7 @@ export function ReintegrosPendientesView({
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
                       <div style={{ fontWeight: 700, color: esPendiente ? '#f59e0b' : '#22c55e', fontSize: '.9rem' }}>
-                        {esPendiente && !(item.montoBs > 0) ? 'Monto en Bs por verificar' : bs(item.montoBs)}
+                        {bs(item.montoBs)}
                       </div>
                     </td>
 
