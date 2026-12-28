@@ -150,7 +150,7 @@ export function SurtidorMovilView() {
       }
       throw e;
     }
-    if (turno !== turnoMovs.current) return;
+    if (turno !== turnoMovs.current) return [] as TanqueMovimiento[];
     const ultimos = [...todos].sort((a, b) => (b.fecha ?? '').localeCompare(a.fecha ?? '')).slice(0, ULTIMOS_EN_TELEFONO);
     setMovs(ultimos);
     setCargaMovs({ id, error: false });
@@ -158,6 +158,7 @@ export function SurtidorMovilView() {
       const fotos = await contarFotos(ultimos.map((m) => m.id));
       if (turno === turnoMovs.current) setConteo(fotos);
     } catch { /* Las fotos no bloquean la lista de movimientos. */ }
+    return ultimos;
   }, []);
 
   useEffect(() => {
@@ -286,7 +287,7 @@ export function SurtidorMovilView() {
           autorizados={autorizados} ubicaciones={ubicaciones} equipos={equipos}
           actor={actor} actorName={actorName}
           onCancel={() => setPaso('inicio')}
-          onSaved={async () => { setPaso('inicio'); await reloadBase().catch(() => {}); await reloadMovs(sel.id).catch(() => {}); }} />
+          onSaved={async (movId) => { setPaso('inicio'); await reloadBase().catch(() => {}); const lista = await reloadMovs(sel.id).catch(() => [] as TanqueMovimiento[]); const nuevo = movId ? (lista ?? []).find((m) => m.id === movId) : null; if (nuevo) setDetalle(nuevo); }} />
       )}
 
       {sel && (
@@ -342,7 +343,7 @@ export function SurtidorMovilView() {
 function FormularioSurtido({ tipo, tanque, tanques, autorizados, ubicaciones, equipos, actor, actorName, onCancel, onSaved }: {
   tipo: TipoSurtidor; tanque: Tanque; tanques: Tanque[];
   autorizados: CatalogoCombustible[]; ubicaciones: CatalogoCombustible[]; equipos: VehiculoMaquina[];
-  actor: string; actorName: string | null; onCancel: () => void; onSaved: () => Promise<void>;
+  actor: string; actorName: string | null; onCancel: () => void; onSaved: (movId?: string) => Promise<void>;
 }) {
   const sale = tipo !== 'ingreso';
   const [litros, setLitros] = useState('');
