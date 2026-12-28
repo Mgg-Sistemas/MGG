@@ -62,23 +62,26 @@ function tipoRetencion(o: OrdenFila): { tiene: boolean; etiqueta: string; clave:
   return { tiene: false, etiqueta: 'NO', clave: 'sin' };
 }
 
-function montosBs(o: OrdenFila): { montoBs: number; impuestoBs: number } {
+function montosBs(o: OrdenFila): { brutoBs: number; impuestoBs: number; netoBs: number; tipoImpuesto: string } {
   const tasa = Number(o.tasa_bcv || o.tasa || 0);
   const totalBs = Number(o.total_bs ?? 0) || (tasa > 0 ? (Number(o.total ?? 0) * tasa) : Number(o.total ?? 0));
   const ivaOrig = Number(o.iva_monto ?? 0);
+  const pct = Number(o.iva_pct ?? 16) || 16;
   let impuestoBs = 0;
+  let tipoImpuesto = 'Sin impuesto';
   if (ivaOrig > 0) {
     impuestoBs = Number(o.total_bs ?? 0) > 0 && tasa > 0 && Number(o.total ?? 0) > 0
       ? ivaOrig * (totalBs / Number(o.total))
       : (tasa > 0 ? ivaOrig * tasa : ivaOrig);
+    tipoImpuesto = `IVA ${pct}%`;
   } else if (o.lleva_iva || o.con_iva || (Number(o.iva_pct ?? 0) > 0)) {
-    const pct = Number(o.iva_pct ?? 16) || 16;
     impuestoBs = totalBs - totalBs / (1 + pct / 100);
+    tipoImpuesto = `IVA ${pct}%`;
   }
-  return {
-    montoBs: Math.round(totalBs * 100) / 100,
-    impuestoBs: Math.round(impuestoBs * 100) / 100,
-  };
+  const netoBs = Math.round(totalBs * 100) / 100;
+  const imp = Math.round(impuestoBs * 100) / 100;
+  const brutoBs = Math.round((netoBs - imp) * 100) / 100;
+  return { brutoBs, impuestoBs: imp, netoBs, tipoImpuesto };
 }
 
 function tieneFactura(o: OrdenFila): boolean {
@@ -99,8 +102,10 @@ const COLUMNAS_DEF = [
   'Fecha de pago',
   'Nombre proveedor',
   'RIF - CI',
-  'Monto (Bs)',
+  'Total Bruto (Bs)',
+  'Tipo de Impuesto',
   'Impuesto (Bs)',
+  'Total Neto (Bs)',
   'Retención',
   'Factura',
   'Status',
@@ -184,7 +189,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     let totalImpuesto = 0;
     for (const o of filas) {
       const m = montosBs(o);
-      totalBs += m.montoBs;
+      totalBs += m.netoBs;
       totalImpuesto += m.impuestoBs;
     }
     return {
@@ -198,12 +203,12 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     () => colsActivas.map((on, idx) => (on ? idx : -1)).filter((idx) => idx >= 0),
     [colsActivas],
   );
-  const idxRetencion = indicesActivos.indexOf(6);
+  const idxRetencion = indicesActivos.indexOf(8);
 
   const tabla: TablaReporte = useMemo(() => {
     const encabezados = indicesActivos.map((idx) => COLUMNAS_DEF[idx]);
     const numeros = indicesActivos
-      .map((origIdx, pos) => (origIdx === 4 || origIdx === 5 ? pos : -1))
+      .map((origIdx, pos) => (origIdx === 4 || origIdx === 6 || origIdx === 7 ? pos : -1))
       .filter((pos) => pos >= 0);
     return {
       encabezados,
@@ -217,8 +222,10 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
           fechaIso(o.fecha_pago) || '—',
           o.proveedor_nombre || '—',
           o.proveedor_rif || '—',
-          m.montoBs,
+          m.brutoBs,
+          m.tipoImpuesto,
           m.impuestoBs > 0 ? m.impuestoBs : 'No (0,00)',
+          m.netoBs,
           ret.etiqueta,
           tieneFactura(o) ? 'SÍ' : 'NO',
           statusOrden(o),
