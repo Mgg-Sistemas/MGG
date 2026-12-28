@@ -1,3 +1,4 @@
+import { guardarNavegacionRetenciones, leerNavegacionRetenciones } from './navegacionRetenciones';
 import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
@@ -76,7 +77,8 @@ import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
 import { norm } from '@/shared/lib/texto';
 
-type Vista = 'pendientes' | 'hechas' | 'libro' | 'agrupada' | 'periodos' | 'reportes' | 'auditoria' | 'buzon' | 'reintegros';
+const VISTAS = ['pendientes', 'hechas', 'libro', 'agrupada', 'periodos', 'reportes', 'auditoria', 'buzon', 'reintegros'] as const;
+type Vista = (typeof VISTAS)[number];
 
 // C-g: marca por-navegador de hasta dónde se «vio» el buzón (el sello de creación de la
 // factura más nueva ya vista). El badge cuenta las creadas después de esa marca; al abrir
@@ -96,7 +98,11 @@ export function RetencionesPage() {
   const actor = user?.email ?? 'sistema';
   const actorName = appUser?.nombre ?? null;
 
-  const [vista, setVista] = useState<Vista>('agrupada');
+  const [vista, setVista] = useState<Vista>(() => {
+    const guardada = leerNavegacionRetenciones(actor, 'vista');
+    return VISTAS.find((v) => v === guardada) ?? 'agrupada';
+  });
+  useEffect(() => { guardarNavegacionRetenciones(actor, 'vista', vista); }, [actor, vista]);
   const [parametros, setParametros] = useState(false);
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);

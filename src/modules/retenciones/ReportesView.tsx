@@ -1,3 +1,4 @@
+import { guardarNavegacionRetenciones, leerNavegacionRetenciones } from './navegacionRetenciones';
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
 import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 import { ReporteFacturasSistema } from './ReporteFacturasSistema';
@@ -7,7 +8,7 @@ import { ReporteFacturasSistema } from './ReporteFacturasSistema';
    libro (listRetenciones): plantillas del sistema y propias, filtros, vista
    previa con totales en Bs, CSV, Excel, PDF y TXT del SENIAT (IVA).
    ============================================================ */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from '@/shared/ui/Toast';
 import { useRealtime } from '@/shared/lib/useRealtime';
 import { EMPRESA_RIF } from '@/shared/lib/empresa';
@@ -212,7 +213,8 @@ export function ReportesView({
   const titulo = propia?.nombre ?? plantilla.titulo;
   const esCruzada = plantillaId === 'retenido_periodo';
 
-  function seleccionarPlantilla(id: string) {
+  const seleccionarPlantilla = useCallback((id: string) => {
+    guardarNavegacionRetenciones(actor, 'plantilla', id);
     setPlantillaId(id); setPropiaId(null);
     if (id === 'estatus_empresas') { /* vista dinámica multiempresa */ }
     else if (id === 'relacion_iva') { setPeriodo('quincena_anterior'); setImpuestos(SOLO('iva')); setDireccion('practicada'); setAgrupar('ninguno'); }
@@ -222,15 +224,29 @@ export function ReportesView({
     else if (id === 'por_proveedor') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('proveedor'); setOrdenRep('retenido'); }
     else if (id === 'retenido_periodo') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); }
     else if (id === 'anual') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); setOrdenRep('fecha'); }
-  }
+  }, [actor]);
 
-  function aplicarPropia(p: PlantillaPropia) {
+  const aplicarPropia = useCallback((p: PlantillaPropia) => {
+    guardarNavegacionRetenciones(actor, 'plantilla', 'propia:' + p.id);
     setPlantillaId(p.base); setPropiaId(p.id);
     setPeriodo(p.periodo); setEleccion(p.eleccion ?? {});
     setImpuestos(p.filtro.impuestos); setDireccion(p.filtro.direccion); setEstado(p.filtro.estado);
     setMoneda(p.filtro.moneda); setProvQ(p.filtro.proveedor); setFBase(p.filtro.fechaBase);
     setAgrupar(p.agrupar); setOrdenRep(p.orden); setColsActivas(new Set(p.columnas)); setOrientacion(p.orientacion);
-  }
+  }, [actor]);
+
+  const actorRestaurado = useRef<string | null>(null);
+  useEffect(() => {
+    if (actorRestaurado.current === actor) return;
+    actorRestaurado.current = actor;
+    const guardada = leerNavegacionRetenciones(actor, 'plantilla');
+    if (guardada?.startsWith('propia:')) {
+      const propiaGuardada = leerPlantillas(actor).find((p) => p.id === guardada.slice('propia:'.length));
+      if (propiaGuardada) aplicarPropia(propiaGuardada);
+    } else if (guardada && PLANTILLAS_SISTEMA.some((p) => p.id === guardada)) {
+      seleccionarPlantilla(guardada);
+    }
+  }, [actor, aplicarPropia, seleccionarPlantilla]);
 
   const filtro: FiltroReporte = useMemo(() => ({
     impuestos, direccion, estado, moneda, proveedor: provQ, fechaBase: fBase,
