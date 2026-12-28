@@ -1,4 +1,3 @@
-import { useSearchParams } from 'react-router-dom';
 import { AuditoriaRetenciones } from '@/modules/libroFiscal/AuditoriaRetenciones';
 import { ReporteFacturasCargadas } from './ReporteFacturasCargadas';
 import { ReporteFacturasSistema } from './ReporteFacturasSistema';
@@ -69,6 +68,8 @@ const PERIODOS: { value: PeriodoReporte; label: string; grupo: 'Atajos' | 'Elegi
 const fechaVe = (s: string) => { const [y, m, d] = s.split('-'); return `${d}/${m}/${y}`; };
 
 export function ReportesView({
+  plantillaGuardada,
+  onSeleccionarPlantilla,
   actor,
   empresaId = null,
   empresaFicha = null,
@@ -81,6 +82,8 @@ export function ReportesView({
   onAbrirReporteDia,
   onAbrirConfigAviso,
 }: {
+  plantillaGuardada: string | null;
+  onSeleccionarPlantilla: (id: string) => void;
   actor: string;
   /** Multi-empresa: los reportes salen de ESA empresa. null = single-empresa (todo, como hoy). */
   empresaId?: string | null;
@@ -213,17 +216,8 @@ export function ReportesView({
   const titulo = propia?.nombre ?? plantilla.titulo;
   const esCruzada = plantillaId === 'retenido_periodo';
 
-  const [parametrosUrl, setParametrosUrl] = useSearchParams();
-  const guardarPlantillaUrl = useCallback((id: string) => {
-    setParametrosUrl((prev) => {
-      const siguiente = new URLSearchParams(prev);
-      siguiente.set('plantilla', id);
-      return siguiente;
-    }, { replace: true });
-  }, [setParametrosUrl]);
-
   const seleccionarPlantilla = useCallback((id: string, guardar = true) => {
-    if (guardar) guardarPlantillaUrl(id);
+    if (guardar) onSeleccionarPlantilla(id);
     setPlantillaId(id); setPropiaId(null);
     if (id === 'estatus_empresas') { /* vista dinámica multiempresa */ }
     else if (id === 'relacion_iva') { setPeriodo('quincena_anterior'); setImpuestos(SOLO('iva')); setDireccion('practicada'); setAgrupar('ninguno'); }
@@ -233,29 +227,29 @@ export function ReportesView({
     else if (id === 'por_proveedor') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('proveedor'); setOrdenRep('retenido'); }
     else if (id === 'retenido_periodo') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); }
     else if (id === 'anual') { setPeriodo('anio_actual'); setImpuestos(TODOS); setDireccion('practicada'); setAgrupar('mes'); setOrdenRep('fecha'); }
-  }, [guardarPlantillaUrl]);
+  }, [onSeleccionarPlantilla]);
 
   const aplicarPropia = useCallback((p: PlantillaPropia, guardar = true) => {
-    if (guardar) guardarPlantillaUrl('propia:' + p.id);
+    if (guardar) onSeleccionarPlantilla('propia:' + p.id);
     setPlantillaId(p.base); setPropiaId(p.id);
     setPeriodo(p.periodo); setEleccion(p.eleccion ?? {});
     setImpuestos(p.filtro.impuestos); setDireccion(p.filtro.direccion); setEstado(p.filtro.estado);
     setMoneda(p.filtro.moneda); setProvQ(p.filtro.proveedor); setFBase(p.filtro.fechaBase);
     setAgrupar(p.agrupar); setOrdenRep(p.orden); setColsActivas(new Set(p.columnas)); setOrientacion(p.orientacion);
-  }, [guardarPlantillaUrl]);
+  }, [onSeleccionarPlantilla]);
 
   const actorRestaurado = useRef<string | null>(null);
   useEffect(() => {
     if (actorRestaurado.current === actor) return;
     actorRestaurado.current = actor;
-    const guardada = parametrosUrl.get('plantilla');
+    const guardada = plantillaGuardada;
     if (guardada?.startsWith('propia:')) {
       const propiaGuardada = leerPlantillas(actor).find((p) => p.id === guardada.slice('propia:'.length));
       if (propiaGuardada) aplicarPropia(propiaGuardada, false);
     } else if (guardada && PLANTILLAS_SISTEMA.some((p) => p.id === guardada)) {
       seleccionarPlantilla(guardada, false);
     }
-  }, [actor, aplicarPropia, parametrosUrl, seleccionarPlantilla]);
+  }, [actor, aplicarPropia, plantillaGuardada, seleccionarPlantilla]);
 
   const filtro: FiltroReporte = useMemo(() => ({
     impuestos, direccion, estado, moneda, proveedor: provQ, fechaBase: fBase,

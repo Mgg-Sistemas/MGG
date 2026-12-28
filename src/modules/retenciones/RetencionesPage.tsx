@@ -71,13 +71,12 @@ import { EditorFichasFiscalesEmpresa } from './EditorFichasFiscalesEmpresa';
 import { ReintegrosPendientesView } from './ReintegrosPendientesView';
 import { listarReintegrosRetenciones, sincronizarReintegrosRetenciones, TABLA_REINTEGROS_RETENCIONES } from './reintegrosRetenciones.repository';
 import { empresaReintegro } from './reintegrosRetenciones';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import '@/modules/libroFiscal/libroFiscal.css';
 import '@/modules/libroFiscal/libroFiscalV8.css';
 import { norm } from '@/shared/lib/texto';
 
-const VISTAS = ['pendientes', 'hechas', 'libro', 'agrupada', 'periodos', 'reportes', 'auditoria', 'buzon', 'reintegros'] as const;
-type Vista = (typeof VISTAS)[number];
+import { leerNavegacionRetenciones, type NavegacionRetenciones, type VistaRetenciones } from './navegacionRetenciones';
 
 // C-g: marca por-navegador de hasta dónde se «vio» el buzón (el sello de creación de la
 // factura más nueva ya vista). El badge cuenta las creadas después de esa marca; al abrir
@@ -97,15 +96,26 @@ export function RetencionesPage() {
   const actor = user?.email ?? 'sistema';
   const actorName = appUser?.nombre ?? null;
 
-  const [parametrosUrl, setParametrosUrl] = useSearchParams();
-  const vista: Vista = VISTAS.find((v) => v === parametrosUrl.get('vista')) ?? 'agrupada';
-  function setVista(nuevaVista: Vista) {
-    setParametrosUrl((prev) => {
-      const siguiente = new URLSearchParams(prev);
-      siguiente.set('vista', nuevaVista);
-      return siguiente;
-    }, { replace: true });
+  const ubicacion = useLocation();
+  const navegar = useNavigate();
+  const navegacion = useMemo(() => leerNavegacionRetenciones(ubicacion.search, ubicacion.state), [ubicacion.search, ubicacion.state]);
+  const { vista, plantilla } = navegacion.seleccion;
+  const guardarNavegacion = useCallback((cambio: Partial<NavegacionRetenciones>) => {
+    navegar({ pathname: ubicacion.pathname, search: navegacion.search, hash: ubicacion.hash }, {
+      replace: true,
+      state: { ...ubicacion.state, retenciones: { ...navegacion.seleccion, ...cambio } },
+    });
+  }, [navegar, navegacion, ubicacion.pathname, ubicacion.hash, ubicacion.state]);
+  useEffect(() => {
+    if (navegacion.legado) guardarNavegacion({});
+  }, [navegacion.legado, guardarNavegacion]);
+
+  function setVista(nuevaVista: VistaRetenciones) {
+    if (vista !== nuevaVista) guardarNavegacion({ vista: nuevaVista });
   }
+  const seleccionarReporte = useCallback((id: string) => {
+    if (id !== plantilla) guardarNavegacion({ plantilla: id });
+  }, [guardarNavegacion, plantilla]);
   const [parametros, setParametros] = useState(false);
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);
@@ -714,6 +724,8 @@ export function RetencionesPage() {
       {/* ── Reportes ── */}
       {vista === 'reportes' && (
         <ReportesView
+          plantillaGuardada={plantilla}
+          onSeleccionarPlantilla={seleccionarReporte}
           actor={actor}
           empresaId={empresaId}
           empresaFicha={empresaFicha}

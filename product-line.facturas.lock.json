@@ -1,7 +1,8 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "f0e3d50919fd65cb7cd059c6af702b933cc64879",
+  "commit": "a9e33feef1465ad3fbb624da8c0c13da84ea2c7d",
   "assets": {
-    "src/modules/retenciones/ReporteFacturasSistema.tsx": "77546ab2a89f84f8f641b68198a6fd9ecefdde0c"
+    "src/modules/retenciones/ReporteFacturasSistema.tsx": "77546ab2a89f84f8f641b68198a6fd9ecefdde0c",
+    "src/modules/retenciones/navegacionRetenciones.ts": "b2149129c6cff08465c48d15f05cba5f3dac7295"
   }
 }
