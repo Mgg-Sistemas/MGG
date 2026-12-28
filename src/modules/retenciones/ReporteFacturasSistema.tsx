@@ -129,14 +129,14 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<OrdenFila[] | null>(null);
   const [provMap, setProvMap] = useState<Map<string, { nombre: string; rif: string }>>(new Map());
-  const [ofertaProvMap, setOfertaProvMap] = useState<Map<string, { nombre: string; rif: string }>>(new Map());
+  const [ofertaProvMap, setOfertaProvMap] = useState<Map<string, string>>(new Map());
   const [pagoMap, setPagoMap] = useState<Map<string, string>>(new Map());
   const [error, setError] = useState('');
   const [generando, setGenerando] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
-      const [resOrd, resProv, resPagos, resOfertas] = await Promise.all([
+      const [resOrd, resPagos] = await Promise.all([
         (async () => {
           let r = await supabase
             .from('ordenes')
@@ -153,29 +153,43 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
           }
           return r;
         })(),
-        supabase.from('proveedores').select('id, nombre, rif'),
         supabase.from('tesoreria_movimientos').select('orden_id, fecha, created_at').not('orden_id', 'is', null).order('created_at', { ascending: false }).limit(2000),
-        supabase.from('ofertas_proveedor').select('orden_id, proveedor_id, proveedor_nombre, elegida, seleccionada, estado').limit(4000),
       ]);
       if (resOrd.error) throw resOrd.error;
+      const ordenes = ((resOrd.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en);
+      const sinProveedor = ordenes.filter((o) => !o.proveedor_id).map((o) => o.id);
+      const proveedorPorOferta = new Map<string, string>();
+      for (let i = 0; i < sinProveedor.length; i += 100) {
+        const { data, error } = await supabase.from('ofertas_proveedor')
+          .select('orden_id, proveedor_id')
+          .in('orden_id', sinProveedor.slice(i, i + 100))
+          .eq('estado', 'aceptada')
+          .order('decidida_en', { ascending: false, nullsFirst: false })
+          .order('id');
+        if (error) throw error;
+        for (const oferta of data ?? []) {
+          if (oferta.proveedor_id && !proveedorPorOferta.has(oferta.orden_id)) {
+            proveedorPorOferta.set(oferta.orden_id, oferta.proveedor_id);
+          }
+        }
+      }
+
+      const ids = [...new Set(ordenes.flatMap((o) => {
+        const id = o.proveedor_id || proveedorPorOferta.get(o.id);
+        return id ? [id] : [];
+      }))];
       const pMap = new Map<string, { nombre: string; rif: string }>();
-      for (const p of (resProv.data ?? []) as Array<{ id: string; nombre?: string | null; rif?: string | null }>) {
-        pMap.set(p.id, { nombre: p.nombre || '', rif: p.rif || '' });
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await supabase.from('proveedores')
+          .select('id, razon_social, rif')
+          .in('id', ids.slice(i, i + 100));
+        if (error) throw error;
+        for (const p of data ?? []) {
+          pMap.set(p.id, { nombre: p.razon_social?.trim() || '', rif: p.rif?.trim() || '' });
+        }
       }
       setProvMap(pMap);
-      const oMap = new Map<string, { nombre: string; rif: string }>();
-      const ofertas = (resOfertas.data ?? []) as Array<{ orden_id?: string | null; proveedor_id?: string | null; proveedor_nombre?: string | null; elegida?: boolean | null; seleccionada?: boolean | null; estado?: string | null }>;
-      for (const ofe of ofertas) {
-        if (!ofe.orden_id) continue;
-        const esElegida = Boolean(ofe.elegida || ofe.seleccionada || String(ofe.estado ?? '').toLowerCase() === 'elegida');
-        if (oMap.has(ofe.orden_id) && !esElegida) continue;
-        const p = ofe.proveedor_id ? pMap.get(ofe.proveedor_id) : undefined;
-        oMap.set(ofe.orden_id, {
-          nombre: p?.nombre || ofe.proveedor_nombre || '',
-          rif: p?.rif || '',
-        });
-      }
-      setOfertaProvMap(oMap);
+      setOfertaProvMap(proveedorPorOferta);
       const tMap = new Map<string, string>();
       for (const t of (resPagos.data ?? []) as Array<{ orden_id?: string | null; fecha?: string | null; created_at?: string | null }>) {
         if (t.orden_id && !tMap.has(t.orden_id)) {
@@ -183,7 +197,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
         }
       }
       setPagoMap(tMap);
-      setDatos(((resOrd.data ?? []) as OrdenFila[]).filter((o) => !o.eliminado_en));
+      setDatos(ordenes);
       setError('');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron leer las órdenes del sistema.');
@@ -258,10 +272,10 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       filas: filas.map((o) => {
         const m = montosBs(o);
         const ret = tipoRetencion(o);
-        const prov = o.proveedor_id ? provMap.get(o.proveedor_id) : undefined;
-        const ofeProv = ofertaProvMap.get(o.id);
-        const nombreProv = o.proveedor_nombre || prov?.nombre || ofeProv?.nombre || o.beneficiario_nombre || '—';
-        const rifProv = o.proveedor_rif || prov?.rif || ofeProv?.rif || o.beneficiario_rif || '—';
+        const proveedorId = o.proveedor_id || ofertaProvMap.get(o.id);
+        const prov = proveedorId ? provMap.get(proveedorId) : undefined;
+        const nombreProv = prov?.nombre || o.proveedor_nombre?.trim() || o.beneficiario_nombre?.trim() || '—';
+        const rifProv = prov?.rif || o.proveedor_rif?.trim() || o.beneficiario_rif?.trim() || '—';
         const estOrd = String(o.estado ?? '').toLowerCase();
         const fechaPago = fechaIso(o.fecha_pago || o.pago_fecha || o.pagado_en || o.fecha_pagado)
           || pagoMap.get(o.id)
