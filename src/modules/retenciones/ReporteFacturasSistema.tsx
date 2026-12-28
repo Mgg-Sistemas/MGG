@@ -1,0 +1,260 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { supabase } from '@/shared/lib/supabase';
+import { useRealtime } from '@/shared/lib/useRealtime';
+import { CargaModulo } from '@/shared/ui/CargaModulo';
+import { toast } from '@/shared/ui/Toast';
+import type { ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
+import { formatoMonto, type TablaReporte } from './reportesRetenciones';
+import { descargarCsv, reporteExcel, reportePdf, type CabeceraReporte } from './reportesRetencionesArchivos';
+
+interface OrdenFila {
+  id: string;
+  codigo?: string | null;
+  oc_codigo?: string | null;
+  tipo?: string | null;
+  estado?: string | null;
+  metodo_pago?: string | null;
+  fecha_pago?: string | null;
+  created_at?: string | null;
+  proveedor_nombre?: string | null;
+  proveedor_rif?: string | null;
+  total?: number | null;
+  total_bs?: number | null;
+  tasa_bcv?: number | null;
+  tasa?: number | null;
+  iva_monto?: number | null;
+  iva_pct?: number | null;
+  lleva_iva?: boolean | null;
+  con_iva?: boolean | null;
+  factura_url?: string | null;
+  factura_numero?: string | null;
+  facturas?: unknown[] | null;
+  retencion_iva?: number | null;
+  retencion_islr?: number | null;
+  retiene_iva?: boolean | null;
+  retiene_islr?: boolean | null;
+  [key: string]: unknown;
+}
+
+type FiltroRetencion = 'todas' | 'con' | 'iva' | 'islr' | 'ambas' | 'sin';
+
+function fechaIso(v?: string | null): string {
+  if (!v) return '';
+  return String(v).slice(0, 10);
+}
+
+function statusOrden(o: OrdenFila): string {
+  const est = String(o.estado ?? '').toLowerCase();
+  const met = String(o.metodo_pago ?? '').toLowerCase();
+  if (est.includes('pagar') || est === 'pendiente_pago') return 'Por pagar';
+  if (met.includes('credito') || met.includes('crédito')) return 'A crédito';
+  if (met.includes('contado')) return 'De contado';
+  if (est === 'aprobada' || est === 'comprada' || est === 'recibida' || est === 'finalizada') return 'Aprobada';
+  return o.estado ? String(o.estado) : '—';
+}
+
+function tipoRetencion(o: OrdenFila): { tiene: boolean; etiqueta: string; clave: 'iva' | 'islr' | 'ambas' | 'sin' } {
+  const iva = Boolean(o.retiene_iva || (Number(o.retencion_iva) || 0) > 0);
+  const islr = Boolean(o.retiene_islr || (Number(o.retencion_islr) || 0) > 0);
+  if (iva && islr) return { tiene: true, etiqueta: 'SÍ · IVA + ISLR', clave: 'ambas' };
+  if (iva) return { tiene: true, etiqueta: 'SÍ · IVA', clave: 'iva' };
+  if (islr) return { tiene: true, etiqueta: 'SÍ · ISLR', clave: 'islr' };
+  return { tiene: false, etiqueta: 'NO', clave: 'sin' };
+}
+
+function montosBs(o: OrdenFila): { montoBs: number; impuestoBs: number } {
+  const tasa = Number(o.tasa_bcv || o.tasa || 0);
+  const totalBs = Number(o.total_bs ?? 0) || (tasa > 0 ? (Number(o.total ?? 0) * tasa) : Number(o.total ?? 0));
+  const ivaOrig = Number(o.iva_monto ?? 0);
+  let impuestoBs = 0;
+  if (ivaOrig > 0) {
+    impuestoBs = Number(o.total_bs ?? 0) > 0 && tasa > 0 && Number(o.total ?? 0) > 0
+      ? ivaOrig * (totalBs / Number(o.total))
+      : (tasa > 0 ? ivaOrig * tasa : ivaOrig);
+  } else if (o.lleva_iva || o.con_iva || (Number(o.iva_pct ?? 0) > 0)) {
+    const pct = Number(o.iva_pct ?? 16) || 16;
+    impuestoBs = totalBs - totalBs / (1 + pct / 100);
+  }
+  return {
+    montoBs: Math.round(totalBs * 100) / 100,
+    impuestoBs: Math.round(impuestoBs * 100) / 100,
+  };
+}
+
+function tieneFactura(o: OrdenFila): boolean {
+  return Boolean(o.factura_url || o.factura_numero || (Array.isArray(o.facturas) && o.facturas.length > 0));
+}
+
+export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombre?: string; config: ConfigRetencion | null }) {
+  const hoy = new Date().toISOString().slice(0, 10);
+  const inicioMes = `${hoy.slice(0, 7)}-01`;
+  const [desde, setDesde] = useState(inicioMes);
+  const [hasta, setHasta] = useState(hoy);
+  const [filtroRet, setFiltroRet] = useState<FiltroRetencion>('todas');
+  const [datos, setDatos] = useState<OrdenFila[] | null>(null);
+  const [error, setError] = useState('');
+  const [generando, setGenerando] = useState(false);
+
+  const cargar = useCallback(async () => {
+    try {
+      const { data, error: err } = await supabase
+        .from('ordenes')
+        .select('*')
+        .is('eliminado_en', null)
+        .order('created_at', { ascending: false })
+        .limit(2000);
+      if (err) throw err;
+      setDatos((data ?? []) as OrdenFila[]);
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'No se pudieron leer las órdenes del sistema.');
+    }
+  }, []);
+
+  useEffect(() => { void cargar(); }, [cargar]);
+  useRealtime(['ordenes'], () => { void cargar(); });
+
+  const filas = useMemo(() => {
+    const excluidos = new Set(['rechazada', 'cancelada', 'borrador', 'anulada']);
+    return (datos ?? []).filter((o) => {
+      const est = String(o.estado ?? '').toLowerCase();
+      if (excluidos.has(est)) return false;
+      const f = fechaIso(o.fecha_pago || o.created_at);
+      if (desde && f && f < desde) return false;
+      if (hasta && f && f > hasta) return false;
+      const ret = tipoRetencion(o);
+      if (filtroRet === 'con' && !ret.tiene) return false;
+      if (filtroRet === 'sin' && ret.tiene) return false;
+      if (filtroRet === 'iva' && ret.clave !== 'iva' && ret.clave !== 'ambas') return false;
+      if (filtroRet === 'islr' && ret.clave !== 'islr' && ret.clave !== 'ambas') return false;
+      if (filtroRet === 'ambas' && ret.clave !== 'ambas') return false;
+      return true;
+    });
+  }, [datos, desde, hasta, filtroRet]);
+
+  const totales = useMemo(() => {
+    let totalBs = 0;
+    let totalImpuesto = 0;
+    for (const o of filas) {
+      const m = montosBs(o);
+      totalBs += m.montoBs;
+      totalImpuesto += m.impuestoBs;
+    }
+    return {
+      cantidad: filas.length,
+      totalBs: Math.round(totalBs * 100) / 100,
+      totalImpuesto: Math.round(totalImpuesto * 100) / 100,
+    };
+  }, [filas]);
+
+  const tabla: TablaReporte = useMemo(() => ({
+    encabezados: ['Código OC - SV', 'Fecha de pago', 'Status', 'Nombre proveedor', 'RIF - CI', 'Monto (Bs)', 'Impuesto (Bs)', 'Retención', 'Factura'],
+    numeros: [5, 6],
+    totales: [],
+    filas: filas.map((o) => {
+      const m = montosBs(o);
+      const ret = tipoRetencion(o);
+      return [
+        o.oc_codigo || o.codigo || '—',
+        fechaIso(o.fecha_pago) || '—',
+        statusOrden(o),
+        o.proveedor_nombre || '—',
+        o.proveedor_rif || '—',
+        m.montoBs,
+        m.impuestoBs > 0 ? m.impuestoBs : 'No (0,00)',
+        ret.etiqueta,
+        tieneFactura(o) ? 'SÍ' : 'NO',
+      ];
+    }),
+  }), [filas]);
+
+  async function exportar(tipo: 'pdf' | 'excel' | 'csv') {
+    const cabecera: CabeceraReporte = {
+      titulo: `Facturas cargadas (Compras / Almacén / Delivery) · ${empresaNombre || 'Sistema'}`,
+      rango: { desde, hasta },
+      filtros: `Retención: ${filtroRet.toUpperCase()}`,
+      registros: filas.length,
+      orientacion: 'horizontal',
+      resumen: `Total OC/SV: ${totales.cantidad} · Total en Bs: Bs ${formatoMonto(totales.totalBs)} · Total Impuesto: Bs ${formatoMonto(totales.totalImpuesto)}`,
+      totales: { retenidoBs: 0, sinTasa: 0, porMoneda: [] },
+    };
+    setGenerando(true);
+    try {
+      if (tipo === 'pdf') await reportePdf(tabla, cabecera, config);
+      else if (tipo === 'excel') await reporteExcel(tabla, cabecera, config);
+      else descargarCsv(tabla, cabecera);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo generar el reporte.', 'error');
+    } finally {
+      setGenerando(false);
+    }
+  }
+
+  return (
+    <section className="lfv8-rep-constructor" style={{ minWidth: 0 }}>
+      <h2>Facturas cargadas · Compras / Almacén / Delivery</h2>
+      <p className="muted">Órdenes de compra y servicio registradas en el sistema, con montos en Bs, impuesto, bandera de retención y soporte de factura.</p>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '.75rem', margin: '.75rem 0' }}>
+        <div className="card" style={{ padding: '.75rem' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL DE OC/SV</div>
+          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>{totales.cantidad}</div>
+        </div>
+        <div className="card" style={{ padding: '.75rem' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL EN BS</div>
+          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalBs)}</div>
+        </div>
+        <div className="card" style={{ padding: '.75rem' }}>
+          <div className="muted" style={{ fontSize: '.75rem', fontWeight: 700 }}>TOTAL DE IMPUESTO</div>
+          <div className="mono" style={{ fontSize: '1.35rem', fontWeight: 800 }}>Bs {formatoMonto(totales.totalImpuesto)}</div>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.75rem' }}>
+        <label>Desde <input type="date" className="input" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+        <label>Hasta <input type="date" className="input" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+        <label>Retención
+          <select className="select" value={filtroRet} onChange={(e) => setFiltroRet(e.target.value as FiltroRetencion)}>
+            <option value="todas">Todas</option>
+            <option value="con">Con retención (SÍ)</option>
+            <option value="iva">Bandera: IVA</option>
+            <option value="islr">Bandera: ISLR</option>
+            <option value="ambas">Bandera: IVA + ISLR</option>
+            <option value="sin">Sin retención (NO)</option>
+          </select>
+        </label>
+        {(['pdf', 'excel', 'csv'] as const).map((tipo) => (
+          <button type="button" className="btn btn-ghost" key={tipo} disabled={generando || !datos || !!error || !filas.length}
+            onClick={() => void exportar(tipo)}>{generando ? 'Preparando…' : tipo.toUpperCase()}</button>
+        ))}
+      </div>
+
+      {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
+      {!datos && !error && <CargaModulo tipo="tabla" etiqueta="Cargando órdenes del sistema…" />}
+
+      <div className="table-wrap" style={{ overflowX: 'auto' }}>
+        <table className="table">
+          <thead><tr>{tabla.encabezados.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+          <tbody>
+            {tabla.filas.map((f, i) => (
+              <tr key={filas[i].id}>
+                {f.map((c, j) => (
+                  <td key={j}>
+                    {j === 7 ? (
+                      <span className="badge" style={{
+                        background: String(c).startsWith('SÍ') ? 'rgba(245, 158, 11, .16)' : 'rgba(148, 163, 184, .14)',
+                        color: String(c).startsWith('SÍ') ? '#f59e0b' : 'inherit',
+                        fontWeight: 700,
+                      }}>{c}</span>
+                    ) : typeof c === 'number' ? formatoMonto(c) : c}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {datos && !error && !filas.length && <p className="muted">Sin registros para el rango de fechas y filtros seleccionados.</p>}
+    </section>
+  );
+}
