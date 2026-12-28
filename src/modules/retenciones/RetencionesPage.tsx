@@ -749,6 +749,7 @@ export function RetencionesPage() {
           empresaId={empresaId}
           empresaNombre={empresaActual?.nombre}
           canWrite={canWrite}
+          puedeRegistrarIngreso={can('tesoreria', 'escritura')}
           actorName={actorName}
         />
       )}

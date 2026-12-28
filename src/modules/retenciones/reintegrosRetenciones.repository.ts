@@ -1,3 +1,4 @@
+import type { SoporteReintegro } from './reintegrosRetenciones';
 import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { cargarOrdenesEsperandoReintegro } from '@/modules/conciliacion/conciliacionEntradas';
@@ -24,7 +25,7 @@ type Fila = {
   caja_id: string | null;
   cuenta: string | null;
   referencia: string | null;
-  comprobante_path: string | null;
+  comprobante_path: string | null; soportes?: SoporteReintegro[];
   fecha_reintegro: string | null;
 };
 
@@ -59,7 +60,7 @@ function desdeFila(r: Fila): ReintegroRetencion {
     cajaId: r.caja_id,
     cuenta: r.cuenta,
     referencia: r.referencia ?? r.datos.referencia,
-    comprobantePath: r.comprobante_path,
+    comprobantePath: r.comprobante_path, soportes: r.soportes ?? [],
     fechaReintegro: r.fecha_reintegro ?? r.datos.fechaReintegro,
   };
 }
@@ -226,14 +227,14 @@ export async function sincronizarReintegrosRetenciones(): Promise<void> {
 
 export async function confirmarIngresoRetencion(
   id: string,
-  datos: { cajaId: string; cuenta: string; referencia: string; comprobantePath: string; monto: number; moneda: string; fecha: string },
+  datos: { cajaId: string; cuenta: string; referencia: string; comprobantePath: string; soportes?: SoporteReintegro[]; monto: number; moneda: string; fecha: string },
 ): Promise<void> {
-  const { data, error } = await supabase.rpc('tesoreria_cobrar_reintegro_retencion', {
+  const { data, error } = await supabase.rpc(datos.soportes ? 'tesoreria_cobrar_reintegro_con_soportes' : 'tesoreria_cobrar_reintegro_retencion', {
     p_id: id,
     p_caja: datos.cajaId,
     p_cuenta: datos.cuenta,
     p_referencia: datos.referencia,
-    p_comprobante: datos.comprobantePath,
+    p_comprobante: datos.comprobantePath, ...(datos.soportes && { p_soportes: datos.soportes }),
     p_monto: datos.monto,
     p_moneda: datos.moneda,
     p_fecha: datos.fecha,

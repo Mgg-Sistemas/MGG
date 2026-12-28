@@ -9,6 +9,7 @@ export interface ReintegroRetencion extends Omit<ReintegroManual, 'estado'> {
   clave?: string;
   movimientoId?: string | null;
   comprobantePath?: string | null;
+  soportes?: SoporteReintegro[];
   cajaId?: string | null;
   cuenta?: string | null;
   originalLocal?: ReintegroManual | ReintegroPersistido;
@@ -60,3 +61,5 @@ export function respaldoLocales(): void {
     }
   }
 }
+
+export interface SoporteReintegro { path: string; nombre: string; tipo: string }

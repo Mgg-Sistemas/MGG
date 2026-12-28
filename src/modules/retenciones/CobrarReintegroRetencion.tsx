@@ -1,3 +1,4 @@
+import { SoportesReintegro } from './SoportesReintegro';
 import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
@@ -35,7 +36,8 @@ export function CobrarReintegroRetencion({
   const esperado = item.moneda === 'USD' ? item.montoUsd ?? 0 : item.montoBs;
   const [monto, setMonto] = useState(numeroATexto(esperado));
   const [fecha, setFecha] = useState(hoyVE());
-  const [archivo, setArchivo] = useState<File | null>(null);
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const [subidos] = useState(() => new Map<File, string>());
   const [ingresos, setIngresos] = useState<IngresoParaVincular[]>([]);
   const [ingreso, setIngreso] = useState('');
   const [sinIngreso, setSinIngreso] = useState(false);
@@ -107,21 +109,24 @@ export function CobrarReintegroRetencion({
       } else {
         const valor = montoReintegro(monto);
         if (Math.abs(valor - esperado) > 0.001) throw new Error('El monto debe coincidir con la deuda pendiente. Actualiza la lista si el importe cambió.');
-        if (!caja || !cuenta || !referencia.trim() || !archivo) throw new Error('Selecciona caja y cuenta, e indica referencia y comprobante.');
+        if (!caja || !cuenta || !referencia.trim() || !archivos.length) throw new Error('Selecciona caja y cuenta, e indica referencia y comprobante.');
         if (!fecha || fecha > hoyVE()) throw new Error('Indica una fecha válida que no sea futura.');
-        if (archivo.type !== 'application/pdf' && !archivo.type.startsWith('image/')) throw new Error('El comprobante debe ser una imagen o un PDF.');
-        const prefijo = item.ordenId || 'retenciones';
-        const safeName = archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-        const path = `${prefijo}/reintegro-retencion-${crypto.randomUUID()}-${safeName}`;
-        const { error: errorArchivo } = await supabase.storage
-          .from('compras-oc')
-          .upload(path, archivo, { upsert: false, contentType: archivo.type || undefined });
-        if (errorArchivo) throw new Error(`No se pudo subir el comprobante: ${errorArchivo.message}`);
+        const soportes = [];
+        for (const archivo of archivos) {
+          let path = subidos.get(archivo);
+          if (!path) {
+            path = (item.ordenId || 'retenciones') + '/reintegro-retencion-' + crypto.randomUUID() + '-' + archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+            const { error } = await supabase.storage.from('compras-oc').upload(path, archivo, { contentType: archivo.type });
+            if (error) throw new Error(error.message);
+            subidos.set(archivo, path);
+          }
+          soportes.push({ path, nombre: archivo.name.slice(0, 255), tipo: archivo.type });
+        }
         await confirmarIngresoRetencion(item.id, {
           cajaId: caja,
           cuenta,
           referencia: referencia.trim(),
-          comprobantePath: path,
+          comprobantePath: soportes[0].path, soportes,
           monto: valor,
           moneda: item.moneda,
           fecha,
@@ -215,17 +220,14 @@ export function CobrarReintegroRetencion({
                 <input className="input" inputMode="decimal" required value={monto} onChange={(e) => setMonto(e.target.value)} />
               </label>
               <label>
-                Fecha del ingreso
+                Fecha del reintegro
                 <input className="input" type="date" required max={hoyVE()} value={fecha} onChange={(e) => setFecha(e.target.value)} />
               </label>
               <label>
                 Referencia bancaria o recibo
                 <input className="input" required value={referencia} onChange={(e) => setReferencia(e.target.value)} />
               </label>
-              <label>
-                Comprobante del ingreso
-                <input className="input" type="file" required accept="image/*,application/pdf" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
-              </label>
+              <SoportesReintegro archivos={archivos} onChange={setArchivos} />
             </>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', justifyContent: 'flex-end' }}>
