@@ -36,7 +36,7 @@ interface OrdenFila {
   [key: string]: unknown;
 }
 
-type FiltroRetencion = 'todas' | 'con' | 'iva' | 'islr' | 'ambas' | 'sin';
+type RetFlag = 'iva' | 'islr' | 'sin';
 
 function fechaIso(v?: string | null): string {
   if (!v) return '';
@@ -102,7 +102,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   const inicioMes = `${hoy.slice(0, 7)}-01`;
   const [desde, setDesde] = useState(inicioMes);
   const [hasta, setHasta] = useState(hoy);
-  const [filtroRet, setFiltroRet] = useState<FiltroRetencion>('todas');
+  const [retFlags, setRetFlags] = useState<Set<RetFlag>>(() => new Set(['iva', 'islr', 'sin']));
   const [filtroStatus, setFiltroStatus] = useState<string>('todos');
   const [colsActivas, setColsActivas] = useState<boolean[]>(() => COLUMNAS_DEF.map(() => true));
   const [pagina, setPagina] = useState(1);
@@ -138,7 +138,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
 
   const filas = useMemo(() => {
     const excluidos = new Set(['rechazada', 'cancelada', 'borrador', 'anulada']);
-    useEffect(() => { setPagina(1); }, [desde, hasta, filtroRet, filtroStatus]);
+    useEffect(() => { setPagina(1); }, [desde, hasta, retFlags, filtroStatus]);
 
   const POR_PAGINA = 10;
   const totalPaginas = Math.max(1, Math.ceil(tabla.filas.length / POR_PAGINA));
@@ -153,15 +153,16 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       if (desde && f && f < desde) return false;
       if (hasta && f && f > hasta) return false;
       const ret = tipoRetencion(o);
-      if (filtroRet === 'con' && !ret.tiene) return false;
-      if (filtroRet === 'sin' && ret.tiene) return false;
-      if (filtroRet === 'iva' && ret.clave !== 'iva' && ret.clave !== 'ambas') return false;
-      if (filtroRet === 'islr' && ret.clave !== 'islr' && ret.clave !== 'ambas') return false;
-      if (filtroRet === 'ambas' && ret.clave !== 'ambas') return false;
+      const coincideRet =
+        (ret.clave === 'iva' && retFlags.has('iva'))
+        || (ret.clave === 'islr' && retFlags.has('islr'))
+        || (ret.clave === 'ambas' && (retFlags.has('iva') || retFlags.has('islr')))
+        || (ret.clave === 'sin' && retFlags.has('sin'));
+      if (!coincideRet) return false;
       if (filtroStatus !== 'todos' && statusOrden(o) !== filtroStatus) return false;
       return true;
     });
-  }, [datos, desde, hasta, filtroRet, filtroStatus]);
+  }, [datos, desde, hasta, retFlags, filtroStatus]);
 
   const statusesDisponibles = useMemo(() => {
     const set = new Set<string>();
@@ -240,7 +241,8 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(100, 116, 139);
-    doc.text(`Del ${desde} al ${hasta} · ${filas.length} registro(s) · Retención: ${filtroRet.toUpperCase()} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`, tx, y + 28);
+    const retTexto = retFlags.size === 3 ? 'TODAS' : Array.from(retFlags).map((x) => x.toUpperCase()).join(', ') || 'NINGUNA';
+    doc.text(`Del ${desde} al ${hasta} · ${filas.length} registro(s) · Retención: ${retTexto} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`, tx, y + 28);
     y += 54;
 
     // 3 tarjetas resumen con colores
@@ -281,10 +283,11 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
   }
 
   async function exportar(tipo: 'pdf' | 'excel' | 'csv') {
+    const retTexto = retFlags.size === 3 ? 'TODAS' : Array.from(retFlags).map((x) => x.toUpperCase()).join(', ') || 'NINGUNA';
     const cabecera: CabeceraReporte = {
       titulo: `Relación Facturas · ${empresaNombre || 'Sistema'}`,
       rango: { desde, hasta },
-      filtros: `Retención: ${filtroRet.toUpperCase()} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`,
+      filtros: `Retención: ${retTexto} · Status: ${filtroStatus === 'todos' ? 'TODOS' : filtroStatus}`,
       registros: filas.length,
       orientacion: 'horizontal',
       resumen: `Total OC/SV: ${totales.cantidad} · Total en Bs: Bs ${formatoMonto(totales.totalBs)} · Total Impuesto: Bs ${formatoMonto(totales.totalImpuesto)}`,
@@ -302,7 +305,7 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
     }
   }
 
-  useEffect(() => { setPagina(1); }, [desde, hasta, filtroRet, filtroStatus]);
+  useEffect(() => { setPagina(1); }, [desde, hasta, retFlags, filtroStatus]);
 
   const POR_PAGINA = 10;
   const totalPaginas = Math.max(1, Math.ceil(tabla.filas.length / POR_PAGINA));
@@ -333,16 +336,24 @@ export function ReporteFacturasSistema({ empresaNombre, config }: { empresaNombr
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.75rem' }}>
         <label>Desde <input type="date" className="input" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
         <label>Hasta <input type="date" className="input" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
-        <label>Retención
-          <select className="select" value={filtroRet} onChange={(e) => setFiltroRet(e.target.value as FiltroRetencion)}>
-            <option value="todas">Todas</option>
-            <option value="con">Con retención (SÍ)</option>
-            <option value="iva">Bandera: IVA</option>
-            <option value="islr">Bandera: ISLR</option>
-            <option value="ambas">Bandera: IVA + ISLR</option>
-            <option value="sin">Sin retención (NO)</option>
-          </select>
-        </label>
+        <div style={{ display: 'flex', gap: '.35rem', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span className="muted" style={{ fontSize: '.78rem', fontWeight: 700 }}>Retención:</span>
+          {([['iva', 'IVA'], ['islr', 'ISLR'], ['sin', 'Sin retención']] as const).map(([k, lbl]) => (
+            <label key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: '.25rem', fontSize: '.78rem', cursor: 'pointer', padding: '.2rem .45rem', borderRadius: 6, border: '1px solid rgba(148,163,184,.25)' }}>
+              <input
+                type="checkbox"
+                checked={retFlags.has(k)}
+                onChange={() => setRetFlags((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(k)) next.delete(k);
+                  else next.add(k);
+                  return next;
+                })}
+              />
+              {lbl}
+            </label>
+          ))}
+        </div>
         <label>Status
           <select className="select" value={filtroStatus} onChange={(e) => setFiltroStatus(e.target.value)}>
             <option value="todos">Todos</option>
