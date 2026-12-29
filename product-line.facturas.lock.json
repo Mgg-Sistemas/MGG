@@ -1,6 +1,6 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "b4e5f21536929ee28888a9d58dde2f9be0ee13e0",
+  "commit": "ba19d058dbfe5757449512a9458699111c5e6377",
   "assets": {
     "src/modules/retenciones/ReporteFacturasSistema.tsx": "77546ab2a89f84f8f641b68198a6fd9ecefdde0c",
     "src/modules/retenciones/navegacionRetenciones.ts": "b2149129c6cff08465c48d15f05cba5f3dac7295",
@@ -13,6 +13,6 @@
     "src/modules/retenciones/baseIslrServicios.test.ts": "30c5207242e88c3abda90f6980679fd1f77ea73b",
     "src/modules/retenciones/islrFiscalParaPago.ts": "14ffc078525bf186a06726cc7c11b428e7183145",
     "src/modules/retenciones/tablaIslrDecreto1808.json": "024877969ae1fa4c969147abceb7ef73d2c54585",
-    "src/modules/retenciones/ReporteReintegrosCompras.tsx": "9d5bec395c7677c05945eee5e19e8babb60389a9"
+    "src/modules/retenciones/ReporteReintegrosCompras.tsx": "61669a43331c9cf35990088dacbcbbf2724a5ac7"
   }
 }

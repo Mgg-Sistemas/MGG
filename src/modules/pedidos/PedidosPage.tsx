@@ -841,7 +841,7 @@ export function PedidosPage() {
           </p>
         </div>
         <div className="actions compras-acciones-cabecera">
-          {!soloSolicitud && <ReintegrosProveedor canWrite={canManageProcurement} />}
+          {!soloSolicitud && <ReintegrosProveedor verImpuestos canWrite={canManageProcurement} />}
           {!soloSolicitud && <PendientesCotizar />}
           {!soloSolicitud && (
             <MenuAcciones

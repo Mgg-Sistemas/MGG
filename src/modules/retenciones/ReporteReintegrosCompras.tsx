@@ -33,12 +33,14 @@ function celdas(f: Fila) {
     f.moneda + ' ' + formato.format(f.monto), f.estado, f.fecha_ingreso, f.referencia, f.cruce].map((v) => v || '—');
 }
 
-export function ReporteReintegrosCompras({ onClose }: { onClose: () => void }) {
+export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { onClose?: () => void; soloImpuestos?: boolean }) {
   const [rango, setRango] = useState(() => {
     const hasta = fechaLocal();
     return { desde: hasta.slice(0, 7) + '-01', hasta };
   });
-  const [origen, setOrigen] = useState('');
+  const [origenFiltro, setOrigen] = useState('');
+  const origen = soloImpuestos ? 'Retenciones' : origenFiltro;
+  const titulo = soloImpuestos ? 'Reintegros de impuestos' : 'Reintegros por proveedores';
   const [cruce, setCruce] = useState('');
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState<{ rango: typeof rango; filas?: Fila[]; error?: string }>();
@@ -70,9 +72,9 @@ export function ReporteReintegrosCompras({ onClose }: { onClose: () => void }) {
     setExportando(true);
     setErrorPdf('');
     try {
-      await reportePdf({ encabezados: columnas, filas: filas.map(celdas), numeros: [], totales: [] }, {
+      await reportePdf({ encabezados: columnas, filas: filas.length ? filas.map(celdas) : [['Sin reintegros para el período y filtros seleccionados']], numeros: [], totales: [] }, {
         empresa: EMPRESA_NOMBRE,
-        titulo: 'Reintegros por proveedores',
+        titulo,
         rango,
         filtros: [origen || 'Todos los orígenes', cruce || 'Todos los estados de cruce', busqueda.trim()].filter(Boolean).join(' · '),
         totales: { retenidoBs: 0, sinTasa: 0, porMoneda: [] },
@@ -87,21 +89,20 @@ export function ReporteReintegrosCompras({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return (
-    <Modal title="Reintegros por proveedores" onClose={onClose} footer={
-      <>
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
-        <button type="button" className="btn btn-primary" onClick={exportar} disabled={!filas.length || exportando}>
-          {exportando ? 'Generando PDF…' : 'PDF'}
-        </button>
-      </>
-    }>
+  const botonPdf = (
+    <button type="button" className="btn btn-primary" onClick={exportar} disabled={!actual?.filas || exportando}>
+      {exportando ? 'Generando PDF…' : 'PDF'}
+    </button>
+  );
+
+  const contenido = (
+    <>
       <div className="form-row">
         <label>Desde (registro)<input type="date" value={rango.desde} onChange={(e) => setRango({ ...rango, desde: e.target.value })} /></label>
         <label>Hasta (registro)<input type="date" value={rango.hasta} onChange={(e) => setRango({ ...rango, hasta: e.target.value })} /></label>
-        <label>Origen<select value={origen} onChange={(e) => setOrigen(e.target.value)}>
+        {!soloImpuestos && <label>Origen<select value={origen} onChange={(e) => setOrigen(e.target.value)}>
           <option value="">Todos</option><option>Compras</option><option>Retenciones</option>
-        </select></label>
+        </select></label>}
         <label>Cruce<select value={cruce} onChange={(e) => setCruce(e.target.value)}>
           <option value="">Todos</option>{cruces.map((c) => <option key={c}>{c}</option>)}
         </select></label>
@@ -118,6 +119,18 @@ export function ReporteReintegrosCompras({ onClose }: { onClose: () => void }) {
               <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}</tr>)}</tbody>
             </table>
           </div>}
+    </>
+  );
+
+  if (!onClose) return <section aria-label={titulo}>{contenido}<div className="form-row">{botonPdf}</div></section>;
+  return (
+    <Modal title={titulo} size="xl" onClose={onClose} footer={
+      <>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
+        {botonPdf}
+      </>
+    }>
+      {contenido}
     </Modal>
   );
 }
