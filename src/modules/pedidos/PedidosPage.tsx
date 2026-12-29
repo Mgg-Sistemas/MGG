@@ -1,4 +1,3 @@
-import { TablaIslrModal } from '@/modules/retenciones/TablaIslrModal';
 import { leerIslrFiscalParaPago } from '@/modules/retenciones/islrFiscalParaPago';
 import { baseIslrDeServicios, tieneServiciosIslr } from '@/modules/retenciones/baseIslrServicios';
   import { AnticipoPagoBloque } from './AnticipoPagoBloque';
@@ -513,7 +512,6 @@ export function PedidosPage() {
   const [reintegrosCount, setReintegrosCount] = useState(0);
   const [excedentesCount, setExcedentesCount] = useState(0);
   const [cotizarPendCount, setCotizarPendCount] = useState(0);
-  const [tablaIslrServiciosOpen, setTablaIslrServiciosOpen] = useState(false);
   const [reporteReintegrosOpen, setReporteReintegrosOpen] = useState(false);
   const [reporteMoldeableOpen, setReporteMoldeableOpen] = useState(false);
   const [cierreOpen, setCierreOpen] = useState(false);
@@ -862,11 +860,6 @@ export function PedidosPage() {
           </p>
         </div>
         <div className="actions compras-acciones-cabecera">
-          {!soloSolicitud && (scope === 'servicio' || scope === 'servicio_directo') && (
-            <button type="button" className="btn btn-ghost" onClick={() => setTablaIslrServiciosOpen(true)}>
-              Tabla ISLR
-            </button>
-          )}
           {!soloSolicitud && <>
             <ReintegrosProveedor verImpuestos canWrite={canManageProcurement} ocultarBoton abrirTrigger={abrirReintegrosKey} onCount={setReintegrosCount} />
             <ExcedentesRecepcion ocultarBoton abrirTrigger={abrirExcedentesKey} onCount={setExcedentesCount} />
@@ -1261,7 +1254,6 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
-      {tablaIslrServiciosOpen && <TablaIslrModal onClose={() => setTablaIslrServiciosOpen(false)} />}
       {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras onClose={() => setReporteReintegrosOpen(false)} />}
       {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
@@ -1983,7 +1975,6 @@ function MetodoPagoModal({
   });
   const [qr, setQr] = useState<File | null>(null); // imagen / QR de pago (ej. QR de Binance) para Tesorería
   const [saving, setSaving] = useState(false);
-  const [tablaIslrPago, setTablaIslrPago] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Datos de pago del proveedor ya guardados (para precargar por método).
   const [datosGuardados, setDatosGuardados] = useState<Record<string, DatosPago>>({});
@@ -2393,7 +2384,6 @@ function MetodoPagoModal({
               </div>
               <div className="muted" style={{ fontSize: '.8rem', marginBottom: '.4rem' }}>Marca las que correspondan. El sistema calcula cada retención según su base legal (IVA sobre el IVA facturado, ISLR e ISAE sobre la base imponible neta, IGTF sobre el total) o podés fijar un monto manual.</div>
               <div style={{ display: 'grid', gap: '.5rem' }}>
-                {(basesRetencion.baseIslr ?? 0) > 0 && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setTablaIslrPago(true)}>Consultar tabla ISLR</button>}
                 {TIPOS_RETENCION.filter((tipo) => tipo !== 'ISLR' || (basesRetencion.baseIslr ?? 0) > 0).map((tipo) => {
                   const m = retMarc[tipo];
                   const calc = retenciones.find((r) => r.tipo === tipo);
@@ -2589,7 +2579,6 @@ function MetodoPagoModal({
       </small>
       </>
       )}
-      {tablaIslrPago && <TablaIslrModal onClose={() => setTablaIslrPago(false)} />}
 </Modal>
   );
 }

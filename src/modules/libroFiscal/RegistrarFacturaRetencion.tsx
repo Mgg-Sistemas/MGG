@@ -1,4 +1,3 @@
-import { TablaIslrModal } from '@/modules/retenciones/TablaIslrModal';
 import tablaIslr from '@/modules/retenciones/tablaIslrDecreto1808.json';
 /* ============================================================
    Golden Touch · Libro fiscal · Registrar una FACTURA con varias líneas (v8 · VF)
@@ -268,7 +267,6 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [facturaTotal, setFacturaTotal] = useState(numeroATexto(s.facturaTotal ?? 0));
   const [ivaFacturaStr, setIvaFacturaStr] = useState(s.iva != null ? numeroATexto(s.iva) : '');
   const [modoIvaRapido, setModoIvaRapido] = useState<'monto' | 'porcentaje'>('monto');
-  const [verTablaIslr, setVerTablaIslr] = useState(false);
   const [porcentajeIvaStr, setPorcentajeIvaStr] = useState('16');
   // D2b: ¿practica esta empresa el impuesto? NO-GT lee la RPC (L6) por empresa y fecha;
   // GT/single sigue con puedePracticar(config). Una sola fuente, también en el registro.
@@ -3379,7 +3377,6 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </>
                 )}
                 <div className="form-row" style={{ margin: 0, flex: '1 1 135px', textAlign: 'right' }}>
-                  {l.tipo === 'islr' && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setVerTablaIslr(true)}>Tabla ISLR</button>}
                   <label>Retenido ({calc.porcentaje}%)</label>
                   <div className="mono" style={{ fontWeight: 700, paddingTop: '.42rem', color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
                   {moneda !== 'Bs' && tasa > 0 && (
@@ -3513,7 +3510,6 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           onClose={() => setVerComparativaEnsamblada(false)}
         />
       )}
-      {verTablaIslr && <TablaIslrModal valorUt={configEfectiva.valorUt} onClose={() => setVerTablaIslr(false)} />}
 </Modal>
   );
 }

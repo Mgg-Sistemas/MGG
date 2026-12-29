@@ -1,4 +1,3 @@
-import { TablaIslrModal } from './TablaIslrModal';
 import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
@@ -118,7 +117,6 @@ export function RetencionesPage() {
     if (id !== plantilla) guardarNavegacion({ plantilla: id });
   }, [guardarNavegacion, plantilla]);
   const [parametros, setParametros] = useState(false);
-  const [tablaIslr, setTablaIslr] = useState(false);
   const ordenIslr = typeof ubicacion.state?.ordenIslr === 'string' ? ubicacion.state.ordenIslr : null;
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);
@@ -651,7 +649,6 @@ export function RetencionesPage() {
         )}
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
-          <button type="button" className="btn btn-ghost" onClick={() => setTablaIslr(true)}>Tabla ISLR</button>
           {buzonVisible && puedeVista('retenciones') && (
             <Link to="/app/retenciones/telefono" className="btn btn-ghost" style={{ textDecoration: 'none', position: 'relative' }} title={buzonNuevas > 0 ? `${buzonNuevas} factura(s) nueva(s) en el buzón` : 'Abrir vista móvil de facturas'} onClick={marcarBuzonVisto}>
               📱 Teléfono
@@ -767,7 +764,6 @@ export function RetencionesPage() {
         />
       )}
 
-      {tablaIslr && <TablaIslrModal valorUt={configFiscal.valorUt} onClose={() => setTablaIslr(false)} />}
       {ordenIslr && vista === 'pendientes' && !loading && (() => {
         const servicio = todasOrdenes.find((item) => item.orden.id === ordenIslr);
         const facturas = colaPorHacer.filter((item) => item.impuestosPendientes.includes('islr') &&
@@ -784,7 +780,6 @@ export function RetencionesPage() {
           }}>Registrar ISLR · {item.archivoNombre}</button>)}
           {!canWrite && <p>El registro requiere permiso de escritura en Retenciones.</p>}
           {canWrite && !facturas.length && <p>Este servicio no tiene una factura con ISLR pendiente en la empresa seleccionada.</p>}
-          <button type="button" className="btn btn-ghost" onClick={() => setTablaIslr(true)}>Consultar tabla ISLR</button>
         </section>;
       })()}
 

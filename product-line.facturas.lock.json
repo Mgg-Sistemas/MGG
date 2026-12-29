@@ -8,7 +8,6 @@
     "src/modules/retenciones/SoportesReintegro.tsx": "8769c36d6ee2540c03e99763be10bf1c1c1a01da",
     "src/modules/retenciones/ReintegrosRetencionesAcceso.tsx": "07bb482327a2173460cc83f859fe0d7bd06d024d",
     "src/modules/retenciones/ReporteReintegroProveedores.tsx": "42a5e0243f7a22c6e4c679dcdf0ede79c0eab6ca",
-    "src/modules/retenciones/TablaIslrModal.tsx": "5243fecba6a1c06e18eb291dd866a631dac2b523",
     "src/modules/retenciones/baseIslrServicios.ts": "142d5c9b41b0843004449c31270087877710ecdd",
     "src/modules/retenciones/baseIslrServicios.test.ts": "30c5207242e88c3abda90f6980679fd1f77ea73b",
     "src/modules/retenciones/islrFiscalParaPago.ts": "14ffc078525bf186a06726cc7c11b428e7183145",
