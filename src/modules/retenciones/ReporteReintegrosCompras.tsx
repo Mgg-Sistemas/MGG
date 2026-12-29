@@ -52,13 +52,14 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
     if (!rangoValido) return;
     let vigente = true;
     const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 25000);
     void todasLasFilas<Fila>((inicio, fin) => supabase.rpc('reporte_reintegros_proveedores_compras', {
       p_desde: rango.desde,
       p_hasta: rango.hasta,
     }).order('fecha', { ascending: false }).order('origen').order('id').range(inicio, fin).abortSignal(abort.signal))
       .then((filas) => { if (vigente) setResultado({ rango, filas }); })
       .catch(() => { if (vigente) setResultado({ rango, error: 'No se pudo cargar el reporte de reintegros.' }); });
-    return () => { vigente = false; abort.abort(); };
+    return () => { vigente = false; clearTimeout(timeout); abort.abort(); };
   }, [rango, rangoValido]);
 
   const actual = resultado?.rango === rango ? resultado : undefined;
@@ -97,24 +98,24 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
 
   const contenido = (
     <>
-      <div className="form-row">
-        <label>Desde (registro)<input type="date" value={rango.desde} onChange={(e) => setRango({ ...rango, desde: e.target.value })} /></label>
-        <label>Hasta (registro)<input type="date" value={rango.hasta} onChange={(e) => setRango({ ...rango, hasta: e.target.value })} /></label>
-        {!soloImpuestos && <label>Origen<select value={origen} onChange={(e) => setOrigen(e.target.value)}>
+      <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: '.75rem', marginBottom: '1rem' }}>
+        <label className="form-row" style={{ margin: 0 }}>Desde (registro)<input className="input" type="date" value={rango.desde} onChange={(e) => setRango({ ...rango, desde: e.target.value })} /></label>
+        <label className="form-row" style={{ margin: 0 }}>Hasta (registro)<input className="input" type="date" value={rango.hasta} onChange={(e) => setRango({ ...rango, hasta: e.target.value })} /></label>
+        {!soloImpuestos && <label className="form-row" style={{ margin: 0 }}>Origen<select className="input" value={origen} onChange={(e) => setOrigen(e.target.value)}>
           <option value="">Todos</option><option>Compras</option><option>Retenciones</option>
         </select></label>}
-        <label>Cruce<select value={cruce} onChange={(e) => setCruce(e.target.value)}>
+        <label className="form-row" style={{ margin: 0 }}>Cruce<select className="input" value={cruce} onChange={(e) => setCruce(e.target.value)}>
           <option value="">Todos</option>{cruces.map((c) => <option key={c}>{c}</option>)}
         </select></label>
-        <label>Buscar<input type="search" placeholder="Proveedor, OC, factura o referencia" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></label>
+        <label className="form-row" style={{ margin: 0 }}>Buscar<input className="input" type="search" placeholder="Proveedor, OC, factura o referencia" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></label>
       </div>
       {errorPdf && <p role="alert">{errorPdf}</p>}
       {!rangoValido ? <p>Selecciona un rango de fechas válido.</p>
         : !actual ? <CargaModulo tipo="tabla" etiqueta="Cargando reintegros…" />
         : actual.error ? <p role="alert">{actual.error} <button type="button" className="btn btn-ghost" onClick={() => setRango({ ...rango })}>Reintentar</button></p>
         : !filas.length ? <p className="muted">No hay reintegros con estos filtros.</p>
-        : <div style={{ overflowX: 'auto' }}>
-            <table className="table">
+        : <div className="table-wrap">
+            <table className="table" data-sin-ficha>
               <thead><tr>{columnas.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
               <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}</tr>)}</tbody>
             </table>
