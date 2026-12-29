@@ -40,11 +40,17 @@ export function VerAvisoReintegroProveedor({ aviso }: { aviso: AvisoReintegroPro
     }
   }
 
-  return <div>
-    <span className="badge warning">Seguimiento del reintegro</span>
-    <small className="muted" style={{ display: 'block' }}>{aviso.fecha || aviso.registradoEn.slice(0, 10)}</small>
-    {aviso.soportes.map((soporte) => <button type="button" key={soporte.path} className="btn btn-xs btn-ghost"
-      disabled={cargando} onClick={() => void ver(soporte)}>Ver {soporte.nombre}</button>)}
+  return <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'inherit', gap: '.35rem' }}>
+    <small className="muted">{aviso.fecha || aviso.registradoEn.slice(0, 10)}</small>
+    {aviso.soportes.length > 0 && <div
+      role="group" aria-label="Soportes del reintegro"
+      style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'inherit', gap: '.35rem' }}>
+      {aviso.soportes.map((soporte, indice) => <button type="button" key={soporte.path} className="btn btn-xs"
+        style={{ whiteSpace: 'nowrap' }} disabled={cargando} title={soporte.nombre}
+        aria-label={`Vista previa de ${soporte.nombre}`} onClick={() => void ver(soporte)}>
+        <span aria-hidden="true">👁</span> Vista previa{aviso.soportes.length > 1 ? ` ${indice + 1}` : ''}
+      </button>)}
+    </div>}
     {error && <p role="alert">{error}</p>}
     {vista && <Modal title={vista.soporte.nombre} onClose={() => setVista(null)}>
       {vista.soporte.tipo === 'application/pdf'

@@ -162,7 +162,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
     setExportando(true);
     setErrorPdf('');
     try {
-      const { reportePdf } = await import('./reportesRetencionesArchivos');
+      const { abrirPdfReintegros } = await import('./reintegrosProveedoresPdf');
       const fechas = filas.flatMap((fila) => {
         const fecha = fechaDeOrigen(fila, datos?.[fila.id]);
         return fecha ? [fecha] : [];
@@ -175,19 +175,30 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
           fila.estado === 'Pendiente' && fecha ? diasDesde(hoy, fecha) + ' d' : null,
           fila.fecha_ingreso, fila.referencia ?? dato?.aviso?.referencia, fila.cruce].map((valor) => valor || '—');
       });
-      await reportePdf({
-        encabezados: ['Emisión / registro', 'Registro', 'Origen', 'OC / SV', 'Proveedor', 'RIF / CI', 'Factura', 'Comprobante', 'Monto', 'Estatus', 'Espera', 'Ingreso', 'Referencia', 'Cruce'],
-        filas: celdas.length ? celdas : [['Sin reintegros para los filtros seleccionados']],
-        numeros: [], totales: [],
-      }, {
-        empresa: EMPRESA_NOMBRE,
-        titulo,
-        rango: { desde: desde || fechas[0] || '', hasta: hasta || fechas.at(-1) || '' },
-        filtros: [origen || 'Todos los orígenes', estado || 'Todos los estatus', cruce || 'Todos los cruces', busqueda.trim()].filter(Boolean).join(' · '),
-        totales: { retenidoBs: 0, sinTasa: 0, porMoneda: [] },
-        registros: filas.length,
-        orientacion: 'horizontal',
-        resumen: 'Período por emisión fiscal o registro para reintegros directos de Compras.',
+      const pendientesPdf = filas.filter((fila) => fila.estado === 'Pendiente');
+      const reintegradosPdf = filas.filter((fila) => fila.estado === 'Reintegrado');
+      const periodo = desde || hasta
+        ? `Del ${desde || 'inicio'} al ${hasta || 'presente'}`
+        : fechas.length ? `Del ${fechas[0]} al ${fechas.at(-1)}` : 'Sin límite de fechas';
+      const sufijo = desde || hasta ? `${desde || 'inicio'}-${hasta || 'presente'}` : hoy;
+      await abrirPdfReintegros({
+        tabla: {
+          encabezados: ['Emisión / registro', 'Registro', 'Origen', 'OC / SV', 'Proveedor', 'RIF / CI', 'Factura', 'Comprobante', 'Monto', 'Estatus', 'Espera', 'Ingreso', 'Referencia', 'Cruce'],
+          filas: celdas,
+          numeros: [], totales: [],
+        },
+        idxStatus: 9,
+        titulo: `${titulo} · ${EMPRESA_NOMBRE}`,
+        subtitulo: [periodo, `${filas.length} registro(s)`, origen, estado, cruce, busqueda.trim()].filter(Boolean).join(' · '),
+        archivo: `${soloImpuestos ? 'reintegros-de-impuestos' : 'reintegros-por-proveedores'}-${sufijo}.pdf`,
+        totales: {
+          cantidad: filas.length,
+          pendiente: pendientesPdf.length,
+          reintegrada: reintegradosPdf.length,
+          total: saldoPorMoneda(filas),
+          saldoPendiente: saldoPorMoneda(pendientesPdf),
+          saldoReintegrado: saldoPorMoneda(reintegradosPdf),
+        },
       });
     } catch {
       setErrorPdf('No se pudo generar el PDF.');

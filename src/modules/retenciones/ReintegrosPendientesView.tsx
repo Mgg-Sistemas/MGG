@@ -501,7 +501,7 @@ export function ReintegrosPendientesView({
                             fontWeight: 700,
                             padding: '2px 8px',
                             borderRadius: '999px',
-                            color: badgeColor,
+                            color: badgeColor, whiteSpace: 'nowrap',
                             background: badgeBg,
                             border: `1px solid ${badgeColor}`,
                           }}
@@ -568,15 +568,14 @@ export function ReintegrosPendientesView({
                             {item.soportes?.length ? 'Ver soporte ' + (indice + 1) : 'Ver comprobante'}
                           </button>
                         ))}
-                        <button
+                        {esPendiente && (!item.avisoCompras || item.avisoCompras.recibido === false) && <button
                           type="button"
                           className="btn btn-xs btn-ghost"
-                          disabled={!esPendiente || Boolean(item.avisoCompras && item.avisoCompras.recibido !== false)}
                           onClick={() => setCobroItem(item)}
                           title="Ver mensaje de cobro y compartir por WhatsApp"
                         >
                           💬 Cobro
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
