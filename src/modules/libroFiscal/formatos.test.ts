@@ -72,20 +72,22 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
       'operacion', 'fecha', 'factura', 'control', 'nd', 'nc', 'clase', 'afectada',
       'total_factura', 'exento', 'base', 'alicuota', 'iva', 'monto',
     ]);
-    expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['iva', 'IMPUESTO CAUSADO']);
+    expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['total_factura', 'MONTO TOTAL FACTURA']);
+    expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['iva', 'IMPUESTO IVA']);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['monto', 'IMPUESTO RETENIDO']);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['exento', 'MONTO EXENTO']);
     expect(columnasCatalogo('iva').find((c) => c.campo === 'sin_derecho')).toMatchObject({ campo: 'sin_derecho', visible: false });
     expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['concepto_codigo', 'CODIGO']);
     expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['total_factura', 'TOTAL FACTURA']);
-    expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['causado', 'IMPUESTO CAUSADO']);
+    expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['causado', 'IMPUESTO IVA']);
     expect(valoresDeColumnas(retencionDeMuestra('islr', '2026-10-21')).concepto_codigo).toBe('055');
     expect(ROTULOS_FABRICA).toMatchObject({ correlativo: 'CORRELATIVO N°', fecha_entrega: 'FECHA DE ENTREGA' });
     expect(textosFabrica('iva').leyenda_art19).toBe('');
     expect(textosFabrica('iva').nota_legal).toContain('43.171');
     const muestra = retencionDeMuestra('islr', '2026-10-21');
     const v = valoresDeColumnas(muestra);
-    expect(v.causado).toBe('Bs 20,00');
+    expect(v.causado).toBe('Bs 0,00');
+    expect(valoresDeColumnas({ ...muestra, facturaTotal: 1160, impuesto: 160 }).causado).toBe('Bs 160,00');
     expect(v.total_factura).toBe('Bs 1.000,00');
     expect(valoresDeColumnas({ ...muestra, facturaTotal: null }).total_factura).toBe('—');
     const iva = retencionDeMuestra('iva', '2026-10-21');

@@ -20,13 +20,41 @@ import { formatoParaImprimir } from './formatos.repository';
 import {
   MARGEN_PDF, fechaPdf, montoPdf, textoPdf,
 } from './pdfComun';
-import { aplicarFormato, type FormatoParaAplicar } from './formatoComprobante';
+import { aplicarFormato, type ColumnaFormato, type FormatoParaAplicar } from './formatoComprobante';
 import { listImagenesAgente, versionVigente, urlImagen } from './entes.repository';
 import { obtenerFichaElementosDigitales, obtenerElementosDigitalesEmpresa } from '@/modules/retenciones/empresasReceptoras.repository';
 import { esIdEmpresaPrincipal } from '@/modules/retenciones/empresaActual';
 import QRCode from 'qrcode';
 import { hoyVenezuela } from '@/shared/lib/rangosFecha';
 import { diaVE } from '@/modules/tesoreria/tasas.repository';
+
+/** Resuelve el rótulo final de una columna en el PDF según el tipo de documento. */
+export function rotuloColumnaPdf(
+  col: Pick<ColumnaFormato, 'campo' | 'rotulo'>,
+  r: Pick<RetencionPracticada, 'tipoDocumento'>,
+): string {
+  const rot = (col.rotulo ?? '').trim();
+  const norm = rot.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ');
+
+  if (col.campo === 'total_factura') {
+    if (
+      norm === 'MONTO TOTAL FACTURA / NOTA DEBITO'
+      || norm === 'MONTO TOTAL FACTURA'
+      || norm === 'NOTA DEBITO'
+    ) {
+      return r.tipoDocumento === 'nota_debito' ? 'NOTA DEBITO' : 'MONTO TOTAL FACTURA';
+    }
+    if (norm === 'TOTAL FACTURA' && r.tipoDocumento === 'nota_debito') {
+      return 'NOTA DEBITO';
+    }
+  }
+
+  if ((col.campo === 'iva' || col.campo === 'causado') && norm === 'IMPUESTO CAUSADO') {
+    return 'IMPUESTO IVA';
+  }
+
+  return rot;
+}
 
 /** La razón social del agente: la de Parámetros o, si falta, la de la empresa. */
 export const razonSocialAgente = (config: ConfigRetencion) => config.razonSocial || EMPRESA_NOMBRE;
@@ -215,18 +243,11 @@ export function obtenerImpuestoCausado(r: RetencionPracticada): number {
   if (r.tipo === 'islr') {
     // 1. Si la retención tiene registrado el IVA de la factura
     if (r.impuesto && r.impuesto > 0) return r.impuesto;
-    // 2. Si se conoce el total de la factura y supera la base imponible, la diferencia es el IVA causado
-    if (r.facturaTotal != null && r.baseImponible > 0 && r.facturaTotal > r.baseImponible) {
+    // 2. Si se conoce el total de la factura y supera la base + exento, la diferencia es el IVA de la factura
+    if (r.facturaTotal != null && r.baseImponible > 0 && r.facturaTotal > r.baseImponible + exento) {
       return Math.round((r.facturaTotal - r.baseImponible - exento) * 100) / 100;
     }
-    // 3. Si impuestoCausado está guardado y es distinto del monto retenido (es el IVA)
-    if (r.impuestoCausado != null && r.impuestoCausado > 0 && (r.montoRetenido === 0 || r.impuestoCausado !== r.montoRetenido)) {
-      return r.impuestoCausado;
-    }
-    // 4. Fallback si existe impuestoCausado mayor a 0
-    if (r.impuestoCausado != null && r.impuestoCausado > 0) {
-      return r.impuestoCausado;
-    }
+    // Sin IVA en la factura (exenta): nunca imprimir el ISLR bruto en la columna IMPUESTO IVA
     return 0;
   }
   return r.impuestoCausado ?? r.impuesto ?? 0;
@@ -926,7 +947,7 @@ export async function generarDocComprobanteRetencionPdf(
 
   // ── Columnas y tabla de la operación ──
   const valores = valoresDeColumnas(rEnriquecida);
-  const cabecera = f.columnas.map((c) => c.rotulo);
+  const cabecera = f.columnas.map((c) => rotuloColumnaPdf(c, rEnriquecida));
   const fila = f.columnas.map((c) => valores[c.campo] ?? '—');
 
   // Fila de totales alineada con las columnas del formato

@@ -54,15 +54,15 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
         ['nc', 'NUMERO (NOTA CREDITO)'],
         ['clase', 'CLASE DE OPERACION'],
         ['afectada', 'NUMERO DE FACTURA AFECTADA'],
-        ['total_factura', 'MONTO TOTAL FACTURA / NOTA DEBITO'],
+        ['total_factura', 'MONTO TOTAL FACTURA'],
         ['exento', 'MONTO EXENTO'],
         ['base', 'BASE IMPONIBLE'],
         ['alicuota', 'ALICUOTA'],
-        ['iva', 'IMPUESTO CAUSADO'],
+        ['iva', 'IMPUESTO IVA'],
         ['monto', 'IMPUESTO RETENIDO'],
       ]
     : tipo === 'islr'
-      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto_codigo', 'CODIGO'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
+      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto_codigo', 'CODIGO'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO IVA'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
       : tipo === 'municipal'
         ? [
             ['operacion', 'OPER No.'],
@@ -97,7 +97,7 @@ export function columnasCatalogo(tipo: TipoImpuesto): ColumnaFormato[] {
     : tipo === 'islr'
       ? [['exento', 'MONTO EXENTO'], ['operacion', 'OPER. N°'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
       : tipo === 'municipal'
-        ? [['concepto', 'CONCEPTO'], ['exento', 'MONTO EXENTO'], ['iva', 'IMPUESTO CAUSADO']]
+        ? [['concepto', 'CONCEPTO'], ['exento', 'MONTO EXENTO'], ['iva', 'IMPUESTO IVA']]
         : [['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']];
   let nextOrden = base.length + 1;
   const adicionales = extras
