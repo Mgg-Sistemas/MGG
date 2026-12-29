@@ -12,6 +12,7 @@ interface Fila {
   fecha: string;
   origen: 'Compras' | 'Retenciones';
   codigo: string | null;
+  orden_id: string | null;
   proveedor: string | null;
   rif: string | null;
   factura: string | null;
@@ -272,7 +273,11 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
               return (
                 <tr key={fila.origen + fila.id}>
                   <td style={celda}>
-                    <strong className="mono">{fila.codigo || 'S/N'}</strong>
+                    {fila.orden_id && fila.codigo
+                      ? <a className="mono" style={{ color: 'var(--accent)', fontWeight: 700, textDecoration: 'underline' }}
+                          href={'#/app/pedidos?detalle=' + encodeURIComponent(fila.orden_id)} target="_blank" rel="noopener noreferrer"
+                          aria-label={`Abrir ${fila.codigo} en Compras (nueva pestaña)`}>{fila.codigo}</a>
+                      : <strong className="mono" title="Este reintegro no tiene una orden vinculada en Compras">{fila.codigo || 'S/N'}</strong>}
                     {fila.comprobante && <small className="muted mono" style={nota}>{fila.comprobante}</small>}
                     {!soloImpuestos && <small className="muted" style={nota}>{fila.origen}</small>}
                   </td>

@@ -556,7 +556,7 @@ export function PedidosPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
     const id = searchParams.get('detalle');
-    if (!id || !ordenes.length) return;
+    if (!id || loading) return;
     const limpiar = () => { const next = new URLSearchParams(searchParams); next.delete('detalle'); setSearchParams(next, { replace: true }); };
     // Sin «Compras» (31-10-2026) solo se abren SP en sus fases, también desde el buscador.
     const vedada = (o: Orden) => soloSolicitud && (o.clase === 'servicio' || !ESTADOS_FASES_SP.has(o.estado));
@@ -573,7 +573,7 @@ export function PedidosPage() {
       limpiar();
     }).catch(() => { if (vivo) { toast('No se pudo abrir la orden.', 'error'); limpiar(); } });
     return () => { vivo = false; };
-  }, [ordenes, searchParams, setSearchParams, soloSolicitud]);
+  }, [loading, ordenes, searchParams, setSearchParams, soloSolicitud]);
 
   // Callback estable para abrir el detalle: evita re-renderizar todas las tarjetas
   // del kanban en cada render (KanbanCard está memoizado).
