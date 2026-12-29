@@ -5386,10 +5386,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const total = totalDesdePartes({ subtotal: facturaNeta, iva: ivaOc, igtf: igtfOc, iva_incluido: ivaAdentro, ajuste: ajusteOc });
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     baseImponible: baseGravadaNeta,
-    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
+    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, clase: orden.clase, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
     iva: ivaOc,
     total,
-  }), [baseGravadaNeta, ivaOc, total, orden.tipo, items, facturaNeta, ivaAdentro]);
+  }), [baseGravadaNeta, ivaOc, total, orden.tipo, orden.clase, items, facturaNeta, ivaAdentro]);
   const retencionesEdit = useMemo(() => armarRetenciones(
     Object.fromEntries(Object.entries(retMarc).map(([k, v]) => [k, { modo: v!.modo, valor: Number(String(v!.valor).replace(',', '.')) || 0, moneda_pago: v!.moneda_pago }])),
     basesRetencion,

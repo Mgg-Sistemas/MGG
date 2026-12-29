@@ -29,6 +29,7 @@ describe('ISLR al enviar a Tesorería', () => {
   });
 
   it('acepta una orden mixta con ISLR y una orden de productos sin retención', () => {
+    expect(errorIslrObligatorio({ clase: 'servicio', tipo: 'producto' }, { factura: false })).toMatch(/Factura/);
     expect(errorIslrObligatorio(mixta, { factura: true, momento: 'despues', montoIslr: 3 })).toBeNull();
     expect(errorIslrObligatorio({ items: [{ es_servicio: false }] }, { factura: false })).toBeNull();
   });
