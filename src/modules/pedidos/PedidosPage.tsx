@@ -1,6 +1,6 @@
 import { TablaIslrModal } from '@/modules/retenciones/TablaIslrModal';
 import { leerIslrFiscalParaPago } from '@/modules/retenciones/islrFiscalParaPago';
-import { baseIslrDeServicios, errorIslrObligatorio, tieneServiciosIslr } from '@/modules/retenciones/baseIslrServicios';
+import { baseIslrDeServicios, tieneServiciosIslr } from '@/modules/retenciones/baseIslrServicios';
   import { AnticipoPagoBloque } from './AnticipoPagoBloque';
 import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
@@ -1991,7 +1991,7 @@ function MetodoPagoModal({
   const conEntrega = pideEntrega(orden);
   const [entrega, setEntrega] = useState<EntregaModalidad | null>(orden.entrega_modalidad ?? null);
   // Soporte: Nota de entrega → directo a Tesorería. Factura → además pasa por Retenciones.
-  const [comprobanteTipo, setComprobanteTipo] = useState<'nota_entrega' | 'factura'>(() => tieneServiciosIslr(orden) ? 'factura' : 'nota_entrega');
+  const [comprobanteTipo, setComprobanteTipo] = useState<'nota_entrega' | 'factura'>('nota_entrega');
   // Flujo nuevo de compras (30-10-2026): ¿se retiene ANTES o DESPUÉS de pagar? Solo con el
   // flujo prendido y al enviar a pagar. 'antes' → cola «antes» de Retenciones; 'despues' → ya pagada.
   // 31-10-2026: solo las órdenes NUEVAS; las que ya estaban en curso se pagan como siempre.
@@ -2105,14 +2105,6 @@ function MetodoPagoModal({
     // 11-11-2026: al CORREGIR (crédito o Confirmada pagar) el selector de quién entrega no se muestra, así que
     // no se exige: el error trababa «Método de pago del crédito» (OC-2026-0246). Se conserva el que tenga.
     if (conEntrega && !entrega && !corrigiendo) { setError('Indica quién entrega: Delivery, Carga pesada o Con entrega a domicilio.'); return; }
-    if (!corrigiendo) {
-      const errIslr = errorIslrObligatorio(orden, {
-        factura: comprobanteTipo === 'factura',
-        momento: retMomento,
-        montoIslr: retenciones.find((r) => r.tipo === 'ISLR')?.monto,
-      });
-      if (errIslr) { setError(errIslr); return; }
-    }
     if (pideMomentoRet && retMomento && Object.keys(retMarc).length && retenciones.length < Object.keys(retMarc).length) {
       setError('Indica el % o el monto de cada retención marcada (o desmárcala).'); return;
     }
@@ -5386,10 +5378,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const total = totalDesdePartes({ subtotal: facturaNeta, iva: ivaOc, igtf: igtfOc, iva_incluido: ivaAdentro, ajuste: ajusteOc });
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     baseImponible: baseGravadaNeta,
-    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, clase: orden.clase, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
+    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
     iva: ivaOc,
     total,
-  }), [baseGravadaNeta, ivaOc, total, orden.tipo, orden.clase, items, facturaNeta, ivaAdentro]);
+  }), [baseGravadaNeta, ivaOc, total, orden.tipo, items, facturaNeta, ivaAdentro]);
   const retencionesEdit = useMemo(() => armarRetenciones(
     Object.fromEntries(Object.entries(retMarc).map(([k, v]) => [k, { modo: v!.modo, valor: Number(String(v!.valor).replace(',', '.')) || 0, moneda_pago: v!.moneda_pago }])),
     basesRetencion,
