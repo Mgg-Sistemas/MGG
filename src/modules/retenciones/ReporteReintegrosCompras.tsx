@@ -4,6 +4,7 @@ import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
+import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 import { reportePdf } from './reportesRetencionesArchivos';
 
 interface Fila {
@@ -28,6 +29,17 @@ const cruces = ['Verificado', 'Sin ingreso', 'Por verificar'];
 const formato = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fechaLocal = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Caracas' }).format(new Date());
 
+const estados = ['Pendiente', 'Reintegrado', 'Histórico por verificar'];
+const diasDesde = (fecha: string) => Math.max(0, Math.round((Date.parse(fechaLocal()) - Date.parse(fecha)) / 86400000));
+
+function saldoPorMoneda(filas: Fila[]) {
+  const totales = new Map<string, number>();
+  for (const fila of filas) {
+    totales.set(fila.moneda, (totales.get(fila.moneda) ?? 0) + Number(fila.monto));
+  }
+  return [...totales].map(([moneda, total]) => moneda + ' ' + formato.format(total)).join(' · ') || 'Bs 0,00';
+}
+
 function celdas(f: Fila) {
   return [f.fecha, f.origen, f.codigo, f.proveedor, f.rif, f.factura, f.comprobante,
     f.moneda + ' ' + formato.format(f.monto), f.estado, f.fecha_ingreso, f.referencia, f.cruce].map((v) => v || '—');
@@ -42,6 +54,8 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
   const origen = soloImpuestos ? 'Retenciones' : origenFiltro;
   const titulo = soloImpuestos ? 'Reintegros de impuestos' : 'Reintegros por proveedores';
   const [cruce, setCruce] = useState('');
+  const [estado, setEstado] = useState(soloImpuestos ? 'Pendiente' : '');
+  const [cobro, setCobro] = useState<Fila | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState<{ rango: typeof rango; filas?: Fila[]; error?: string }>();
   const [errorPdf, setErrorPdf] = useState('');
@@ -64,7 +78,13 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
 
   const actual = resultado?.rango === rango ? resultado : undefined;
   const criterio = busqueda.trim().toLocaleLowerCase('es');
-  const filas = (actual?.filas ?? []).filter((f) => (!origen || f.origen === origen)
+  const delOrigen = (actual?.filas ?? []).filter((f) => !origen || f.origen === origen);
+  const pendientes = delOrigen.filter((f) => f.estado === 'Pendiente');
+  const reintegrados = delOrigen.filter((f) => f.estado === 'Reintegrado');
+  const esperaPromedio = pendientes.length
+    ? Math.round(pendientes.reduce((suma, fila) => suma + diasDesde(fila.fecha), 0) / pendientes.length)
+    : 0;
+  const filas = delOrigen.filter((f) => (!estado || f.estado === estado)
     && (!cruce || f.cruce === cruce)
     && [f.codigo, f.proveedor, f.rif, f.factura, f.comprobante, f.referencia]
       .some((valor) => (valor ?? '').toLocaleLowerCase('es').includes(criterio)));
@@ -77,7 +97,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
         empresa: EMPRESA_NOMBRE,
         titulo,
         rango,
-        filtros: [origen || 'Todos los orígenes', cruce || 'Todos los estados de cruce', busqueda.trim()].filter(Boolean).join(' · '),
+        filtros: [origen || 'Todos los orígenes', cruce || 'Todos los estados de cruce', estado, busqueda.trim()].filter(Boolean).join(' · '),
         totales: { retenidoBs: 0, sinTasa: 0, porMoneda: [] },
         registros: filas.length,
         orientacion: 'horizontal',
@@ -98,11 +118,21 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
 
   const contenido = (
     <>
+      {soloImpuestos && actual?.filas && (
+        <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
+          <div className="card"><small>Por recuperar</small><h3>{saldoPorMoneda(pendientes)}</h3><span className="muted">{pendientes.length} en espera</span></div>
+          <div className="card"><small>Reintegrados</small><h3>{saldoPorMoneda(reintegrados)}</h3><span className="muted">{reintegrados.length} registrados</span></div>
+          <div className="card"><small>Espera promedio</small><h3>{esperaPromedio} días</h3><span className="muted">Desde el registro</span></div>
+        </div>
+      )}
       <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 10rem), 1fr))', gap: '.75rem', marginBottom: '1rem' }}>
         <label className="form-row" style={{ margin: 0 }}>Desde (registro)<input className="input" type="date" value={rango.desde} onChange={(e) => setRango({ ...rango, desde: e.target.value })} /></label>
         <label className="form-row" style={{ margin: 0 }}>Hasta (registro)<input className="input" type="date" value={rango.hasta} onChange={(e) => setRango({ ...rango, hasta: e.target.value })} /></label>
         {!soloImpuestos && <label className="form-row" style={{ margin: 0 }}>Origen<select className="input" value={origen} onChange={(e) => setOrigen(e.target.value)}>
           <option value="">Todos</option><option>Compras</option><option>Retenciones</option>
+        </select></label>}
+        {soloImpuestos && <label className="form-row" style={{ margin: 0 }}>Estado<select className="input" value={estado} onChange={(e) => setEstado(e.target.value)}>
+          <option value="">Todos</option>{estados.map((e) => <option key={e}>{e}</option>)}
         </select></label>}
         <label className="form-row" style={{ margin: 0 }}>Cruce<select className="input" value={cruce} onChange={(e) => setCruce(e.target.value)}>
           <option value="">Todos</option>{cruces.map((c) => <option key={c}>{c}</option>)}
@@ -116,10 +146,23 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
         : !filas.length ? <p className="muted">No hay reintegros con estos filtros.</p>
         : <div className="table-wrap">
             <table className="table" data-sin-ficha>
-              <thead><tr>{columnas.map((c) => <th key={c} scope="col">{c}</th>)}</tr></thead>
-              <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}</tr>)}</tbody>
+              <thead><tr>{columnas.map((c) => <th key={c} scope="col">{c}</th>)}{soloImpuestos && <th scope="col">Acciones</th>}</tr></thead>
+              <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}{soloImpuestos && <td>
+                {f.estado === 'Pendiente' && f.proveedor && !f.fecha_ingreso && (
+                  <button type="button" className="btn btn-ghost" onClick={() => setCobro(f)}>💬 Cobro</button>
+                )}
+              </td>}</tr>)}</tbody>
             </table>
           </div>}
+      {cobro && <MensajeCobroReintegroModal onClose={() => setCobro(null)} cobro={{
+        empresa: EMPRESA_NOMBRE,
+        proveedor: cobro.proveedor ?? '',
+        codigoOc: cobro.codigo,
+        numeroComprobante: cobro.comprobante,
+        facturas: cobro.factura?.split(', ') ?? [],
+        monto: cobro.moneda + ' ' + formato.format(cobro.monto),
+        diasEspera: diasDesde(cobro.fecha),
+      }} />}
     </>
   );
 
