@@ -1,4 +1,4 @@
-import { VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
+import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 /* ============================================================
    MGG · Retenciones · Devoluciones Pendientes (Reintegros Post-Pago)
@@ -65,7 +65,7 @@ export interface ReintegrosPendientesViewProps {
   canWrite: boolean;
   actorName?: string | null;
   tesoreria?: boolean;
-  puedeRegistrarIngreso?: boolean;
+  puedeRegistrarRecepcion?: boolean;
   todasEmpresas?: boolean;
   estadoInicial?: EstadoReintegro | 'todas';
 }
@@ -87,7 +87,7 @@ export function ReintegrosPendientesView({
   empresaId,
   empresaNombre,
   canWrite,
-  tesoreria = false, puedeRegistrarIngreso = tesoreria && canWrite,
+  tesoreria = false, puedeRegistrarRecepcion = false,
   todasEmpresas = false,
   estadoInicial = 'esperando_reintegro',
 }: ReintegrosPendientesViewProps) {
@@ -98,6 +98,7 @@ export function ReintegrosPendientesView({
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
 
+  const [recepcionItem, setRecepcionItem] = useState<ReintegroItemFila | null>(null);
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
   const [cobroItem, setCobroItem] = useState<ReintegroItemFila | null>(null);
   const [errorCarga, setErrorCarga] = useState('');
@@ -507,7 +508,7 @@ export function ReintegrosPendientesView({
                     <td style={{ padding: '.65rem .85rem', textAlign: 'center', verticalAlign: 'middle' }}>
                       {esPendiente ? (
                         <span style={{ fontSize: '.74rem', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                          {item.avisoCompras ? 'Por confirmar' : 'Esperando'}
+                          {estadoAvisoReintegro(item.avisoCompras)}
                         </span>
                       ) : item.estado === 'por_verificar' ? (
                         <span className="badge warning">Histórico por verificar</span>
@@ -516,13 +517,13 @@ export function ReintegrosPendientesView({
                           <span style={{ fontSize: '.74rem', color: '#22c55e', background: 'rgba(34, 197, 94, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
                             Reintegrado
                           </span>
-                          {item.referencia && (
+                          {tesoreria && item.referencia && (
                             <div style={{ fontSize: '.68rem', color: '#94a3b8', marginTop: '.2rem' }}>
                               Ref: <span className="mono">{item.referencia}</span>
                             </div>
                           )}
                           {item.fechaReintegro && (
-                            <small className="muted">Ingreso: {item.fechaReintegro}{item.cuenta ? ` · Cuenta: ${item.cuenta}` : ''}</small>
+                            <small className="muted">Ingreso: {item.fechaReintegro}{tesoreria && item.cuenta ? ` · Cuenta: ${item.cuenta}` : ''}</small>
                           )}
                         </div>
                       )}
@@ -531,7 +532,12 @@ export function ReintegrosPendientesView({
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
                       <div style={{ display: 'flex', gap: '.35rem', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-                        {puedeRegistrarIngreso && item.estado !== 'reintegrado' && (
+                        {puedeRegistrarRecepcion && esPendiente && (!item.avisoCompras || item.avisoCompras.recibido === false) && (
+                          <button type="button" className="btn btn-xs btn-primary" onClick={() => setRecepcionItem(item)}>
+                            Registrar recepción
+                          </button>
+                        )}
+                        {tesoreria && canWrite && item.estado !== 'reintegrado' && (
                           <button
                             type="button"
                             className="btn btn-xs btn-primary"
@@ -542,7 +548,7 @@ export function ReintegrosPendientesView({
                           </button>
                         )}
 
-                        {!tesoreria && !puedeRegistrarIngreso && item.estado !== 'reintegrado' && (
+                        {!tesoreria && !tesoreria && canWrite && item.estado !== 'reintegrado' && (
                           <Link className="btn btn-xs btn-ghost" to="/app/tesoreria">Ver en Tesorería</Link>
                         )}
                         {(item.soportes?.length ? item.soportes : item.comprobantePath ? [{
@@ -557,7 +563,7 @@ export function ReintegrosPendientesView({
                         <button
                           type="button"
                           className="btn btn-xs btn-ghost"
-                          disabled={!esPendiente || Boolean(item.avisoCompras)}
+                          disabled={!esPendiente || Boolean(item.avisoCompras && item.avisoCompras.recibido !== false)}
                           onClick={() => setCobroItem(item)}
                           title="Ver mensaje de cobro y compartir por WhatsApp"
                         >
@@ -584,6 +590,11 @@ export function ReintegrosPendientesView({
           diasEspera: cobroItem.diasEspera,
         }}
         onClose={() => setCobroItem(null)}
+      />}
+      {recepcionItem && <RegistrarAvisoReintegroProveedor
+        id={recepcionItem.id} proveedor={recepcionItem.proveedor} monto={bs(recepcionItem.montoBs)}
+        onClose={() => setRecepcionItem(null)}
+        onSaved={() => { setRecepcionItem(null); void cargarDatos(); }}
       />}
       {modalItem && (
         <CobrarReintegroRetencion

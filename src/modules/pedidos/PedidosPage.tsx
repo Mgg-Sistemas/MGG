@@ -1254,7 +1254,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
-      {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras onClose={() => setReporteReintegrosOpen(false)} />}
+      {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras puedeRegistrar={isAdmin || can('pedidos', 'escritura')} onClose={() => setReporteReintegrosOpen(false)} />}
       {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
 

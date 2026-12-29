@@ -4,7 +4,7 @@ import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
-import { RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from './AvisoReintegroProveedor';
+import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 
 interface Fila {
@@ -43,7 +43,7 @@ const fechaDeOrigen = (fila: Fila, fiscal?: DatosFiscales) => fila.origen === 'C
 const monto = (fila: Fila) => fila.moneda + ' ' + formato.format(fila.monto);
 const diasDesde = (hoy: string, fecha: string) => Math.max(0, Math.round((Date.parse(hoy) - Date.parse(fecha)) / 86400000));
 const estadoVisible = (fila: Fila, aviso?: AvisoReintegroProveedor | null) =>
-  fila.estado === 'Pendiente' ? aviso ? 'Por confirmar' : 'Esperando' : fila.estado;
+  fila.estado === 'Pendiente' ? estadoAvisoReintegro(aviso) : fila.estado;
 
 function saldoPorMoneda(filas: Fila[]) {
   const totales = new Map<string, number>();
@@ -268,7 +268,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
               const dato = fila.origen === 'Retenciones' ? datos?.[fila.id] : undefined;
               const fecha = fechaDeOrigen(fila, dato);
               const pendiente = fila.estado === 'Pendiente';
-              const habilitaAcciones = soloImpuestos && pendiente && !!dato && !fila.fecha_ingreso && !dato.aviso;
+              const habilitaAcciones = pendiente && !!dato && !fila.fecha_ingreso && (!dato.aviso || dato.aviso.recibido === false);
               return (
                 <tr key={fila.origen + fila.id}>
                   <td style={celda}>
@@ -297,7 +297,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
                       {dato?.aviso && <VerAvisoReintegroProveedor aviso={dato.aviso} />}
                       {habilitaAcciones && fila.proveedor && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCobro(fila)}>💬 Cobro</button>}
                       {habilitaAcciones && puedeRegistrar && fila.moneda === 'Bs' &&
-                        <button type="button" className="btn btn-xs btn-primary" onClick={() => setRegistro(fila)}>Registrar reintegro</button>}
+                        <button type="button" className="btn btn-xs btn-primary" onClick={() => setRegistro(fila)}>Registrar recepción</button>}
                     </div>
                   </td>
                 </tr>

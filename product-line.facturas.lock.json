@@ -1,6 +1,6 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "ca1d9b68aa474f29162f64d72c2aff21c42dda51",
+  "commit": "8e84a90ffa12e7c8715a48623dee607425220d67",
   "assets": {
     "src/modules/retenciones/ReporteFacturasSistema.tsx": "77546ab2a89f84f8f641b68198a6fd9ecefdde0c",
     "src/modules/retenciones/navegacionRetenciones.ts": "b2149129c6cff08465c48d15f05cba5f3dac7295",
@@ -12,7 +12,7 @@
     "src/modules/retenciones/baseIslrServicios.test.ts": "30c5207242e88c3abda90f6980679fd1f77ea73b",
     "src/modules/retenciones/islrFiscalParaPago.ts": "14ffc078525bf186a06726cc7c11b428e7183145",
     "src/modules/retenciones/tablaIslrDecreto1808.json": "024877969ae1fa4c969147abceb7ef73d2c54585",
-    "src/modules/retenciones/ReporteReintegrosCompras.tsx": "f4eedfc19586d92d97658ed1aa63f9290346886c",
-    "src/modules/retenciones/AvisoReintegroProveedor.tsx": "4c3a06b1fa29ed559193829cc4f28f8c7fd375e6"
+    "src/modules/retenciones/ReporteReintegrosCompras.tsx": "7e4d8c9041301827eb08f2d274487eccdbab35db",
+    "src/modules/retenciones/AvisoReintegroProveedor.tsx": "936927ece5bca712fbc81912f006c87ef1b36fb0"
   }
 }

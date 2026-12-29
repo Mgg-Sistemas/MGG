@@ -10,10 +10,15 @@ const tipos = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp
 interface SoporteAviso { path: string; nombre: string; tipo: string }
 
 export interface AvisoReintegroProveedor {
-  fecha: string;
+  recibido?: boolean;
+  fecha: string | null;
   referencia: string;
   registradoEn: string;
   soportes: SoporteAviso[];
+}
+
+export function estadoAvisoReintegro(aviso?: AvisoReintegroProveedor | null) {
+  return !aviso ? 'Esperando' : aviso.recibido === false ? 'No recibido' : 'Recibido · Por confirmar';
 }
 
 export function VerAvisoReintegroProveedor({ aviso }: { aviso: AvisoReintegroProveedor }) {
@@ -36,8 +41,8 @@ export function VerAvisoReintegroProveedor({ aviso }: { aviso: AvisoReintegroPro
   }
 
   return <div>
-    <span className="badge warning">Aviso de Compras</span>
-    <small className="muted" style={{ display: 'block' }}>{aviso.fecha} · {aviso.referencia}</small>
+    <span className="badge warning">Seguimiento del reintegro</span>
+    <small className="muted" style={{ display: 'block' }}>{aviso.fecha || aviso.registradoEn.slice(0, 10)}</small>
     {aviso.soportes.map((soporte) => <button type="button" key={soporte.path} className="btn btn-xs btn-ghost"
       disabled={cargando} onClick={() => void ver(soporte)}>Ver {soporte.nombre}</button>)}
     {error && <p role="alert">{error}</p>}
@@ -56,7 +61,7 @@ export function RegistrarAvisoReintegroProveedor({
   onSaved: (aviso: AvisoReintegroProveedor) => void;
 }) {
   const [fecha, setFecha] = useState(fechaLocal);
-  const [referencia, setReferencia] = useState('');
+  const [recibido, setRecibido] = useState(true);
   const [archivos, setArchivos] = useState<File[]>([]);
   const [guardando, setGuardando] = useState(false);
   const guardadoEnCurso = useRef(false);
@@ -64,8 +69,8 @@ export function RegistrarAvisoReintegroProveedor({
 
   async function guardar() {
     if (guardadoEnCurso.current) return;
-    if (!fecha || !referencia.trim()) { setError('Indica la fecha y la referencia del proveedor.'); return; }
-    if (archivos.some((archivo) => !tipos.has(archivo.type))) {
+    if (recibido && !fecha) { setError('Indica la fecha de recepción.'); return; }
+    if (recibido && archivos.some((archivo) => !tipos.has(archivo.type))) {
       setError('Adjunta imágenes PNG, JPG, WEBP, GIF o un PDF.');
       return;
     }
@@ -75,14 +80,14 @@ export function RegistrarAvisoReintegroProveedor({
     const soportes: SoporteAviso[] = [];
     const almacenamiento = supabase.storage.from(BUCKET);
     try {
-      for (const archivo of archivos) {
+      for (const archivo of recibido ? archivos : []) {
         const path = id + '/' + crypto.randomUUID();
         const { error: errorCarga } = await almacenamiento.upload(path, archivo, { contentType: archivo.type });
         if (errorCarga) throw new Error(errorCarga.message);
         soportes.push({ path, nombre: archivo.name.slice(0, 240), tipo: archivo.type });
       }
-      const { data, error: errorGuardado } = await supabase.rpc('compras_aviso_reintegro_proveedor', {
-        p_id: id, p_fecha: fecha, p_referencia: referencia, p_soportes: soportes,
+      const { data, error: errorGuardado } = await supabase.rpc('registrar_seguimiento_reintegro_proveedor', {
+        p_id: id, p_recibido: recibido, p_fecha: recibido ? fecha : null, p_soportes: soportes,
       });
       if (errorGuardado || !data) throw new Error(errorGuardado?.message ?? 'No se confirmó el aviso.');
       onSaved(data as AvisoReintegroProveedor);
@@ -97,25 +102,28 @@ export function RegistrarAvisoReintegroProveedor({
     }
   }
 
-  return <Modal title="Registrar reintegro informado por el proveedor" onClose={() => { if (!guardando) onClose(); }}
+  return <Modal title="Registrar recepción del reintegro" onClose={() => { if (!guardando) onClose(); }}
     footer={<>
       <button type="button" className="btn btn-ghost" disabled={guardando} onClick={onClose}>Cancelar</button>
       <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void guardar()}>
-        {guardando ? 'Guardando…' : 'Registrar aviso'}
+        {guardando ? 'Guardando…' : 'Guardar estado'}
       </button>
     </>}>
     <p><strong>{proveedor}</strong> · {monto} por reintegrar</p>
     <p className="muted">Tesorería confirmará el importe efectivamente recibido en caja o banco.</p>
     <fieldset disabled={guardando} style={{ border: 0, margin: 0, padding: 0 }}>
       <div className="form-grid">
-        <label className="form-row">Fecha del reintegro
+        <label className="form-row">¿Se recibió el reintegro?
+          <select className="input" value={recibido ? 'si' : 'no'} onChange={(e) => setRecibido(e.target.value === 'si')}>
+            <option value="si">Sí, recibido</option>
+            <option value="no">No recibido</option>
+          </select>
+        </label>
+        {recibido && <label className="form-row">Fecha de recepción
           <input className="input" type="date" value={fecha} max={fechaLocal()} onChange={(e) => setFecha(e.target.value)} />
-        </label>
-        <label className="form-row">Referencia bancaria o recibo
-          <input className="input" value={referencia} maxLength={160} onChange={(e) => setReferencia(e.target.value)} />
-        </label>
+        </label>}
       </div>
-      <SoportesReintegro archivos={archivos} onChange={setArchivos} />
+      {recibido && <SoportesReintegro archivos={archivos} onChange={setArchivos} />}
     </fieldset>
     {error && <p role="alert">{error}</p>}
   </Modal>;
