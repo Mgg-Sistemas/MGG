@@ -513,6 +513,7 @@ export function PedidosPage() {
   const [reintegrosCount, setReintegrosCount] = useState(0);
   const [excedentesCount, setExcedentesCount] = useState(0);
   const [cotizarPendCount, setCotizarPendCount] = useState(0);
+  const [tablaIslrServiciosOpen, setTablaIslrServiciosOpen] = useState(false);
   const [reporteReintegrosOpen, setReporteReintegrosOpen] = useState(false);
   const [reporteMoldeableOpen, setReporteMoldeableOpen] = useState(false);
   const [cierreOpen, setCierreOpen] = useState(false);
@@ -861,6 +862,11 @@ export function PedidosPage() {
           </p>
         </div>
         <div className="actions compras-acciones-cabecera">
+          {!soloSolicitud && (scope === 'servicio' || scope === 'servicio_directo') && (
+            <button type="button" className="btn btn-ghost" onClick={() => setTablaIslrServiciosOpen(true)}>
+              Tabla ISLR
+            </button>
+          )}
           {!soloSolicitud && <>
             <ReintegrosProveedor verImpuestos canWrite={canManageProcurement} ocultarBoton abrirTrigger={abrirReintegrosKey} onCount={setReintegrosCount} />
             <ExcedentesRecepcion ocultarBoton abrirTrigger={abrirExcedentesKey} onCount={setExcedentesCount} />
@@ -1255,6 +1261,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
+      {tablaIslrServiciosOpen && <TablaIslrModal valorUt={0} onClose={() => setTablaIslrServiciosOpen(false)} />}
       {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras onClose={() => setReporteReintegrosOpen(false)} />}
       {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
@@ -4086,7 +4093,7 @@ function OrdenDetailModal({
         <div className="k">Código</div>
         <div className="v mono">{o.codigo}</div>
       </div>
-      {canManageProcurement && tieneServiciosIslr(o) && o.oc_codigo && (
+      {canManageProcurement && (o.clase === 'servicio' || tieneServiciosIslr(o)) && o.oc_codigo && (
         <div className="detail-row">
           <div className="k">Retención de ISLR</div>
           <div className="v">
