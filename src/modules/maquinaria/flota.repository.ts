@@ -91,6 +91,14 @@ export interface OrdenServicio {
   kilometraje: number | null;
   solicitud_salida_id: string | null;
   orden_compra_id: string | null;
+  finalidad_servicio_compras?: string | null;
+  notas_servicio_compras?: string | null;
+  detalle_servicio_compras?: {
+    parte?: string | null;
+    descripcion: string;
+    cantidad?: number | null;
+    unidad?: string | null;
+  }[] | null;
   estado_equipo_previo: string | null;
   nota_cierre: string | null;
   created_by: string | null;
