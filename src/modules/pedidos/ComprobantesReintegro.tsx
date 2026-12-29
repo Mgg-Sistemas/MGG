@@ -72,5 +72,10 @@ export function ComprobantesReintegro({ id, ordenId, archivos, canUpload, onSave
       {seleccion.length > 0 && <button className="btn btn-primary" disabled={saving} onClick={() => void guardar()}>{saving ? 'Cargando…' : `Guardar comprobante (${seleccion.length} archivos)`}</button>}
     </>}
     {error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
+    {vista && <Modal title={vista.archivo.nombre} onClose={() => setVista(null)}>
+      {vista.archivo.tipo === 'pdf'
+        ? <iframe title={vista.archivo.nombre} src={vista.url} style={{ width: '100%', minHeight: '60vh', border: 0 }} />
+        : <img alt={vista.archivo.nombre} src={vista.url} style={{ maxWidth: '100%', maxHeight: '70vh' }} />}
+    </Modal>}
   </section>;
 }
