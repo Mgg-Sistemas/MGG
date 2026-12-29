@@ -71,7 +71,7 @@ export function PendientesCotizar({ origenId, compacto = false, ocultarBoton = f
   return <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
     {!ocultarBoton && <button className={compacto ? "badge warning" : "btn btn-ghost"} style={compacto ? { cursor: 'pointer' } : undefined} onClick={(e) => { e.stopPropagation(); setOpen(true); }} onKeyDown={(e) => e.stopPropagation()}>
       {compacto ? 'Cotizar pendientes' : 'Pendientes de cotizar'}{!loading && !error ? ' (' + cantidad + ' productos)' : ''}
-    </button>
+    </button>}
     {open && <Modal title="Pendientes de cotizar" onClose={() => setOpen(false)}>
       <div className="compras-panel">
       <p className="muted">Solo productos no comprados o no recibidos de una OC. Abre una solicitud para cargar las ofertas.</p>
