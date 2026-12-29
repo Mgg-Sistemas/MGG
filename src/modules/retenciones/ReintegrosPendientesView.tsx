@@ -1,3 +1,4 @@
+import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 /* ============================================================
@@ -69,6 +70,7 @@ export interface ReintegrosPendientesViewProps {
   puedeRegistrarRecepcion?: boolean;
   todasEmpresas?: boolean;
   desdeCompras?: boolean;
+  soloValidados?: boolean;
   estadoInicial?: EstadoReintegro | 'todas';
 }
 
@@ -89,6 +91,7 @@ export function ReintegrosPendientesView({
   empresaId,
   empresaNombre,
   desdeCompras = false,
+  soloValidados = false,
   canWrite,
   tesoreria = false, puedeRegistrarRecepcion = false,
   todasEmpresas = false,
@@ -105,6 +108,7 @@ export function ReintegrosPendientesView({
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
   const [cobroItem, setCobroItem] = useState<ReintegroItemFila | null>(null);
   const [errorCarga, setErrorCarga] = useState('');
+  const [exportandoHistorico, setExportandoHistorico] = useState(false);
   const esPrincipal = !empresaId || esIdEmpresaPrincipal(empresaId) || esEmpresaPrincipal({ id: empresaId });
 
   const cargarDatos = useCallback(async (migrar = false) => {
@@ -123,14 +127,15 @@ export function ReintegrosPendientesView({
         }
       }
       const registros = desdeCompras ? await listarReintegrosFiscalesDesdeCompras() : await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
-      setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || esReintegroPendienteConSaldo(r))
+      setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || (esReintegroPendienteConSaldo(r)
+        && (!soloValidados || (r.avisoCompras && r.avisoCompras.recibido !== false))))
         .map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
     } catch (e) {
       setErrorCarga(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de la base.');
     } finally {
       setCargando(false);
     }
-  }, [empresaId, todasEmpresas, canWrite, tesoreria, desdeCompras]);
+  }, [empresaId, todasEmpresas, canWrite, tesoreria, desdeCompras, soloValidados]);
 
   useEffect(() => { void cargarDatos(true); }, [cargarDatos]);
   useRealtime([TABLA_REINTEGROS_RETENCIONES], () => { void cargarDatos(); });
@@ -189,6 +194,35 @@ export function ReintegrosPendientesView({
       promedioDias,
     };
   }, [filtradas]);
+
+  async function exportarHistorico() {
+    setExportandoHistorico(true);
+    try {
+      const { abrirPdfReintegros } = await import('./reintegrosProveedoresPdf');
+      const total = bs(filtradas.reduce((suma, fila) => suma + fila.montoBs, 0));
+      const hoy = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Caracas' }).format(new Date());
+      await abrirPdfReintegros({
+        tabla: {
+          encabezados: ['OC / SV', 'Comprobante', 'Proveedor', 'RIF / CI', 'Factura', 'Emisión', 'Ingreso', 'Monto', 'Estatus'],
+          filas: filtradas.map((fila) => [
+            fila.codigoOc || '—', fila.numeroComprobante || '—', fila.proveedor, fila.proveedorRif || '—',
+            fila.facturas.join(', ') || '—', fila.fechaEmision || '—', fila.fechaReintegro || '—',
+            bs(fila.montoBs), 'Reintegrado',
+          ]),
+          numeros: [], totales: [],
+        },
+        titulo: `Histórico de reintegros · ${empresaNombre || EMPRESA_NOMBRE}`,
+        subtitulo: [`${filtradas.length} registro(s)`, desde && `Desde ${desde}`, hasta && `Hasta ${hasta}`, busqueda.trim()].filter(Boolean).join(' · '),
+        archivo: `historico-de-reintegros-${hoy}.pdf`,
+        idxStatus: 8,
+        totales: { cantidad: filtradas.length, pendiente: 0, reintegrada: filtradas.length, total, saldoPendiente: bs(0), saldoReintegrado: total },
+      });
+    } catch {
+      toast('No se pudo generar el PDF del histórico.', 'error');
+    } finally {
+      setExportandoHistorico(false);
+    }
+  }
 
   return (
     <div style={{ display: 'grid', gap: '1rem' }}>
@@ -319,7 +353,7 @@ export function ReintegrosPendientesView({
               className={filtroEstado === 'reintegrado' ? 'active' : ''}
               onClick={() => setFiltroEstado('reintegrado')}
             >
-              Reintegrados ({kpis.reintegradasCount})
+              Histórico de reintegrados ({kpis.reintegradasCount})
             </button>
             <button
               type="button"
@@ -402,6 +436,12 @@ export function ReintegrosPendientesView({
       </div>
 
       {/* ── Tabla de Reintegros ── */}
+      {filtroEstado === 'reintegrado' && !cargando && <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '.75rem' }}>
+        <button type="button" className="btn btn-primary" onClick={() => void exportarHistorico()} disabled={exportandoHistorico || !!errorCarga}>
+          {exportandoHistorico ? 'Generando PDF…' : 'PDF del histórico'}
+        </button>
+      </div>}
+
       {cargando ? (
         <div className="card text-center" style={{ padding: '2.5rem' }}>
           <CargaModulo tipo="tabla" etiqueta={"Consultando reintegros de retenciones post-pago…"} />

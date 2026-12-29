@@ -33,7 +33,7 @@ interface DatosFiscales {
 
 const estados = [
   { valor: 'Pendiente', etiqueta: 'Pendientes' },
-  { valor: 'Reintegrado', etiqueta: 'Reintegrados' },
+  { valor: 'Reintegrado', etiqueta: 'Histórico de reintegrados' },
   { valor: 'Histórico por verificar', etiqueta: 'Históricos por verificar' },
   { valor: '', etiqueta: 'Todos' },
 ];
@@ -86,7 +86,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   const origen = soloImpuestos ? 'Retenciones' : origenFiltro;
   const titulo = soloImpuestos ? 'Reintegros de impuestos' : 'Reintegros por proveedores';
   const [cruce, setCruce] = useState('');
-  const [estado, setEstado] = useState(soloImpuestos ? 'Pendiente' : '');
+  const [estado, setEstado] = useState('Pendiente');
   const [registro, setRegistro] = useState<Fila | null>(null);
   const [resultadoFiscal, setResultadoFiscal] = useState<{ filas: Fila[]; datos?: Record<string, DatosFiscales>; error?: true }>();
   const [cobro, setCobro] = useState<Fila | null>(null);
@@ -209,7 +209,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
 
   const botonPdf = (
     <button type="button" className="btn btn-primary" onClick={exportar} disabled={!rangoValido || preparando || !actual?.filas || exportando || Boolean(fiscal?.error && (desde || hasta))}>
-      {exportando ? 'Generando PDF…' : 'PDF'}
+      {exportando ? 'Generando PDF…' : estado === 'Reintegrado' ? 'PDF del histórico' : 'PDF'}
     </button>
   );
 
