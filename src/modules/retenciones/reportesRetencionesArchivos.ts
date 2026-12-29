@@ -14,6 +14,7 @@ import { armarCsv, formatoMonto, type Rango, type TablaReporte, type Totales } f
 
 export interface CabeceraReporte {
   titulo: string;
+  empresa?: string;
   rango: Rango;
   /** Una línea con los filtros aplicados. */
   filtros: string;
@@ -114,7 +115,7 @@ export async function reportePdf(t: TablaReporte, c: CabeceraReporte, configEmpr
   // Multi-empresa: la empresa actual encabeza el PDF si viene; si no, la global (como hoy).
   const [{ jsPDF }, { default: autoTable }, { loadLogoPdfDataUrl, dibujarLogoPdf }, config] = await Promise.all([
     import('jspdf'), import('jspdf-autotable'), import('@/shared/lib/pdfLogo'),
-    configEmpresa ? Promise.resolve(configEmpresa) : getConfigRetencion().catch(() => null),
+    c.empresa || configEmpresa ? Promise.resolve(configEmpresa) : getConfigRetencion().catch(() => null),
   ]);
   const logo = await loadLogoPdfDataUrl().catch(() => null);
   const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: c.orientacion === 'vertical' ? 'portrait' : 'landscape' });
@@ -126,7 +127,7 @@ export async function reportePdf(t: TablaReporte, c: CabeceraReporte, configEmpr
   doc.setTextColor(255, 138, 0); doc.setFont('helvetica', 'bold'); doc.setFontSize(13);
   doc.text(textoPdf(c.titulo.toUpperCase()), W / 2, y + 12, { align: 'center' });
   doc.setTextColor(40, 40, 40); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
-  const empresa = config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Mineral Group Guayana';
+  const empresa = c.empresa ?? (config ? `${razonSocialAgente(config)}${config.rif ? ` · RIF ${config.rif}` : ''}` : 'Mineral Group Guayana');
   doc.text(textoPdf(empresa), W / 2, y + 25, { align: 'center' });
   doc.text(textoPdf(`Del ${fechaPdf(c.rango.desde)} al ${fechaPdf(c.rango.hasta)} · ${c.registros} registro(s)`), W / 2, y + 36, { align: 'center' });
   doc.setFontSize(7.5); doc.setTextColor(100, 100, 100);

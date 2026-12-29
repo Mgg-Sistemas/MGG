@@ -161,6 +161,7 @@ import { previewFileUrl } from '@/shared/lib/reportPreview';
 import { textoDeError } from '@/shared/lib/errores';
 import { cargarHistorialNombres, nombreEnFecha, type CambioNombre, type PersonasMap } from '@/shared/lib/personas';
 import { PendientesPorPagarModal } from './PendientesPorPagarModal';
+import { ReporteReintegrosCompras } from '@/modules/retenciones/ReporteReintegrosCompras';
 import { ReporteComprasModal } from './ReporteComprasModal';
 import { ExportarComprasModal } from './ExportarComprasModal';
 import { CierreDiarioModal } from './CierreDiarioModal';
@@ -492,6 +493,7 @@ export function PedidosPage() {
   // las CUENTAS A CRÉDITO. El modal lee en vivo (realtime) y adentro genera el PDF.
   const [porPagarOpen, setPorPagarOpen] = useState(false);
   const [reporteOpen, setReporteOpen] = useState(false);
+  const [reporteReintegrosOpen, setReporteReintegrosOpen] = useState(false);
   const [reporteMoldeableOpen, setReporteMoldeableOpen] = useState(false);
   const [cierreOpen, setCierreOpen] = useState(false);
 
@@ -848,6 +850,7 @@ export function PedidosPage() {
               alinear="right"
               variant="outline"
               items={[
+                ...(!soloSolicitud ? [{ id: 'reintegros', label: 'Reintegros por proveedores', icon: '↩', onClick: () => setReporteReintegrosOpen(true) }] : []),
                 { id: 'hist', label: 'Histórico', icon: '⌕', onClick: () => navigate('/app/pedidos/historico') },
                 { id: 'moldeable', label: 'Reporte dinámico', icon: '📄', onClick: () => setReporteMoldeableOpen(true) },
               ]}
@@ -1224,6 +1227,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
+      {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras onClose={() => setReporteReintegrosOpen(false)} />}
       {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
 
