@@ -353,6 +353,8 @@ export interface DatosDirectoExtra {
   proveedorRif?: string | null;
   moneda: 'Bs' | 'USD';
   total: number;
+  actor?: string | null;
+  actorNombre?: string | null;
 }
 
 /** Carga datos de compras directas y servicios directos referenciados por archivos de factura. */
@@ -363,10 +365,10 @@ export async function cargarDatosDirectosPorIds(facturas: FacturaDeOrigen[]): Pr
 
   const [cdRes, sdRes] = await Promise.all([
     cdIds.length > 0
-      ? supabase.from('compras_directas').select('id, codigo, proveedor_id, proveedor_nombre, moneda, gasto').in('id', cdIds)
+      ? supabase.from('compras_directas').select('id, codigo, proveedor_id, proveedor_nombre, moneda, gasto, actor, actor_name').in('id', cdIds)
       : Promise.resolve({ data: [] }),
     sdIds.length > 0
-      ? supabase.from('servicios_directos').select('id, codigo, proveedor_id, proveedor_nombre, moneda, gasto').in('id', sdIds)
+      ? supabase.from('servicios_directos').select('id, codigo, proveedor_id, proveedor_nombre, moneda, gasto, actor, actor_name').in('id', sdIds)
       : Promise.resolve({ data: [] }),
   ]);
 
@@ -378,6 +380,8 @@ export async function cargarDatosDirectosPorIds(facturas: FacturaDeOrigen[]): Pr
       proveedorNombre: texto(r.proveedor_nombre) || 'Proveedor compra directa',
       moneda: r.moneda === 'Bs' ? 'Bs' : 'USD',
       total: Number(r.gasto) || 0,
+      actor: texto(r.actor),
+      actorNombre: texto(r.actor_name),
     });
   }
 
@@ -389,6 +393,8 @@ export async function cargarDatosDirectosPorIds(facturas: FacturaDeOrigen[]): Pr
       proveedorNombre: texto(r.proveedor_nombre) || 'Proveedor servicio directo',
       moneda: r.moneda === 'Bs' ? 'Bs' : 'USD',
       total: Number(r.gasto) || 0,
+      actor: texto(r.actor),
+      actorNombre: texto(r.actor_name),
     });
   }
 

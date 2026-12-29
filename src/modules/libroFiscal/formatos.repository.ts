@@ -62,6 +62,7 @@ const ALIAS_CAMPO_MGG: Record<string, string[]> = {
   factura: ['factura', 'factura_numero', 'nro_factura', 'numero_factura'],
   fecha: ['fecha', 'factura_fecha', 'fecha_factura', 'fecha_documento'],
   control: ['control', 'factura_control', 'nro_control', 'numero_control'],
+  concepto_codigo: ['concepto_codigo', 'concepto_codigo_seniat'],
   concepto: ['concepto', 'concepto_nombre', 'concepto_literal'],
   total_factura: ['total_factura', 'monto_total_documento', 'factura_total', 'monto_total'],
   base: ['base', 'base_imponible'],
@@ -91,6 +92,7 @@ const MGG_A_CANONICO: Record<string, string> = {
   factura_control: 'control',
   nro_control: 'control',
   numero_control: 'control',
+  concepto_codigo_seniat: 'concepto_codigo',
   concepto_nombre: 'concepto',
   concepto_literal: 'concepto',
   monto_total_documento: 'total_factura',
@@ -117,7 +119,7 @@ function normalizarCampoDesdeBd(campo: string, impuestoNorm: string | null, tien
     const rot = (rotulo ?? '').toUpperCase();
     if (rot.includes('SIN DERECHO')) return 'sin_derecho';
     if (rot.includes('EXENTO') || tieneSinDerecho) return 'exento';
-    return 'sin_derecho';
+    return 'exento';
   }
   if (campo === 'impuesto' && impuestoNorm === 'IVA') return 'iva';
   return MGG_A_CANONICO[campo] ?? campo;

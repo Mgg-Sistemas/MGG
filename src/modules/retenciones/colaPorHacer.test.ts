@@ -421,6 +421,38 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       expect(cola.find((i) => i.id === 'orden-oc-almacen')?.archivoBucket).toBe('compras-oc');
       expect(cola.find((i) => i.id === 'orden-oc-historica-path')?.archivoBucket).toBe('compras-oc');
     });
+
+    it('propaga analistaRaw desde directosExtra (actorNombre o actor) al desglosar', () => {
+      const fcCompra = mockFacturaOrigen('cd-ana', {
+        adjuntoId: 'adj-cd-ana',
+        modulo: 'compra' as any,
+        origen: { tipo: 'compra_directa', id: 'cd-ana' },
+      });
+      const fcServ = mockFacturaOrigen('sd-ana', {
+        adjuntoId: 'adj-sd-ana',
+        modulo: 'servicio' as any,
+        origen: { tipo: 'servicio_directo', id: 'sd-ana' },
+      });
+      const directosExtra = new Map([
+        ['cd-ana', { id: 'cd-ana', codigo: 'CD-9', proveedorNombre: 'Prov CD', moneda: 'USD' as const, total: 50, actor: 'comprasanalista9@gmail.com', actorNombre: 'KELVIN PEÑA' }],
+        ['sd-ana', { id: 'sd-ana', codigo: 'SD-9', proveedorNombre: 'Prov SD', moneda: 'USD' as const, total: 80, actor: 'asistentecomprasgt2@gmail.com', actorNombre: null }],
+      ]);
+
+      const cola = construirColaPorHacer({
+        empresaId: 'empresa-mgg',
+        esGt: true,
+        facturasBuzon: [],
+        facturasCompras: [fcCompra, fcServ],
+        pendientesOrdenes: [],
+        directosExtra,
+        registradas: registradasVacias,
+        practica: practicaDefecto,
+      });
+
+      const { comprasYServicios } = desglosarColaParaRegistro(cola, directosExtra);
+      expect(comprasYServicios.find((x) => x.docId === 'cd-ana')?.analistaRaw).toBe('KELVIN PEÑA');
+      expect(comprasYServicios.find((x) => x.docId === 'sd-ana')?.analistaRaw).toBe('asistentecomprasgt2@gmail.com');
+    });
   });
 });
 

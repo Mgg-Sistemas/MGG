@@ -14,7 +14,7 @@ export function retencionDeMuestra(tipo: TipoImpuesto, hoy: string): RetencionPr
     fechaEntrega: hoy,
     operacionNumero: 1, tipoDocumento: 'factura', facturaTotal: tipo === 'iva' ? 1160 : 1000, exento: 0,
     sinDerechoCreditoIva: tipo === 'iva' ? 0 : null,
-    conceptoId: null, conceptoNombre: tipo === 'islr' ? 'Honorarios profesionales' : null,
+    conceptoId: null, conceptoCodigo: tipo === 'islr' ? '055' : null, conceptoNombre: tipo === 'islr' ? 'Honorarios profesionales' : null,
     moneda: 'Bs', tasa: null, baseImponible: 1000, alicuota: tipo === 'iva' ? 16 : 0, impuesto: tipo === 'iva' ? 160 : 0,
     impuestoCausado: tipo === 'iva' ? 160 : tipo === 'islr' ? 20 : 0,
     porcentaje: tipo === 'iva' ? 75 : 2, sustraendo: 0, montoRetenido: tipo === 'iva' ? 120 : 20, baseBs: 1000, montoBs: tipo === 'iva' ? 120 : 20,
