@@ -127,14 +127,10 @@ export async function listProveedoresActivos(): Promise<Proveedor[]> {
 export async function listProveedores(): Promise<Proveedor[]> {
   // Cacheada (SWR): dato de referencia usado en varios módulos. Realtime la
   // invalida ante cualquier cambio en `proveedores`.
-  return cachedQuery('proveedores:all', async () => {
-    const { data, error } = await supabase
-      .from('proveedores')
-      .select('*')
-      .order('razon_social', { ascending: true });
-    if (error) throw new Error(textoDeError(error, 'Error en la operación de órdenes de compra.'));
-    return (data ?? []) as Proveedor[];
-  }, { tables: ['proveedores'], ttl: 30_000 });
+  return cachedQuery('proveedores:all', () => todasLasFilas<Proveedor>((desde, hasta) =>
+    supabase.from('proveedores').select('*')
+      .order('razon_social', { ascending: true }).order('id')
+      .range(desde, hasta), PAGINA_SUPABASE), { tables: ['proveedores'], ttl: 30_000 });
 }
 
 /**
