@@ -1,9 +1,11 @@
+import type { AvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { CLAVE_LOCAL_REINTEGROS, CLAVE_REINTEGROS_MANUALES, type ReintegroManual, type ReintegroPersistido } from './reintegrosLocales';
 import { ID_EMPRESA_PRINCIPAL } from './empresaActual';
 import { leerMonto } from '@/modules/libroFiscal/validarCarga';
 
 export type EstadoReintegro = 'esperando_reintegro' | 'reintegrado' | 'por_verificar';
 export interface ReintegroRetencion extends Omit<ReintegroManual, 'estado'> {
+  avisoCompras?: AvisoReintegroProveedor | null;
   documentoId?: string | null;
   estado: EstadoReintegro;
   clave?: string;

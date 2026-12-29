@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { supabase } from '@/shared/lib/supabase';
+import { Modal } from '@/shared/ui/Modal';
+import { SoportesReintegro } from './SoportesReintegro';
+
+const BUCKET = 'avisos-reintegro-proveedor';
+const fechaLocal = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Caracas' }).format(new Date());
+const tipos = new Set(['application/pdf', 'image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
+interface SoporteAviso { path: string; nombre: string; tipo: string }
+
+export interface AvisoReintegroProveedor {
+  fecha: string;
+  referencia: string;
+  registradoEn: string;
+  soportes: SoporteAviso[];
+}
+
+export function VerAvisoReintegroProveedor({ aviso }: { aviso: AvisoReintegroProveedor }) {
+  const [vista, setVista] = useState<{ url: string; soporte: SoporteAviso } | null>(null);
+  const [error, setError] = useState('');
+  const [cargando, setCargando] = useState(false);
+
+  async function ver(soporte: SoporteAviso) {
+    setCargando(true);
+    setError('');
+    try {
+      const { data, error: errorUrl } = await supabase.storage.from(BUCKET).createSignedUrl(soporte.path, 300);
+      if (errorUrl || !data?.signedUrl) throw errorUrl;
+      setVista({ url: data.signedUrl, soporte });
+    } catch {
+      setError('No se pudo abrir el soporte.');
+    } finally {
+      setCargando(false);
+    }
+  }
+
+  return <div>
+    <span className="badge warning">Aviso de Compras</span>
+    <small className="muted" style={{ display: 'block' }}>{aviso.fecha} · {aviso.referencia}</small>
+    {aviso.soportes.map((soporte) => <button type="button" key={soporte.path} className="btn btn-xs btn-ghost"
+      disabled={cargando} onClick={() => void ver(soporte)}>Ver {soporte.nombre}</button>)}
+    {error && <p role="alert">{error}</p>}
+    {vista && <Modal title={vista.soporte.nombre} onClose={() => setVista(null)}>
+      {vista.soporte.tipo === 'application/pdf'
+        ? <iframe src={vista.url} title={vista.soporte.nombre} style={{ width: '100%', minHeight: '60vh', border: 0 }} />
+        : <img src={vista.url} alt={vista.soporte.nombre} style={{ maxWidth: '100%', maxHeight: '70vh' }} />}
+    </Modal>}
+  </div>;
+}
+
+export function RegistrarAvisoReintegroProveedor({
+  id, proveedor, monto, onClose, onSaved,
+}: {
+  id: string; proveedor: string; monto: string; onClose: () => void;
+  onSaved: (aviso: AvisoReintegroProveedor) => void;
+}) {
+  const [fecha, setFecha] = useState(fechaLocal);
+  const [referencia, setReferencia] = useState('');
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState('');
+
+  async function guardar() {
+    if (!fecha || !referencia.trim()) { setError('Indica la fecha y la referencia del proveedor.'); return; }
+    if (archivos.some((archivo) => !tipos.has(archivo.type))) {
+      setError('Adjunta imágenes PNG, JPG, WEBP, GIF o un PDF.');
+      return;
+    }
+    setGuardando(true);
+    setError('');
+    const soportes: SoporteAviso[] = [];
+    const almacenamiento = supabase.storage.from(BUCKET);
+    try {
+      for (const archivo of archivos) {
+        const path = id + '/' + crypto.randomUUID();
+        const { error: errorCarga } = await almacenamiento.upload(path, archivo, { contentType: archivo.type });
+        if (errorCarga) throw new Error(errorCarga.message);
+        soportes.push({ path, nombre: archivo.name.slice(0, 240), tipo: archivo.type });
+      }
+      const { data, error: errorGuardado } = await supabase.rpc('compras_aviso_reintegro_proveedor', {
+        p_id: id, p_fecha: fecha, p_referencia: referencia, p_soportes: soportes,
+      });
+      if (errorGuardado || !data) throw new Error(errorGuardado?.message ?? 'No se confirmó el aviso.');
+      onSaved(data as AvisoReintegroProveedor);
+    } catch (err) {
+      if (soportes.length) void almacenamiento.remove(soportes.map((s) => s.path));
+      setError(err instanceof Error ? err.message : 'No se pudo registrar el aviso.');
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return <Modal title="Registrar reintegro informado por el proveedor" onClose={() => { if (!guardando) onClose(); }}
+    footer={<>
+      <button type="button" className="btn btn-ghost" disabled={guardando} onClick={onClose}>Cancelar</button>
+      <button type="button" className="btn btn-primary" disabled={guardando} onClick={() => void guardar()}>
+        {guardando ? 'Guardando…' : 'Registrar aviso'}
+      </button>
+    </>}>
+    <p><strong>{proveedor}</strong> · {monto} por reintegrar</p>
+    <p className="muted">Tesorería confirmará el importe efectivamente recibido en caja o banco.</p>
+    <fieldset disabled={guardando} style={{ border: 0, margin: 0, padding: 0 }}>
+      <div className="form-grid">
+        <label className="form-row">Fecha del reintegro
+          <input className="input" type="date" value={fecha} max={fechaLocal()} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label className="form-row">Referencia bancaria o recibo
+          <input className="input" value={referencia} maxLength={160} onChange={(e) => setReferencia(e.target.value)} />
+        </label>
+      </div>
+      <SoportesReintegro archivos={archivos} onChange={setArchivos} />
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+  </Modal>;
+}

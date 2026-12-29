@@ -265,7 +265,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       {!tesoreria && canWrite && <button className="btn btn-ghost" aria-pressed={vista === 'nuevo'} onClick={() => setVista('nuevo')}>+ Solicitar reintegro</button>}
       {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Impuestos</button>}
     </nav>
-    {vista === 'impuestos' && <ReporteReintegrosCompras soloImpuestos />}
+    {vista === 'impuestos' && <ReporteReintegrosCompras soloImpuestos puedeRegistrar={canWrite} />}
     {vista !== 'nuevo' && vista !== 'impuestos' && <div className="compras-barra">
       <input className="input" aria-label="Buscar OC o producto" placeholder="Buscar OC, producto o referencia…" value={filtro} onChange={e => { setFiltro(e.target.value); setPagina(1); }} />
       {vista === 'reintegros' && <select className="input" aria-label="Estado del reintegro" value={estadoFiltro} onChange={e => { setEstadoFiltro(e.target.value); setPagina(1); }}>

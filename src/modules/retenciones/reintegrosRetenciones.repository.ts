@@ -1,3 +1,4 @@
+import type { AvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import type { SoporteReintegro } from './reintegrosRetenciones';
 import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
@@ -26,7 +27,7 @@ type Fila = {
   cuenta: string | null;
   referencia: string | null;
   comprobante_path: string | null; soportes?: SoporteReintegro[];
-  fecha_reintegro: string | null;
+  aviso_compras?: AvisoReintegroProveedor | null; fecha_reintegro: string | null;
 };
 
 function esObjetoBdFaltante(err: unknown): boolean {
@@ -60,7 +61,7 @@ function desdeFila(r: Fila): ReintegroRetencion {
     cajaId: r.caja_id,
     cuenta: r.cuenta,
     referencia: r.referencia ?? r.datos.referencia,
-    comprobantePath: r.comprobante_path, soportes: r.soportes ?? [],
+    comprobantePath: r.comprobante_path, soportes: r.soportes ?? [], avisoCompras: r.aviso_compras,
     fechaReintegro: r.fecha_reintegro ?? r.datos.fechaReintegro,
   };
 }

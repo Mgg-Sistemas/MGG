@@ -4,6 +4,7 @@ import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
+import { RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 
 interface Fila {
@@ -44,16 +45,18 @@ function celdas(f: Fila) {
     f.moneda + ' ' + formato.format(f.monto), f.estado, f.fecha_ingreso, f.referencia, f.cruce].map((v) => v || '—');
 }
 
-export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { onClose?: () => void; soloImpuestos?: boolean }) {
+export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puedeRegistrar = false }: { onClose?: () => void; soloImpuestos?: boolean; puedeRegistrar?: boolean }) {
   const [rango, setRango] = useState(() => {
     const hasta = fechaLocal();
-    return { desde: hasta.slice(0, 7) + '-01', hasta };
+    return { desde: soloImpuestos ? hasta.slice(0, 4) + '-01-01' : hasta.slice(0, 7) + '-01', hasta };
   });
   const [origenFiltro, setOrigen] = useState('');
   const origen = soloImpuestos ? 'Retenciones' : origenFiltro;
   const titulo = soloImpuestos ? 'Reintegros de impuestos' : 'Reintegros por proveedores';
   const [cruce, setCruce] = useState('');
   const [estado, setEstado] = useState(soloImpuestos ? 'Pendiente' : '');
+  const [registro, setRegistro] = useState<Fila | null>(null);
+  const [avisos, setAvisos] = useState<Record<string, AvisoReintegroProveedor>>({});
   const [cobro, setCobro] = useState<Fila | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState<{ rango: typeof rango; filas?: Fila[]; error?: string }>();
@@ -76,6 +79,23 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
   }, [rango, rangoValido]);
 
   const actual = resultado?.rango === rango ? resultado : undefined;
+  const filasCargadas = actual?.filas;
+  useEffect(() => {
+    if (!soloImpuestos || !filasCargadas) return;
+    let vigente = true;
+    const ids = filasCargadas.filter((fila) => fila.origen === 'Retenciones').map((fila) => fila.id);
+    const cargar = async () => {
+      const nuevos: Record<string, AvisoReintegroProveedor> = {};
+      for (let desde = 0; desde < ids.length && vigente; desde += 200) {
+        const { data, error } = await supabase.rpc('compras_listar_avisos_reintegros_proveedor', { p_ids: ids.slice(desde, desde + 200) });
+        if (error) throw error;
+        for (const fila of data ?? []) nuevos[fila.id] = fila.aviso;
+      }
+      if (vigente) setAvisos((previos) => ({ ...nuevos, ...previos }));
+    };
+    void cargar().catch(() => undefined);
+    return () => { vigente = false; };
+  }, [filasCargadas, soloImpuestos]);
   const criterio = busqueda.trim().toLocaleLowerCase('es');
   const delOrigen = (actual?.filas ?? []).filter((f) => !origen || f.origen === origen);
   const pendientes = delOrigen.filter((f) => f.estado === 'Pendiente');
@@ -148,12 +168,22 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
             <table className="table" data-sin-ficha>
               <thead><tr>{columnas.map((c) => <th key={c} scope="col">{c}</th>)}{soloImpuestos && <th scope="col">Acciones</th>}</tr></thead>
               <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}{soloImpuestos && <td>
-                {f.estado === 'Pendiente' && f.proveedor && !f.fecha_ingreso && (
+                {avisos[f.id] && <VerAvisoReintegroProveedor aviso={avisos[f.id]} />}
+                {f.estado === 'Pendiente' && f.proveedor && !f.fecha_ingreso && !avisos[f.id] && (
                   <button type="button" className="btn btn-ghost" onClick={() => setCobro(f)}>💬 Cobro</button>
+                )}
+                {puedeRegistrar && f.estado === 'Pendiente' && f.moneda === 'Bs' && !f.fecha_ingreso && !avisos[f.id] && (
+                  <button type="button" className="btn btn-ghost" onClick={() => setRegistro(f)}>Registrar reintegro</button>
                 )}
               </td>}</tr>)}</tbody>
             </table>
           </div>}
+      {registro && <RegistrarAvisoReintegroProveedor
+        id={registro.id} proveedor={registro.proveedor ?? registro.codigo ?? 'Proveedor'}
+        monto={registro.moneda + ' ' + formato.format(registro.monto)}
+        onClose={() => setRegistro(null)}
+        onSaved={(aviso) => { setAvisos((previos) => ({ ...previos, [registro.id]: aviso })); setRegistro(null); }}
+      />}
       {cobro && <MensajeCobroReintegroModal onClose={() => setCobro(null)} cobro={{
         empresa: EMPRESA_NOMBRE,
         proveedor: cobro.proveedor ?? '',

@@ -1,3 +1,4 @@
+import { VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
 /* ============================================================
    MGG · Retenciones · Devoluciones Pendientes (Reintegros Post-Pago)
@@ -520,6 +521,7 @@ export function ReintegrosPendientesView({
                               Ref: <span className="mono">{item.referencia}</span>
                             </div>
                           )}
+                          {item.avisoCompras && <VerAvisoReintegroProveedor aviso={item.avisoCompras} />}
                           {item.fechaReintegro && (
                             <small className="muted">Ingreso: {item.fechaReintegro}{item.cuenta ? ` · Cuenta: ${item.cuenta}` : ''}</small>
                           )}
