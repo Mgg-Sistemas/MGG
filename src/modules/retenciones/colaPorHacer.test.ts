@@ -85,11 +85,12 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
   describe('Regla estricta: Sin archivo adjunto no hay retención', () => {
     it('excluye órdenes que no tienen archivo de factura adjunto', () => {
       const sinArchivo: RetencionItem = {
-        orden: mockOrden('oc-sin-archivo', { factura_recepcion_path: null }),
+        orden: mockOrden('oc-sin-archivo', { tipo: 'servicio', factura_recepcion_path: null }),
         proveedorNombre: 'Proveedor Sin Archivo',
       };
       const conArchivo: RetencionItem = {
         orden: mockOrden('oc-con-archivo', {
+          tipo: 'servicio',
           factura_recepcion_path: 'oc-con-archivo/factura-recepcion-f.pdf',
           factura_recepcion_nombre: 'f.pdf',
         }),
@@ -347,7 +348,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
           }),
         ],
         pendientesOrdenes: [{
-          orden: mockOrden('oc-1', { factura_recepcion_path: 'oc-1/rec.pdf', factura_recepcion_nombre: 'rec.pdf' }),
+          orden: mockOrden('oc-1', { tipo: 'servicio', factura_recepcion_path: 'oc-1/rec.pdf', factura_recepcion_nombre: 'rec.pdf' }),
           proveedorNombre: 'Proveedor OC',
         }],
         directosExtra,
@@ -372,14 +373,14 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
         facturasCompras: [],
         pendientesOrdenes: [
           {
-            orden: mockOrden('oc-almacen', {
+            orden: mockOrden('oc-almacen', { tipo: 'servicio',
               factura_recepcion_path: null,
               facturas_almacen: [{ path: 'oc-almacen/fac-alm.jpg', filename: 'fac-alm.jpg' }],
             }),
             proveedorNombre: 'Prov Almacén',
           },
           {
-            orden: mockOrden('oc-compras-path', {
+            orden: mockOrden('oc-compras-path', { tipo: 'servicio',
               factura_recepcion_path: null,
               factura_path: 'oc-compras-path/fact-final.pdf',
               factura_nombre: 'fact-final.pdf',
@@ -388,7 +389,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
             proveedorNombre: 'Prov Compras',
           },
           {
-            orden: mockOrden('oc-pago-tesoreria', {
+            orden: mockOrden('oc-pago-tesoreria', { tipo: 'servicio',
               factura_recepcion_path: null,
               factura_path: 'oc-pago-tesoreria/pago-123.pdf',
               historial: [{ evento: 'pagada', comprobante_path: 'oc-pago-tesoreria/pago-123.pdf' }] as any,
@@ -396,14 +397,14 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
             proveedorNombre: 'Prov Solo Pago Tesorería',
           },
           {
-            orden: mockOrden('oc-delivery', {
+            orden: mockOrden('oc-delivery', { tipo: 'servicio',
               factura_recepcion_path: null,
               facturas_delivery: [{ path: 'oc-delivery/foto.jpg', filename: 'foto.jpg', tipo: 'factura', quien: 'Chofer' }],
             }),
             proveedorNombre: 'Prov Delivery',
           },
           {
-            orden: mockOrden('oc-historica-path', {
+            orden: mockOrden('oc-historica-path', { tipo: 'servicio',
               factura_recepcion_path: null,
               factura_path: 'oc-historica-path/fact.pdf',
               pagada_en: '2026-10-15T12:00:00Z',

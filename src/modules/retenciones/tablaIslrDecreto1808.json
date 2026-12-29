@@ -1,0 +1,924 @@
+{
+  "unidadReferencia": 43,
+  "factor": 83.3334,
+  "conceptos": [
+    {
+      "concepto": "HONORARIOS PROFESIONALES",
+      "articulo": "9.1. a",
+      "sujetos": [
+        {
+          "codigo": "003",
+          "base": 90.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "005",
+          "base": 90.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "HONORARIOS PROFESIONALES",
+      "articulo": "9.1. b",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "002",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "004",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "HONORARIOS PROF. EN HIPÓDROMOS",
+      "articulo": "9.1.c",
+      "sujetos": [
+        {
+          "codigo": "011",
+          "base": 90.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "010",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "HONORARIOS PROF. EN CENTROS DE SALUD",
+      "articulo": "9.1.d",
+      "sujetos": [
+        {
+          "codigo": "013",
+          "base": 90.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "012",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "COMISIONES ENAJENACIÓN INMUEBLES",
+      "articulo": "9.2.a",
+      "sujetos": [
+        {
+          "codigo": "015",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "014",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "017",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "016",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "COMISIONES MERCANTILES Y OTRAS",
+      "articulo": "9.2.b",
+      "sujetos": [
+        {
+          "codigo": "019",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "018",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "021",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "020",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "INTERESES ART. 27 # 2 L.I.S.L.R.",
+      "articulo": "9.3. a",
+      "sujetos": [
+        {
+          "codigo": "022",
+          "base": 95.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "023",
+          "base": 95.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "INTERESES ART. 52 PARÁGRAFO 2° L.I.S.L.R.",
+      "articulo": "9.3.b",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "024",
+          "base": 100.0,
+          "tasa": 4.95
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "INTERESES",
+      "articulo": "9.3.c",
+      "sujetos": [
+        {
+          "codigo": "026",
+          "base": 95.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "025",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "028",
+          "base": 95.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": "027",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "AGENCIAS DE NOTICIAS INTERNACIONALES ART. 35 LISLR",
+      "articulo": "9.4",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "029",
+          "base": 15.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "FLETES Y GTOS DE TRANSP. INTERNAC. (entre Venezuela y el Exterior o viceversa). ART. 36 LISLR",
+      "articulo": "9.5",
+      "sujetos": [
+        {
+          "codigo": "030",
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "031",
+          "base": 5.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "FLETES EN EL PAIS A EMP. INTERNAC. ART. 36 LISLR",
+      "articulo": "9.5",
+      "sujetos": [
+        {
+          "codigo": "030",
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "031",
+          "base": 10.0,
+          "tasa": "TARIFAN°2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "EXHIBICIÓN DE PELÍCULAS. ART 27 # 15, y 34 LISLR",
+      "articulo": "9.6",
+      "sujetos": [
+        {
+          "codigo": "032",
+          "base": 25.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "033",
+          "base": 25.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "REGALIAS ART 27 # 16 LISLR",
+      "articulo": "9.7",
+      "sujetos": [
+        {
+          "codigo": "034",
+          "base": 90.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "035",
+          "base": 90.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "ASISTENCIA TÉCNICA ART 27 # 16 LISLR",
+      "articulo": "9.7",
+      "sujetos": [
+        {
+          "codigo": "036",
+          "base": 30.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "037",
+          "base": 30.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "SERVICIOS TECNOLÓGICOS ART 27 # 16 LISLR",
+      "articulo": "9.7",
+      "sujetos": [
+        {
+          "codigo": "038",
+          "base": 50.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "039",
+          "base": 50.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "PRIMAS DE SEGURO Y REASEG. ART. 27 #18 Y PARÁGRAFO 3° ART. 52 LISLR",
+      "articulo": "9.8",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "040",
+          "base": "30% Ing. Neto",
+          "tasa": 10.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "GANANCIAS EN JUEGOS Y APUESTAS",
+      "articulo": "9.9",
+      "sujetos": [
+        {
+          "codigo": "042",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "041",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "044",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "043",
+          "base": 100.0,
+          "tasa": 34.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "PREMIOS LOTERÍA E HIPÓDROMOS ART. 62 LISLR",
+      "articulo": "9.9",
+      "sujetos": [
+        {
+          "codigo": "046",
+          "base": 100.0,
+          "tasa": 16.0
+        },
+        {
+          "codigo": "045",
+          "base": 100.0,
+          "tasa": 16.0
+        },
+        {
+          "codigo": "048",
+          "base": 100.0,
+          "tasa": 16.0
+        },
+        {
+          "codigo": "047",
+          "base": 100.0,
+          "tasa": 16.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "PROPIETARIOS DE ANIMALES DE CARRERAS POR PREMIOS RECIBIDOS",
+      "articulo": "9.10",
+      "sujetos": [
+        {
+          "codigo": "050",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "049",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "052",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "051",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "SERVICIOS",
+      "articulo": "9.11",
+      "sujetos": [
+        {
+          "codigo": "054",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "053",
+          "base": 100.0,
+          "tasa": 1.0
+        },
+        {
+          "codigo": "056",
+          "base": 100.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": "055",
+          "base": 100.0,
+          "tasa": 2.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "ARRENDAMIENTO BIENES INMUEBLES",
+      "articulo": "9.12",
+      "sujetos": [
+        {
+          "codigo": "058",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "057",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "060",
+          "base": 100.0,
+          "tasa": "TARIFA N° 2"
+        },
+        {
+          "codigo": "059",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "ARRENDAMIENTO BIENES MUEBLES",
+      "articulo": "9.13",
+      "sujetos": [
+        {
+          "codigo": "062",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "061",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "064",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "063",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PAGOS DE TARJETAS DE CRÉDITO O CONSUMO",
+      "articulo": "9.14",
+      "sujetos": [
+        {
+          "codigo": "066",
+          "base": "**",
+          "tasa": 34.0
+        },
+        {
+          "codigo": "065",
+          "base": "**",
+          "tasa": 3.0
+        },
+        {
+          "codigo": "068",
+          "base": "**",
+          "tasa": 5.0
+        },
+        {
+          "codigo": "067",
+          "base": "**",
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "PAGO DE GASOLINA CON TARJETA DE CRÉDITO O CONSUMO",
+      "articulo": "9.14",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "069",
+          "base": "**",
+          "tasa": 1.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "070",
+          "base": "**",
+          "tasa": 1.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "FLETES Y GASTOS DE TRANSPORTE NACIONAL",
+      "articulo": "9.15",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "071",
+          "base": 100.0,
+          "tasa": 1.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "072",
+          "base": 100.0,
+          "tasa": 3.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PAGO DE EMP.DE SEGURO A CORREDORES",
+      "articulo": "9.16",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "073",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "074",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PAGO DE EMPRESAS DE SEGUROS POR REPARACIÓN DE BIENES DE SUS ASEGURADOS",
+      "articulo": "9.17",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "075",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "076",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PAGOS DE EMPRESAS DE SEGURO A CENTROS DE SALUD POR ATENCIÓN DE SUS ASEGURADOS",
+      "articulo": "9.17",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "077",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "077",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PAGOS POR ADQUISICIÓN DE FONDOS DE COMERCIO",
+      "articulo": "9.18",
+      "sujetos": [
+        {
+          "codigo": "080",
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": "079",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "082",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "081",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PUBLICIDAD Y PROPAGANDA",
+      "articulo": "9.19",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "083",
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": "085",
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": "084",
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    },
+    {
+      "concepto": "PUBLICIDAD Y PROPAGANDA EMISORAS DE RADIO",
+      "articulo": "9.19",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": null,
+          "base": null,
+          "tasa": null
+        },
+        {
+          "codigo": "086",
+          "base": 100.0,
+          "tasa": 3.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "ENRIQUECIMIENTOS POR ENEJENACIÓN DE ACCIONES EN LA BOLSA DE VALORES",
+      "articulo": "9.20",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 1.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 1.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 1.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 1.0
+        }
+      ],
+      "sustraendoPnr": false
+    },
+    {
+      "concepto": "PAGOS POR ENAJENACIÓN DE ACCIONES FUERA DE LA BOLSA DE VALORES",
+      "articulo": "9.21",
+      "sujetos": [
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 34.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 3.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 5.0
+        },
+        {
+          "codigo": null,
+          "base": 100.0,
+          "tasa": 5.0
+        }
+      ],
+      "sustraendoPnr": true
+    }
+  ]
+}

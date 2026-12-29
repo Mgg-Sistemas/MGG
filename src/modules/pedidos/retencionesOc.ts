@@ -40,6 +40,7 @@ export interface BasesRetencionOc {
   total: number;
   /** Base imponible neta (sin IVA ni renglones exentos). Base legal para ISLR (Decreto 1.808) e ISAE municipal. */
   baseImponible: number;
+  baseIslr?: number;
   /** Monto de IVA liquidado en la orden. Base legal para Retención de IVA (Providencia SNAT/2025/000054). */
   iva: number;
 }
@@ -71,6 +72,7 @@ export function baseParaTipoRetencion(tipo: TipoRetencion, bases: number | Bases
     case 'IVA':
       return Math.max(0, Number(bases.iva) || 0);
     case 'ISLR':
+      return Math.max(0, Number(bases.baseIslr ?? bases.baseImponible) || 0);
     case 'ISAE':
       return Math.max(0, Number(bases.baseImponible) || 0);
     case 'IGTF':
@@ -97,7 +99,7 @@ export function armarRetenciones(
   const out: RetencionOc[] = [];
   for (const tipo of TIPOS_RETENCION) {
     const m = marcadas[tipo];
-    if (!m) continue;
+    if (!m || (tipo === 'ISLR' && typeof bases !== 'number' && bases.baseIslr === 0)) continue;
     const base = baseParaTipoRetencion(tipo, bases);
     const monto = montoRetencion(m.modo, m.valor, base);
     if (monto > 0) out.push({ tipo, modo: m.modo, valor: Number(m.valor) || 0, monto, ...(m.moneda_pago === 'Bs' ? { moneda_pago: 'Bs' as const } : {}) });

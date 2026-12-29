@@ -1,3 +1,6 @@
+import { TablaIslrModal } from '@/modules/retenciones/TablaIslrModal';
+import { leerIslrFiscalParaPago } from '@/modules/retenciones/islrFiscalParaPago';
+import { baseIslrDeServicios, tieneServiciosIslr } from '@/modules/retenciones/baseIslrServicios';
   import { AnticipoPagoBloque } from './AnticipoPagoBloque';
 import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
@@ -1941,6 +1944,7 @@ function MetodoPagoModal({
   });
   const [qr, setQr] = useState<File | null>(null); // imagen / QR de pago (ej. QR de Binance) para Tesorería
   const [saving, setSaving] = useState(false);
+  const [tablaIslrPago, setTablaIslrPago] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Datos de pago del proveedor ya guardados (para precargar por método).
   const [datosGuardados, setDatosGuardados] = useState<Record<string, DatosPago>>({});
@@ -2018,8 +2022,9 @@ function MetodoPagoModal({
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     total: netoAPagar,
     baseImponible: baseImponibleCalc > 0 ? baseImponibleCalc : netoAPagar,
+    baseIslr: baseIslrDeServicios(orden, baseImponibleCalc),
     iva: ivaOrden,
-  }), [netoAPagar, baseImponibleCalc, ivaOrden]);
+  }), [netoAPagar, baseImponibleCalc, ivaOrden, orden]);
 
   // Retenciones por tipo (03-11-2026): qué retienen y cuánto (% según base legal o monto fijo).
   // 08-11-2026: cada impuesto dice si se paga en $ o en Bs (en Bs solo lo ve Tesorería).
@@ -2349,7 +2354,8 @@ function MetodoPagoModal({
               </div>
               <div className="muted" style={{ fontSize: '.8rem', marginBottom: '.4rem' }}>Marca las que correspondan. El sistema calcula cada retención según su base legal (IVA sobre el IVA facturado, ISLR e ISAE sobre la base imponible neta, IGTF sobre el total) o podés fijar un monto manual.</div>
               <div style={{ display: 'grid', gap: '.5rem' }}>
-                {TIPOS_RETENCION.map((tipo) => {
+                {(basesRetencion.baseIslr ?? 0) > 0 && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setTablaIslrPago(true)}>Consultar tabla ISLR</button>}
+                {TIPOS_RETENCION.filter((tipo) => tipo !== 'ISLR' || (basesRetencion.baseIslr ?? 0) > 0).map((tipo) => {
                   const m = retMarc[tipo];
                   const calc = retenciones.find((r) => r.tipo === tipo);
                   const baseUsada = baseParaTipoRetencion(tipo, basesRetencion);
@@ -2544,7 +2550,8 @@ function MetodoPagoModal({
       </small>
       </>
       )}
-    </Modal>
+      {tablaIslrPago && <TablaIslrModal valorUt={0} onClose={() => setTablaIslrPago(false)} />}
+</Modal>
   );
 }
 
@@ -3616,8 +3623,14 @@ function OrdenDetailModal({
     ]);
     const prov = nombreProveedorMsg();
     const pers = personasMsg();
+    const fiscal = await leerIslrFiscalParaPago(o.id, o.moneda || 'USD', tasaAct).catch(() => {
+      toast('No se pudo cotejar el ISLR con el comprobante fiscal.', 'error');
+      return null;
+    });
+    const ordenMensaje = fiscal ? { ...o, retenciones: [...retencionesDe(o).filter((r) => r.tipo !== 'ISLR'),
+      { tipo: 'ISLR' as const, modo: 'pct' as const, valor: fiscal.porcentaje, monto: fiscal.montoMoneda }] } : o;
     return {
-      larga: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones, ofertas, version: 'larga' }),
+      larga: textoOrdenPago(ordenMensaje, prov, pers, { tasaBs: tasaAct, cotizaciones, ofertas, islrFiscalBs: fiscal?.montoBs, version: 'larga' }),
       corta: textoOrdenPago(o, prov, pers, { tasaBs: tasaAct, cotizaciones, ofertas, version: 'corta' }),
     };
   };
@@ -4041,6 +4054,16 @@ function OrdenDetailModal({
         <div className="k">Código</div>
         <div className="v mono">{o.codigo}</div>
       </div>
+      {canManageProcurement && tieneServiciosIslr(o) && o.oc_codigo && (
+        <div className="detail-row">
+          <div className="k">Retención de ISLR</div>
+          <div className="v">
+            <Link className="btn btn-sm btn-ghost" to="/app/retenciones" state={{ ordenIslr: o.id, retenciones: { vista: 'pendientes' } }}>
+              Consultar ISLR del servicio
+            </Link>
+          </div>
+        </div>
+      )}
       <div className="detail-row">
         <div className="k">Estado</div>
         <div className="v" style={{ display: 'flex', alignItems: 'center', gap: '.4rem', flexWrap: 'wrap' }}>
@@ -5336,9 +5359,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const total = totalDesdePartes({ subtotal: facturaNeta, iva: ivaOc, igtf: igtfOc, iva_incluido: ivaAdentro, ajuste: ajusteOc });
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     baseImponible: baseGravadaNeta,
+    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
     iva: ivaOc,
     total,
-  }), [baseGravadaNeta, ivaOc, total]);
+  }), [baseGravadaNeta, ivaOc, total, orden.tipo, items, facturaNeta, ivaAdentro]);
   const retencionesEdit = useMemo(() => armarRetenciones(
     Object.fromEntries(Object.entries(retMarc).map(([k, v]) => [k, { modo: v!.modo, valor: Number(String(v!.valor).replace(',', '.')) || 0, moneda_pago: v!.moneda_pago }])),
     basesRetencion,
@@ -5626,7 +5650,7 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
             <div style={{ marginTop: '.5rem', borderTop: '1px dashed var(--border)', paddingTop: '.5rem' }}>
               <div style={{ fontWeight: 700, fontSize: '.84rem', marginBottom: '.35rem' }}>¿Qué retienen?</div>
               <div style={{ display: 'grid', gap: '.45rem' }}>
-                {TIPOS_RETENCION.map((tipo) => {
+                {TIPOS_RETENCION.filter((tipo) => tipo !== 'ISLR' || (basesRetencion.baseIslr ?? 0) > 0).map((tipo) => {
                   const m = retMarc[tipo];
                   const calc = retencionesEdit.find((r) => r.tipo === tipo);
                   const monedaOrd = orden.moneda === 'Bs' ? 'Bs' : 'USD';

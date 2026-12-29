@@ -1,3 +1,5 @@
+import { TablaIslrModal } from '@/modules/retenciones/TablaIslrModal';
+import tablaIslr from '@/modules/retenciones/tablaIslrDecreto1808.json';
 /* ============================================================
    Golden Touch · Libro fiscal · Registrar una FACTURA con varias líneas (v8 · VF)
 
@@ -136,6 +138,7 @@ export interface SemillaFactura {
   iva?: number | null;
   /** Base imponible sugerida (total sin IVA ni IGTF). */
   baseImponible?: number | null;
+  baseIslrServicio?: number | null;
   /** Impuesto con el que arranca la primera línea (si se entra desde un botón de «Por realizar»). */
   tipoInicial?: TipoImpuesto;
   /** R10: retener después sobre esta factura ya registrada (desde «Facturas registradas»). */
@@ -265,6 +268,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [facturaTotal, setFacturaTotal] = useState(numeroATexto(s.facturaTotal ?? 0));
   const [ivaFacturaStr, setIvaFacturaStr] = useState(s.iva != null ? numeroATexto(s.iva) : '');
   const [modoIvaRapido, setModoIvaRapido] = useState<'monto' | 'porcentaje'>('monto');
+  const [verTablaIslr, setVerTablaIslr] = useState(false);
   const [porcentajeIvaStr, setPorcentajeIvaStr] = useState('16');
   // D2b: ¿practica esta empresa el impuesto? NO-GT lee la RPC (L6) por empresa y fecha;
   // GT/single sigue con puedePracticar(config). Una sola fuente, también en el registro.
@@ -555,6 +559,14 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       if (generico) return generico.id;
     }
     if (tipo === 'islr') {
+      if (s.baseIslrServicio != null && s.baseIslrServicio > 0) {
+        const indice = ['pn_no_residente', 'pn_residente', 'pj_no_domiciliada', 'pj_domiciliada'].indexOf(sujeto);
+        const referencia = tablaIslr.conceptos.find((fila) => fila.articulo === '9.11')?.sujetos[indice];
+        const concepto = candidatos.find((c) => c.porcentaje === referencia?.tasa &&
+          (c.codigo?.padStart(3, '0') === referencia?.codigo || c.codigo === '004' ||
+            /ejecuci[oó]n de obras|prestaci[oó]n de servicios/i.test(c.nombre)));
+        return concepto?.id ?? '';
+      }
       const serv2 = candidatos.find((c) => (c.codigo?.includes('054') || c.nombre.toLowerCase().includes('servicio')) && c.porcentaje === 2);
       if (serv2) return serv2.id;
       const pct2 = candidatos.find((c) => c.porcentaje === 2);
@@ -818,7 +830,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [lineas, setLineas] = useState<LineaUI[]>(() => {
     const tipoDef = s.tipoInicial ?? (OFRECER_DIRECCION && s.direccion === 'recibida' ? 'iva' : 'islr');
     return [nuevaLinea({
-      tipo: tipoDef, baseStr: numeroATexto(s.baseImponible ?? 0), ivaStr: numeroATexto(s.iva ?? 0),
+      tipo: tipoDef, baseStr: numeroATexto((tipoDef === 'islr' ? s.baseIslrServicio : null) ?? s.baseImponible ?? 0), ivaStr: numeroATexto(s.iva ?? 0),
     })];
   });
 
@@ -1125,7 +1137,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       if (cambioBase) {
         const bActual = nDec(l.baseStr);
         const eraAuto = !l.baseStr.trim() || bActual === 0 || Math.abs(bActual - prev.base) < 0.01;
-        if (eraAuto && baseNetaGravable > 0) nextBase = sigBaseStr;
+        if (eraAuto && baseNetaGravable > 0) nextBase = l.tipo === 'islr' && s.baseIslrServicio != null ? numeroATexto(s.baseIslrServicio) : sigBaseStr;
       }
       if (l.tipo === 'iva' && cambioIva) {
         const iActual = nDec(l.ivaStr);
@@ -1134,7 +1146,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       }
       return nextBase === l.baseStr && nextIva === l.ivaStr ? l : { ...l, baseStr: nextBase, ivaStr: nextIva };
     }));
-  }, [baseNetaGravable, ivaFacturaNum]);
+  }, [baseNetaGravable, ivaFacturaNum, s.baseIslrServicio]);
 
   // Gobernanza estricta de Parámetros: en retenciones practicadas, los impuestos no autorizados se purgan
   useEffect(() => {
@@ -3367,6 +3379,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   </>
                 )}
                 <div className="form-row" style={{ margin: 0, flex: '1 1 135px', textAlign: 'right' }}>
+                  {l.tipo === 'islr' && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setVerTablaIslr(true)}>Tabla ISLR</button>}
                   <label>Retenido ({calc.porcentaje}%)</label>
                   <div className="mono" style={{ fontWeight: 700, paddingTop: '.42rem', color: monto > 0 ? 'var(--primary)' : 'var(--text-muted)' }}>{money(monto, moneda)}</div>
                   {moneda !== 'Bs' && tasa > 0 && (
@@ -3500,6 +3513,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
           onClose={() => setVerComparativaEnsamblada(false)}
         />
       )}
-    </Modal>
+      {verTablaIslr && <TablaIslrModal valorUt={configEfectiva.valorUt} onClose={() => setVerTablaIslr(false)} />}
+</Modal>
   );
 }

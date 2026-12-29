@@ -1,3 +1,4 @@
+import { baseIslrDeServicios } from '@/modules/retenciones/baseIslrServicios';
 /* ============================================================
    Golden Touch · Retenciones · Semillas del registro
    Un único lugar donde se arma la semilla del modal. Antes estaba repetido
@@ -51,6 +52,7 @@ export function semillaFacturaDesdeOrdenArchivo(f: FacturaDeOrigen, item: Retenc
     moneda: o?.total_moneda === 'Bs' ? 'Bs' : 'USD',
     facturaTotal: o?.total ?? null,
     baseImponible: o ? Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0)) : null,
+    baseIslrServicio: o ? baseIslrDeServicios(o, Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0))) : null,
     iva: o?.iva_monto ?? 0,
   };
 }
@@ -68,6 +70,7 @@ export function semillaFacturaDesdeOrden(item: RetencionItem): SemillaFactura {
     moneda: o?.total_moneda === 'Bs' ? 'Bs' : 'USD',
     facturaTotal: o?.total ?? null,
     baseImponible: o ? Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0)) : null,
+    baseIslrServicio: o ? baseIslrDeServicios(o, Math.max(0, o.total - (o.iva_monto ?? 0) - (o.igtf_monto ?? 0))) : null,
     iva: o?.iva_monto ?? 0,
     adjunto: archivo ?? undefined,
   };

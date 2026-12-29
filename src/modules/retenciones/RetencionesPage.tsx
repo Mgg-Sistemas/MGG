@@ -1,3 +1,4 @@
+import { TablaIslrModal } from './TablaIslrModal';
 import { CargaFilas } from '@/shared/ui/CargaModulo';
 import { CompartirWhatsapp } from '@/shared/ui/CompartirWhatsapp';
 import { skuVisible } from '@/modules/pedidos/nombresGenericos';
@@ -117,6 +118,8 @@ export function RetencionesPage() {
     if (id !== plantilla) guardarNavegacion({ plantilla: id });
   }, [guardarNavegacion, plantilla]);
   const [parametros, setParametros] = useState(false);
+  const [tablaIslr, setTablaIslr] = useState(false);
+  const ordenIslr = typeof ubicacion.state?.ordenIslr === 'string' ? ubicacion.state.ordenIslr : null;
   const [configFiscal, setConfigFiscal] = useState<ConfigRetencion>(CONFIG_RETENCION_DEFECTO);
   const [pendientes, setPendientes] = useState<RetencionItem[]>([]);
   const [hechas, setHechas] = useState<RetencionItem[]>([]);
@@ -453,14 +456,14 @@ export function RetencionesPage() {
   );
 
   // La semilla del registro sale del archivo: su orden y, si es una OC que ya está en la lista, proveedor y montos.
-  async function abrirDesdeFactura(f: FacturaDeOrigen) {
+  async function abrirDesdeFactura(f: FacturaDeOrigen, tipoInicial?: 'islr') {
     const item = f.origen.tipo === 'oc' ? todasOrdenes.find((i) => i.orden.id === f.origen.id) : undefined;
     if (item) {
-      setRegistrarFactura(semillaFacturaDesdeOrdenArchivo(f, item));
+      setRegistrarFactura({ ...semillaFacturaDesdeOrdenArchivo(f, item), tipoInicial });
       return;
     }
     const semilla = await cargarSemillaDeFacturaOrigen(f);
-    setRegistrarFactura(semilla);
+    setRegistrarFactura({ ...semilla, tipoInicial });
   }
 
   // D (puente Buzón → Libro): el rol retención (vista PC) toma una factura cargada en el
@@ -648,6 +651,7 @@ export function RetencionesPage() {
         )}
         <div className="lfv8-cabeza-acciones">
           <button className="btn btn-ghost" onClick={() => setParametros(true)}>⚙ Parámetros</button>
+          <button type="button" className="btn btn-ghost" onClick={() => setTablaIslr(true)}>Tabla ISLR</button>
           {buzonVisible && puedeVista('retenciones') && (
             <Link to="/app/retenciones/telefono" className="btn btn-ghost" style={{ textDecoration: 'none', position: 'relative' }} title={buzonNuevas > 0 ? `${buzonNuevas} factura(s) nueva(s) en el buzón` : 'Abrir vista móvil de facturas'} onClick={marcarBuzonVisto}>
               📱 Teléfono
@@ -762,6 +766,27 @@ export function RetencionesPage() {
           onRegistrar={abrirDesdeBuzon}
         />
       )}
+
+      {tablaIslr && <TablaIslrModal valorUt={configFiscal.valorUt} onClose={() => setTablaIslr(false)} />}
+      {ordenIslr && vista === 'pendientes' && !loading && (() => {
+        const servicio = todasOrdenes.find((item) => item.orden.id === ordenIslr);
+        const facturas = colaPorHacer.filter((item) => item.impuestosPendientes.includes('islr') &&
+          (item.rawOrdenItem?.orden.id === ordenIslr ||
+            (item.rawFacturaOrigen?.origen.tipo === 'oc' && item.rawFacturaOrigen.origen.id === ordenIslr)));
+        return <section className="card" style={{ marginBottom: '.75rem' }}>
+          <h3>ISLR del servicio {servicio?.orden.oc_codigo ?? ''}</h3>
+          {canWrite && facturas.map((item) => <button key={item.id} type="button" className="btn btn-ghost" onClick={() => {
+            if (item.rawFacturaOrigen) {
+              void abrirDesdeFactura(item.rawFacturaOrigen, 'islr').catch(() => toast('No se pudo abrir esta factura.', 'error'));
+            } else if (item.rawOrdenItem) {
+              setRegistrarFactura({ ...semillaFacturaDesdeOrden(item.rawOrdenItem), tipoInicial: 'islr' });
+            }
+          }}>Registrar ISLR · {item.archivoNombre}</button>)}
+          {!canWrite && <p>El registro requiere permiso de escritura en Retenciones.</p>}
+          {canWrite && !facturas.length && <p>Este servicio no tiene una factura con ISLR pendiente en la empresa seleccionada.</p>}
+          <button type="button" className="btn btn-ghost" onClick={() => setTablaIslr(true)}>Consultar tabla ISLR</button>
+        </section>;
+      })()}
 
       {/* ── Por hacer: cola unificada con archivo obligatorio por empresa ── */}
       {vista === 'pendientes' && (

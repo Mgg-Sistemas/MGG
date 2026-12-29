@@ -273,7 +273,7 @@ export type VersionWhatsappPago = 'larga' | 'corta';
 /** El texto completo (o corto). Se exporta aparte para poder probarlo sin tocar el navegador. */
 export function textoOrdenPago(
   orden: Orden, proveedorNombre: string, personas?: PersonasOrden,
-  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; version?: VersionWhatsappPago; solicitudCodigo?: string | null },
+  opts?: { tasaBs?: number | null; cotizaciones?: CotizacionMensaje[]; ofertas?: OfertaProveedor[]; version?: VersionWhatsappPago; solicitudCodigo?: string | null; islrFiscalBs?: number },
 ): string {
   const version: VersionWhatsappPago = opts?.version ?? 'larga';
   const esCorta = version === 'corta';
@@ -346,7 +346,12 @@ export function textoOrdenPago(
   // 13-11-2026: se indican en $ y Bs si hay tasa, e incluyen todos los impuestos retenidos.
   const rets = retencionesDe(orden);
   if (rets.length) {
-    for (const r of rets) L.push(`🧾 *Retención ${r.tipo}:* −${montoTxt(r.monto, mon)}${conBs(r.monto)}`);
+    for (const r of rets) {
+      const fiscalBs = r.tipo === 'ISLR' ? opts?.islrFiscalBs : undefined;
+      const porcentaje = fiscalBs != null ? ' (' + r.valor.toLocaleString('es-VE') + '%)' : '';
+      const bsFiscal = fiscalBs != null && !soloDivisa && mon !== 'Bs' ? ' · ' + montoTxt(fiscalBs, 'Bs') : conBs(r.monto);
+      L.push(`🧾 *Retención ${r.tipo}${porcentaje}:* −${montoTxt(r.monto, mon)}${bsFiscal}`);
+    }
     const neto = Math.max(0, (Number(orden.total) || 0) - (Number(orden.descuento_pago) || 0) - totalRetenciones(rets));
     L.push(orden.retencion_momento === 'antes'
       ? `✅ *Neto a pagar:* ${montoTxt(neto, mon)}${conBs(neto)}`

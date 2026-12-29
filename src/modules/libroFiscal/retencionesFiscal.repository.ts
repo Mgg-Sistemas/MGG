@@ -768,6 +768,7 @@ export function aRetencion(r: Record<string, unknown>): RetencionPracticada {
 }
 
 export interface FiltroRetenciones {
+  documentoIds?: string[];
   direccion?: DireccionRetencion;
   tipo?: TipoImpuesto;
   estado?: EstadoRetencion;
@@ -807,6 +808,8 @@ export async function listRetenciones(f: FiltroRetenciones = {}): Promise<Retenc
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })   // desempate estable: sin esto las páginas se solapan
         .range(desde, hasta);
+      if (f.documentoIds?.length && !conDocumentos) return q.in('id', []);
+      if (f.documentoIds?.length) q = q.in('documento_id', f.documentoIds);
       if (esGtSchema) {
         if (f.direccion) q = q.eq('rol', rolAGt(f.direccion));
         if (f.tipo) q = q.eq('tipo', tipoAGt(f.tipo));

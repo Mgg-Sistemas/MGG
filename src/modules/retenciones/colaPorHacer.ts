@@ -1,3 +1,4 @@
+import { tieneServiciosIslr } from './baseIslrServicios';
 /* ============================================================
    Golden Touch · Retenciones · Cola unificada «Por hacer» (Etapa 1)
 
@@ -161,7 +162,7 @@ export function impuestosPendientesDeOrden(
   };
 
   if (retiene('iva') && !o.retencion_iva_path && !ya?.has('iva')) out.push('iva');
-  if (retiene('islr') && !o.retencion_islr_path && !ya?.has('islr')) out.push('islr');
+  if (retiene('islr') && tieneServiciosIslr(o) && !o.retencion_islr_path && !ya?.has('islr')) out.push('islr');
   if (retiene('municipal') && !o.retencion_municipal_path && !ya?.has('municipal')) out.push('municipal');
 
   return filtrarActivos(out, activos);
