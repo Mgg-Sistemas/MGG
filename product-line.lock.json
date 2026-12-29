@@ -1,6 +1,6 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "ddae72c93ca013b4e5fa6e2be366ec9f011e87df",
+  "commit": "71f9dc5ebcd4e89101c4d753b25d56adcdad82c0",
   "assets": {
     "src/modules/recepciones/fechaRecepcion.ts": "37bcd4ad5b31158b30e91ccc4f4e1e00eca0c801",
     "src/modules/recepciones/numeroRecepcion.ts": "1b31b2ba57378bffcacf4d117b9b6ecc6e062a5c",
@@ -28,6 +28,7 @@
     "src/modules/pedidos/motivoEleccionOferta.test.ts": "499fdd81b8f9fd4fc3200670cf11ca57b14433d9",
     "src/modules/inventario/paginacionLista.ts": "1a77d330a54882edc70dbd7b8bf538329fb4f33d",
     "src/modules/inventario/paginacionLista.test.ts": "53e02fd1c215390729484902ca57aef146ef12c8",
-    "src/modules/inventario/PaginacionBarra.tsx": "ad007c3c5e2f8b978958b293f524979535a946b1"
+    "src/modules/inventario/PaginacionBarra.tsx": "ad007c3c5e2f8b978958b293f524979535a946b1",
+    "src/modules/pedidos/ComprobantesReintegro.tsx": "022f075e053e72acd71e6a78b135769465c887ac"
   }
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { mensajeError } from '@/shared/lib/errores';
+import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 
 export interface ComprobanteReintegro { path: string; nombre: string; tipo: 'imagen' | 'pdf' }
@@ -11,6 +12,8 @@ export function ComprobantesReintegro({ id, ordenId, archivos, canUpload, onSave
   const [seleccion, setSeleccion] = useState<File[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [abriendo, setAbriendo] = useState(false);
+  const [vista, setVista] = useState<{ archivo: ComprobanteReintegro; url: string } | null>(null);
   const imagenes = archivos.filter(a => a.tipo === 'imagen').length;
   const pdfs = archivos.filter(a => a.tipo === 'pdf').length;
 
@@ -44,20 +47,23 @@ export function ComprobantesReintegro({ id, ordenId, archivos, canUpload, onSave
   }
 
   async function abrir(a: ComprobanteReintegro) {
-    const ventana = window.open('about:blank', '_blank');
-    if (ventana) ventana.opener = null;
+    setError('');
+    setAbriendo(true);
     try {
       const { data, error: errorUrl } = await supabase.storage.from('compras-oc').createSignedUrl(a.path, 300);
-      if (errorUrl || !data) throw errorUrl || new Error('Comprobante no disponible');
-      if (ventana) ventana.location.href = data.signedUrl;
-      else window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
-    } catch (e) { ventana?.close(); setError(mensajeError(e, 'No se pudo abrir el comprobante')); }
+      if (errorUrl || !data?.signedUrl) throw errorUrl || new Error('Comprobante no disponible');
+      setVista({ archivo: a, url: data.signedUrl });
+    } catch (e) {
+      setError(mensajeError(e, 'No se pudo abrir el comprobante'));
+    } finally {
+      setAbriendo(false);
+    }
   }
 
   return <section className="compras-comprobantes">
-    <strong>COMPROBANTE DE REINTEGRO</strong>
+    <strong>Soportes de Compras</strong>
     <p className="muted">Cargado por Compras · {imagenes}/4 imágenes · {pdfs}/1 PDF</p>
-    <div className="compras-acciones">{archivos.map(a => <button key={a.path} className="btn btn-ghost" onClick={() => void abrir(a)}>{a.tipo === 'pdf' ? '📄' : '📷'} {a.nombre}</button>)}</div>
+    <div className="compras-acciones">{archivos.map(a => <button key={a.path} type="button" className="btn btn-ghost" disabled={abriendo} onClick={() => void abrir(a)}>{a.tipo === 'pdf' ? '📄' : '📷'} {a.nombre}</button>)}</div>
     {!archivos.length && <p className="muted">Sin comprobantes cargados por Compras.</p>}
     {canUpload && (imagenes < 4 || pdfs < 1) && <>
       <label>Adjuntar comprobantes (hasta 10 MB cada uno)

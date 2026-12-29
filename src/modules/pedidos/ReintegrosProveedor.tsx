@@ -1,3 +1,4 @@
+import { ReintegrosPendientesView } from '@/modules/retenciones/ReintegrosPendientesView';
 import { ReporteReintegrosCompras } from '@/modules/retenciones/ReporteReintegrosCompras';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ExcedentesRecepcion } from './ExcedentesRecepcion';
@@ -68,6 +69,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   const [avisoRecibido, setAvisoRecibido] = useState<{ texto: string; archivos: File[]; enlaces: string[] } | null>(null);
   const [lista, setLista] = useState<Reintegro[]>([]);
   const [vista, setVista] = useState<'faltantes' | 'reintegros' | 'nuevo' | 'impuestos'>(tesoreria ? 'reintegros' : 'faltantes');
+  const [reporteFiscal, setReporteFiscal] = useState(false);
   const [filtro, setFiltro] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState('pendiente');
   const [pagina, setPagina] = useState(1);
@@ -116,6 +118,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   }, [tesoreria, onPendientes]);
 
   useEffect(() => { void cargar(); }, [cargar]);
+  useRealtime(['compras_reintegros'], () => { if (tesoreria) void cargar(); }, { enabled: tesoreria, pollMs: 30000 });
   useEffect(() => {
     if (!tesoreria) return;
     void listCajasActivas().then(setCajas).catch(() => setError('No se pudieron cargar las cajas'));
@@ -265,7 +268,11 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       {!tesoreria && canWrite && <button className="btn btn-ghost" aria-pressed={vista === 'nuevo'} onClick={() => setVista('nuevo')}>+ Solicitar reintegro</button>}
       {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Impuestos</button>}
     </nav>
-    {vista === 'impuestos' && <ReporteReintegrosCompras soloImpuestos puedeRegistrar={canWrite} />}
+    {vista === 'impuestos' && <>
+      <ReintegrosPendientesView desdeCompras canWrite={false} puedeRegistrarRecepcion={canWrite} />
+      <button type="button" className="btn btn-ghost" onClick={() => setReporteFiscal(true)}>Reporte PDF</button>
+      {reporteFiscal && <ReporteReintegrosCompras soloImpuestos onClose={() => setReporteFiscal(false)} />}
+    </>}
     {vista !== 'nuevo' && vista !== 'impuestos' && <div className="compras-barra">
       <input className="input" aria-label="Buscar OC o producto" placeholder="Buscar OC, producto o referencia…" value={filtro} onChange={e => { setFiltro(e.target.value); setPagina(1); }} />
       {vista === 'reintegros' && <select className="input" aria-label="Estado del reintegro" value={estadoFiltro} onChange={e => { setEstadoFiltro(e.target.value); setPagina(1); }}>
@@ -329,6 +336,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
     {!loading && vista !== 'nuevo' && vista !== 'impuestos' && !totalVisible && <p className="compras-vacio">No hay órdenes que coincidan con estos filtros.</p>}
     {vista === 'reintegros' && <div className="compras-tarjetas">{reintegrosVisibles.slice(inicio, inicio + POR_PAGINA_COMPRAS).map(r => <article key={r.id} className="card compras-tarjeta">
       <header><strong>{r.ordenes.oc_codigo || r.ordenes.codigo}</strong><span>{Number(r.monto).toFixed(2)} {r.moneda}</span><span className={'badge ' + (r.estado === 'recibido' ? 'success' : 'warning')}>{r.estado === 'recibido' ? 'Recibido' : 'Pendiente'}</span></header>
+      {tesoreria && <ComprobantesReintegro id={r.id} ordenId={r.orden_id} archivos={r.comprobantes_compras ?? []} canUpload={false} onSaved={cargar} />}
       <DetalleCompraTarjeta orden={r.ordenes} titulo={"Reintegro · " + (r.ordenes.oc_codigo || r.ordenes.codigo)}>
       <h3>↩️ Importe del reintegro: {Number(r.monto).toFixed(2)} {r.moneda} · {r.estado === 'recibido' ? 'Recibido' : 'Pendiente'}</h3>
       <ContextoCompraTarjeta orden={r.ordenes} titulo="Reintegro de proveedor" estado={r.estado === 'recibido' ? 'Recibido en Tesorería' : 'Pendiente de devolución'} detalle={[`Importe del reintegro: ${Number(r.monto).toFixed(2)} ${r.moneda}`, 'Motivo del reintegro: ' + r.motivo, 'Motivo del almacenista: ' + (r.ordenes.nota_recepcion || 'Sin observación registrada'), ...r.detalle.map(i => `${i.sku} · ${i.nombre} · Cantidad ${i.cantidad}`), ...(r.referencia ? ['Referencia: ' + r.referencia] : [])]} />
@@ -338,7 +346,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       {r.generado_por_recepcion && <p className="muted">Generado automáticamente al recibir. Importe de los faltantes al precio unitario de la OC.</p>}
       <ul>{r.detalle.map(d => <li key={d.indice}>{d.sku} · {d.nombre} · {d.cantidad}</li>)}</ul>
       <CompraYReintegroDetalle orden={r.ordenes} monto={r.monto} moneda={r.moneda} estado={r.estado} />
-      <ComprobantesReintegro id={r.id} ordenId={r.orden_id} archivos={r.comprobantes_compras || []} canUpload={!tesoreria && canWrite} onSaved={cargar} />
+      {!tesoreria && <ComprobantesReintegro id={r.id} ordenId={r.orden_id} archivos={r.comprobantes_compras || []} canUpload={canWrite} onSaved={cargar} />}
       {r.referencia && <p>Referencia {r.referencia}</p>}
       {r.comprobante_url && <button className="btn btn-ghost" onClick={() => void verComprobante(r.comprobante_url!)}>Ver comprobante de ingreso de Tesorería</button>}
       {canWrite && r.estado === 'pendiente' && edicion?.id !== r.id && <button type="button" className="btn btn-ghost" disabled={saving} onClick={() => {

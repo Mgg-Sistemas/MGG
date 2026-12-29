@@ -19,6 +19,7 @@ import { esEmpresaPrincipal, esIdEmpresaPrincipal, ID_EMPRESA_PRINCIPAL } from '
 import { CobrarReintegroRetencion } from './CobrarReintegroRetencion';
 import {
   listarReintegrosRetenciones,
+  listarReintegrosFiscalesDesdeCompras,
   sincronizarReintegrosRetenciones,
   TABLA_REINTEGROS_RETENCIONES,
 } from './reintegrosRetenciones.repository';
@@ -67,6 +68,7 @@ export interface ReintegrosPendientesViewProps {
   tesoreria?: boolean;
   puedeRegistrarRecepcion?: boolean;
   todasEmpresas?: boolean;
+  desdeCompras?: boolean;
   estadoInicial?: EstadoReintegro | 'todas';
 }
 
@@ -86,6 +88,7 @@ export async function cargarResumenReintegrosPendientes(): Promise<ReintegroPend
 export function ReintegrosPendientesView({
   empresaId,
   empresaNombre,
+  desdeCompras = false,
   canWrite,
   tesoreria = false, puedeRegistrarRecepcion = false,
   todasEmpresas = false,
@@ -108,7 +111,7 @@ export function ReintegrosPendientesView({
     setCargando(true);
     setErrorCarga('');
     try {
-      if (migrar && canWrite && !tesoreria) {
+      if (migrar && canWrite && !tesoreria && !desdeCompras) {
         try {
           await sincronizarReintegrosRetenciones();
         } catch (e) {
@@ -119,7 +122,7 @@ export function ReintegrosPendientesView({
           }
         }
       }
-      const registros = await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
+      const registros = desdeCompras ? await listarReintegrosFiscalesDesdeCompras() : await listarReintegrosRetenciones(todasEmpresas ? null : empresaId || ID_EMPRESA_PRINCIPAL);
       setFilas(registros.filter((r) => r.estado !== 'esperando_reintegro' || esReintegroPendienteConSaldo(r))
         .map((r) => ({ ...r, diasEspera: calcularDiasEspera(r.fechaEmision) })));
     } catch (e) {
@@ -127,7 +130,7 @@ export function ReintegrosPendientesView({
     } finally {
       setCargando(false);
     }
-  }, [empresaId, todasEmpresas, canWrite, tesoreria]);
+  }, [empresaId, todasEmpresas, canWrite, tesoreria, desdeCompras]);
 
   useEffect(() => { void cargarDatos(true); }, [cargarDatos]);
   useRealtime([TABLA_REINTEGROS_RETENCIONES], () => { void cargarDatos(); });
@@ -447,7 +450,12 @@ export function ReintegrosPendientesView({
                   <tr key={item.id} style={{ borderBottom: '1px solid var(--border)', background: !esPendiente ? 'rgba(34, 197, 94, 0.02)' : 'transparent' }}>
                     <td style={{ padding: '.65rem .85rem', verticalAlign: 'middle' }}>
                       <div className="mono font-semibold" style={{ color: 'var(--text)' }}>
-                        {item.codigoOc || 'S/N'}
+                        {item.ordenId && item.codigoOc
+                          ? <a href={'#/app/pedidos?detalle=' + encodeURIComponent(item.ordenId)}
+                              target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>
+                              {item.codigoOc}
+                            </a>
+                          : item.codigoOc || 'S/N'}
                       </div>
                       {item.numeroComprobante && (
                         <div style={{ fontSize: '.72rem', color: '#94a3b8' }}>

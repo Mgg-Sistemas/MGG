@@ -102,6 +102,13 @@ async function fallbackLocalYConciliacion(empresaId?: string | null): Promise<Re
   return empresaId ? lista.filter((r) => empresaReintegro(r.empresaId) === empresaReintegro(empresaId)) : lista;
 }
 
+export async function listarReintegrosFiscalesDesdeCompras(): Promise<ReintegroRetencion[]> {
+  const filas = await todasLasFilas<{ registro: Fila }>((inicio, fin) =>
+    supabase.rpc('listar_reintegros_fiscales_desde_compras')
+      .order('created_at', { ascending: false }).order('id').range(inicio, fin));
+  return filas.map(({ registro }) => desdeFila(registro));
+}
+
 export async function listarReintegrosRetenciones(empresaId?: string | null): Promise<ReintegroRetencion[]> {
   try {
     const filas = await todasLasFilas<Fila>((a, b) => {
