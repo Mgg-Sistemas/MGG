@@ -84,6 +84,8 @@ import {
 import { noAplicaPorOrden } from './noAplica.repository';
 import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBuzon } from '@/modules/retenciones/facturasBuzon.repository';
 import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
+import { cargarPersonasConHistorial, type PersonasMap } from '@/shared/lib/personas';
+import { resolverAnalistaOrigen } from '@/modules/retenciones/analistaOrigen';
 
 /** Para calcular mientras se escribe. Lo ilegible lo señala `ilegibles` antes de registrar. */
 const nDec = (v: string) => leerMonto(v) ?? 0;
@@ -427,6 +429,15 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }
 
   const esPrincipalRegistro = !empresaFicha;
+  const [personasMap, setPersonasMap] = useState<PersonasMap>(() => new Map() as PersonasMap);
+
+  useEffect(() => {
+    let activo = true;
+    cargarPersonasConHistorial()
+      .then((m) => { if (activo) setPersonasMap(m); })
+      .catch(() => {});
+    return () => { activo = false; };
+  }, []);
 
   useEffect(() => {
     if (colaPendientes) return;
@@ -673,6 +684,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [comprasYServicios, origenSeleccionadoId]);
 
   const ordenSeleccionadaObj = useMemo(() => origenSeleccionado?.ordenItem?.orden ?? null, [origenSeleccionado]);
+  const analistaOrigenSeleccionado = useMemo(
+    () => (origenSeleccionado ? resolverAnalistaOrigen(origenSeleccionado, personasMap) : ''),
+    [origenSeleccionado, personasMap],
+  );
 
   function cargarRenglonesDesdeOc() {
     if (!ordenSeleccionadaObj || !ordenSeleccionadaObj.items || !ordenSeleccionadaObj.items.length) {
@@ -978,6 +993,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       const prov = it.proveedorNombre || 'Proveedor por definir';
       const totalTxt = money(it.total, it.moneda);
       const fechaTxt = it.fecha ? fechaCorta(it.fecha) : '';
+      const analista = resolverAnalistaOrigen(it, personasMap);
       const pendsTxt = it.impuestosPendientes.length > 0
         ? ` · Pend.: ${it.impuestosPendientes.map((k) => rotuloImpuesto(k)).join(', ')}`
         : '';
@@ -989,6 +1005,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
         it.docKind === 'servicio_directo' ? 'servicio' : it.docKind === 'compra_directa' ? 'compra directa' : 'oc orden',
         prov,
         it.proveedorRif || '',
+        analista,
         totalTxt,
         String(it.total ?? ''),
         fechaTxt,
@@ -998,11 +1015,12 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       return {
         value: it.id,
         label,
+        sublabel: analista ? `👤 Analista: ${analista}` : undefined,
         hint,
         keywords,
       };
     });
-  }, [origenesFiltrados]);
+  }, [origenesFiltrados, personasMap]);
 
   const opcionesBuzon = useMemo(() => {
     const candidatas = empresaId
@@ -1871,7 +1889,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 value={origenSeleccionado?.id ?? ''}
                 onChange={elegirOrigenCompras}
                 options={opcionesOrdenes}
-                placeholder="Escribe código (OC, CD, SD), servicio, proveedor o monto para buscar…"
+                placeholder="Escribe código (OC, CD, SD), servicio, proveedor, analista o monto para buscar…"
               />
               {origenSeleccionado ? (
                 <div style={{
@@ -1888,6 +1906,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 }}>
                   <small style={{ color: 'var(--success, #22c55e)', fontWeight: 600, fontSize: '.82rem' }}>
                     ✓ Vinculada a {origenSeleccionado.etiquetaTipo} · {origenSeleccionado.codigo} · {contraparte} · {money(totalFacturaNum, moneda)}
+                    {analistaOrigenSeleccionado ? ` · 👤 Analista: ${analistaOrigenSeleccionado}` : ''}
                   </small>
                   <small className="muted" style={{ fontSize: '.75rem' }}>
                     {origenSeleccionado.docKind === 'oc'

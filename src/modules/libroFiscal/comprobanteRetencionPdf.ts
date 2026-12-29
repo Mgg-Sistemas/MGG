@@ -146,6 +146,17 @@ export function montoSinDerechoColumna(r: Pick<RetencionPracticada, 'exento' | '
   return sinDer > 0 ? sinDer : (ex > 0 ? ex : 0);
 }
 
+/** Código tributario de concepto ISLR (Decreto 1.808, p. ej. «055»), separado del código municipal ISAE. */
+export function codigoConceptoFiscalPdf(r: Pick<RetencionPracticada, 'conceptoCodigo' | 'conceptoId'>): string {
+  const raw = (r.conceptoCodigo ?? '').trim();
+  if (raw) return raw;
+  const id = (r.conceptoId ?? '').trim();
+  if (!id) return '—';
+  const prefijo = id.split(':')[0]?.trim() ?? '';
+  if (!prefijo || /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(prefijo)) return '—';
+  return prefijo;
+}
+
 /** El valor de cada columna de la tabla del comprobante (por su campo). */
 export function valoresDeColumnas(r: RetencionPracticada): Record<string, string> {
   const op = r.operacionNumero != null
@@ -181,6 +192,7 @@ export function valoresDeColumnas(r: RetencionPracticada): Record<string, string
     total_factura: totFactura == null ? '—' : montoPdf(totFactura * factor * signo, monedaSalida),
     sin_derecho: montoPdf(sinDerechoMonto * factor * signo, monedaSalida),
     exento: montoPdf(exentoMonto * factor * signo, monedaSalida),
+    concepto_codigo: codigoConceptoFiscalPdf(r),
     concepto: conceptoFiscalPdf(r),
     base: montoPdf(r.baseImponible * factor * signo, monedaSalida),
     alicuota: r.alicuota ? `${r.alicuota}%` : '—',
@@ -950,7 +962,7 @@ export async function generarDocComprobanteRetencionPdf(
   const estilosCols: Record<number, { halign?: 'right' | 'left' | 'center'; cellWidth?: number; minCellWidth?: number }> = {};
   f.columnas.forEach((c, i) => {
     const baseStyle: { halign?: 'right' | 'left' | 'center'; cellWidth?: number; minCellWidth?: number } = {
-      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' || c.campo === 'actividad_codigo' ? { halign: 'center' as const } : { halign: 'left' as const }),
+      ...(COLUMNAS_NUMERICAS.has(c.campo) ? { halign: 'right' as const } : c.campo === 'operacion' || c.campo === 'fecha' || c.campo === 'actividad_codigo' || c.campo === 'concepto_codigo' ? { halign: 'center' as const } : { halign: 'left' as const }),
     };
     if (c.ancho) {
       baseStyle.cellWidth = c.ancho;
@@ -999,11 +1011,11 @@ export async function generarDocComprobanteRetencionPdf(
       if (!col) return;
       const esNumerica = COLUMNAS_NUMERICAS.has(col.campo);
       if (data.section === 'head') {
-        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' ? 'center' : 'left');
+        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' || col.campo === 'concepto_codigo' ? 'center' : 'left');
       } else if (data.section === 'foot') {
         data.cell.styles.halign = 'right';
       } else {
-        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' ? 'center' : 'left');
+        data.cell.styles.halign = esNumerica ? 'right' : (col.campo === 'operacion' || col.campo === 'fecha' || col.campo === 'actividad_codigo' || col.campo === 'concepto_codigo' ? 'center' : 'left');
       }
     },
     margin: { left: M, right: M },

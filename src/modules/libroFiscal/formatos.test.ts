@@ -58,7 +58,7 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
       { campo: 'monto', rotulo: 'RETENIDO', orden: 0, ancho: 90 },
       { campo: 'alicuota', visible: true },
     ] });
-    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'fecha', 'control', 'total_factura', 'exento', 'base', 'causado', 'sustraendo', 'pct']);
+    expect(f.columnas.map((c) => c.campo)).toEqual(['monto', 'factura', 'fecha', 'control', 'concepto_codigo', 'total_factura', 'exento', 'base', 'causado', 'sustraendo', 'pct']);
     expect(f.columnas[0]).toMatchObject({ rotulo: 'RETENIDO', ancho: 90 });
   });
 
@@ -70,13 +70,16 @@ describe('formato del comprobante (R8): lo que no trae la versión es de fábric
   it('G.O. 43.484: impuesto causado en IVA e ISLR, campo manual aparte y leyenda configurable vacía', () => {
     expect(columnasFabrica('iva').map((c) => c.campo)).toEqual([
       'operacion', 'fecha', 'factura', 'control', 'nd', 'nc', 'clase', 'afectada',
-      'total_factura', 'sin_derecho', 'exento', 'base', 'alicuota', 'iva', 'monto',
+      'total_factura', 'exento', 'base', 'alicuota', 'iva', 'monto',
     ]);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['iva', 'IMPUESTO CAUSADO']);
     expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['monto', 'IMPUESTO RETENIDO']);
-    expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['sin_derecho', 'SIN DERECHO A CREDITO IVA']);
+    expect(columnasFabrica('iva').map((c) => [c.campo, c.rotulo])).toContainEqual(['exento', 'MONTO EXENTO']);
+    expect(columnasCatalogo('iva').find((c) => c.campo === 'sin_derecho')).toMatchObject({ campo: 'sin_derecho', visible: false });
+    expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['concepto_codigo', 'CODIGO']);
     expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['total_factura', 'TOTAL FACTURA']);
     expect(columnasFabrica('islr').map((c) => [c.campo, c.rotulo])).toContainEqual(['causado', 'IMPUESTO CAUSADO']);
+    expect(valoresDeColumnas(retencionDeMuestra('islr', '2026-10-21')).concepto_codigo).toBe('055');
     expect(ROTULOS_FABRICA).toMatchObject({ correlativo: 'CORRELATIVO N°', fecha_entrega: 'FECHA DE ENTREGA' });
     expect(textosFabrica('iva').leyenda_art19).toBe('');
     expect(textosFabrica('iva').nota_legal).toContain('43.171');

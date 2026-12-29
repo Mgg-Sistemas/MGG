@@ -151,6 +151,23 @@ describe('el equivalente en bolívares', () => {
     expect(fila.monto).toContain('Bs');
     expect(fila.monto).toContain('11.960,08');
   });
+
+  it('separa concepto_codigo (Decreto 1.808) de actividad_codigo (ISAE municipal) e ignora UUID crudos', () => {
+    const islr = valoresDeColumnas(retencion({
+      tipo: 'islr',
+      conceptoId: '055:pj_domiciliada',
+      contraparteActividadCodigo: '3.3.21',
+    }));
+    expect(islr.concepto_codigo).toBe('055');
+    expect(islr.actividad_codigo).toBe('3.3.21');
+
+    const conUuid = valoresDeColumnas(retencion({
+      tipo: 'islr',
+      conceptoId: '12345678-1234-1234-1234-1234567890ab',
+      conceptoCodigo: null,
+    }));
+    expect(conUuid.concepto_codigo).toBe('—');
+  });
 });
 
 describe('dirección fiscal del sujeto retenido', () => {

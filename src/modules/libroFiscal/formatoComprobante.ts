@@ -55,7 +55,6 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
         ['clase', 'CLASE DE OPERACION'],
         ['afectada', 'NUMERO DE FACTURA AFECTADA'],
         ['total_factura', 'MONTO TOTAL FACTURA / NOTA DEBITO'],
-        ['sin_derecho', 'SIN DERECHO A CREDITO IVA'],
         ['exento', 'MONTO EXENTO'],
         ['base', 'BASE IMPONIBLE'],
         ['alicuota', 'ALICUOTA'],
@@ -63,7 +62,7 @@ export function columnasFabrica(tipo: TipoImpuesto): ColumnaFormato[] {
         ['monto', 'IMPUESTO RETENIDO'],
       ]
     : tipo === 'islr'
-      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
+      ? [['factura', 'DOCUMENTO'], ['fecha', 'FECHA'], ['control', 'N° CONTROL'], ['concepto_codigo', 'CODIGO'], ['concepto', 'CONCEPTO'], ['total_factura', 'TOTAL FACTURA'], ['exento', 'MONTO EXENTO'], ['base', 'BASE IMPONIBLE'], ['causado', 'IMPUESTO CAUSADO'], ['sustraendo', 'SUSTRAENDO'], ['pct', '% RET.'], ['monto', 'MONTO RETENIDO']]
       : tipo === 'municipal'
         ? [
             ['operacion', 'OPER No.'],
@@ -94,7 +93,7 @@ export function columnasCatalogo(tipo: TipoImpuesto): ColumnaFormato[] {
   const base = columnasFabrica(tipo);
   const ya = new Set(base.map((c) => c.campo));
   const extras: Array<[string, string]> = tipo === 'iva'
-    ? [['concepto', 'CONCEPTO'], ['exento', 'MONTO EXENTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
+    ? [['sin_derecho', 'SIN DERECHO A CREDITO IVA'], ['concepto', 'CONCEPTO'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
     : tipo === 'islr'
       ? [['exento', 'MONTO EXENTO'], ['operacion', 'OPER. N°'], ['actividad_codigo', 'CODIGO ACTIVIDAD']]
       : tipo === 'municipal'

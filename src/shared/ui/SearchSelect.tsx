@@ -4,6 +4,8 @@ import { createPortal } from 'react-dom';
 export interface SearchOption {
   value: string;
   label: string;
+  /** Segunda línea debajo de `label` (ej. analista a cargo); también se busca. */
+  sublabel?: string;
   /** Texto secundario a la derecha (código, cantidad…); también se busca. */
   hint?: string;
   /** Otras características por las que se puede encontrar la opción (no se muestran, salvo la que coincide). */
@@ -48,7 +50,7 @@ export function filtrarOpciones(options: SearchOption[], query: string): { opcio
   if (!palabras.length) return options.map((opcion) => ({ opcion, por: null }));
   const out: { opcion: SearchOption; por: string | null }[] = [];
   for (const o of options) {
-    const base = normBusqueda(`${o.label} ${o.hint ?? ''}`);
+    const base = normBusqueda(`${o.label} ${o.sublabel ?? ''} ${o.hint ?? ''}`);
     const kws = (o.keywords ?? []).map((k) => ({ k, n: normBusqueda(k) }));
     const todo = `${base} ${kws.map((x) => x.n).join(' ')}`;
     if (!palabras.every((p) => todo.includes(p))) continue;
@@ -304,10 +306,15 @@ export function SearchSelect({
                 onMouseEnter={() => setHi(i)}
                 style={optStyle(i === hi, o.value === value)}
               >
-                {o.hint || por ? (
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '.6rem' }}>
+                {o.hint || o.sublabel || por ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '.6rem', width: '100%' }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div>{o.label}</div>
+                      {o.sublabel && (
+                        <div className="muted" style={{ fontSize: '.76rem', fontWeight: 500, marginTop: '.12rem' }}>
+                          {o.sublabel}
+                        </div>
+                      )}
                       {por && <div className="muted" style={{ fontSize: '.72rem', fontWeight: 400 }}>contiene: {por}</div>}
                     </div>
                     {/* El hint puede ser un nombre largo (teléfono: nombre oficial del equipo): se acota con «…» para no desbordar. */}

@@ -460,6 +460,8 @@ export interface OrigenSeleccionableRegistro {
   archivoBucket: string | null;
   archivoPath: string | null;
   impuestosPendientes: ImpuestoPendiente[];
+  analistaRaw?: string | null;
+  analistaFecha?: string | null;
   ordenItem?: RetencionItem;
   facturaOrigen?: FacturaDeOrigen;
 }
@@ -521,6 +523,10 @@ export function desglosarColaParaRegistro(
       archivoBucket: item.archivoBucket ?? rawFc?.bucket ?? archivoOrden?.bucket ?? null,
       archivoPath: item.archivoPath ?? rawFc?.path ?? archivoOrden?.path ?? null,
       impuestosPendientes: item.impuestosPendientes,
+      analistaRaw: docKind !== 'oc'
+        ? (extra?.actorNombre || extra?.actor || rawFc?.subidoPor || null)
+        : (rawFc?.subidoPor || null),
+      analistaFecha: item.fecha ?? rawFc?.subidoEn ?? null,
       ordenItem: rawOrd,
       facturaOrigen: rawFc,
     });
@@ -552,6 +558,8 @@ export function desglosarColaParaRegistro(
       archivoBucket: archivoOrden?.bucket ?? null,
       archivoPath: archivoOrden?.path ?? null,
       impuestosPendientes: ['iva', 'islr', 'municipal'],
+      analistaRaw: null,
+      analistaFecha: (o.metodo_pago_en ?? o.created_at ?? '').slice(0, 10) || null,
       ordenItem: item,
     });
   }
