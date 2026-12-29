@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { sustraendoIslr } from '@/modules/libroFiscal/retencionesCalculo';
 import tabla from './tablaIslrDecreto1808.json';
@@ -7,17 +7,28 @@ const sujetos = ['Persona natural no residente', 'Persona natural residente', 'P
 const porcentaje = (valor: number | string | null) => typeof valor === 'number' ? `${valor.toLocaleString('es-VE')} %` : valor ?? '—';
 const bs = (valor: number) => `Bs ${valor.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function TablaIslrModal({ valorUt, onClose }: { valorUt: number; onClose: () => void }) {
+export function TablaIslrModal({ valorUt, onClose }: { valorUt?: number; onClose: () => void }) {
   const [sujeto, setSujeto] = useState(3);
   const [busqueda, setBusqueda] = useState('');
-  const ut = valorUt > 0 ? valorUt : tabla.unidadReferencia;
+  const [valorConfigurado, setValorConfigurado] = useState(0);
+  useEffect(() => {
+    if (valorUt !== undefined) return;
+    let vigente = true;
+    void import('@/modules/libroFiscal/retencionesFiscal.repository')
+      .then(({ getConfigRetencion }) => getConfigRetencion())
+      .then((config) => { if (vigente) setValorConfigurado(config.valorUt); })
+      .catch(() => undefined);
+    return () => { vigente = false; };
+  }, [valorUt]);
+  const valorActual = valorUt ?? valorConfigurado;
+  const ut = valorActual > 0 ? valorActual : tabla.unidadReferencia;
   const termino = busqueda.trim().toLocaleLowerCase('es');
   const filas = tabla.conceptos.filter((fila) =>
     [fila.concepto, fila.articulo, fila.sujetos[sujeto].codigo].some((v) => v?.toLocaleLowerCase('es').includes(termino)),
   );
 
   return <Modal title="Tabla de retenciones de ISLR" size="xl" onClose={onClose}>
-    <p>Decreto 1.808 · Unidad tributaria {valorUt > 0 ? 'configurada' : 'de referencia'} <strong>{bs(ut)}</strong>.</p>
+    <p>Decreto 1.808 · Unidad tributaria {valorActual > 0 ? 'configurada' : 'de referencia'} <strong>{bs(ut)}</strong>.</p>
     <div className="form-grid">
       <label>Tipo de contribuyente
         <select className="select" value={sujeto} onChange={(e) => setSujeto(Number(e.target.value))}>

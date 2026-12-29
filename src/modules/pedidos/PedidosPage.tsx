@@ -1261,7 +1261,7 @@ export function PedidosPage() {
       {/* Modal: SOLICITUD DE MERCADO (botón independiente · COCINA · urgente · Víveres y Art. de Limpieza) */}
       {porPagarOpen && <PendientesPorPagarModal onClose={() => setPorPagarOpen(false)} />}
       {reporteOpen && <ReporteComprasModal onClose={() => setReporteOpen(false)} />}
-      {tablaIslrServiciosOpen && <TablaIslrModal valorUt={0} onClose={() => setTablaIslrServiciosOpen(false)} />}
+      {tablaIslrServiciosOpen && <TablaIslrModal onClose={() => setTablaIslrServiciosOpen(false)} />}
       {reporteReintegrosOpen && (!soloSolicitud) && <ReporteReintegrosCompras onClose={() => setReporteReintegrosOpen(false)} />}
       {reporteMoldeableOpen && <ExportarComprasModal onReporteRenglon={() => { setReporteMoldeableOpen(false); setReporteOpen(true); }} onClose={() => setReporteMoldeableOpen(false)} onCierreDiario={() => { setReporteMoldeableOpen(false); setCierreOpen(true); }} />}
       {cierreOpen && <CierreDiarioModal onClose={() => setCierreOpen(false)} />}
@@ -2061,7 +2061,7 @@ function MetodoPagoModal({
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     total: netoAPagar,
     baseImponible: baseImponibleCalc > 0 ? baseImponibleCalc : netoAPagar,
-    baseIslr: baseIslrDeServicios(orden, baseImponibleCalc),
+    baseIslr: baseIslrDeServicios({ tipo: orden.clase === 'servicio' ? 'servicio' : orden.tipo, items: orden.items }, baseImponibleCalc),
     iva: ivaOrden,
   }), [netoAPagar, baseImponibleCalc, ivaOrden, orden]);
 
@@ -2589,7 +2589,7 @@ function MetodoPagoModal({
       </small>
       </>
       )}
-      {tablaIslrPago && <TablaIslrModal valorUt={0} onClose={() => setTablaIslrPago(false)} />}
+      {tablaIslrPago && <TablaIslrModal onClose={() => setTablaIslrPago(false)} />}
 </Modal>
   );
 }
@@ -5398,10 +5398,10 @@ function EditarOcModal({ orden, proveedores = [], proveedorMap, productos = [], 
   const total = totalDesdePartes({ subtotal: facturaNeta, iva: ivaOc, igtf: igtfOc, iva_incluido: ivaAdentro, ajuste: ajusteOc });
   const basesRetencion: BasesRetencionOc = useMemo(() => ({
     baseImponible: baseGravadaNeta,
-    baseIslr: baseIslrDeServicios({ tipo: orden.tipo, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
+    baseIslr: baseIslrDeServicios({ tipo: orden.clase === 'servicio' ? 'servicio' : orden.tipo, items }, Math.max(0, facturaNeta - (ivaAdentro ? ivaOc : 0))),
     iva: ivaOc,
     total,
-  }), [baseGravadaNeta, ivaOc, total, orden.tipo, items, facturaNeta, ivaAdentro]);
+  }), [baseGravadaNeta, ivaOc, total, orden.clase, orden.tipo, items, facturaNeta, ivaAdentro]);
   const retencionesEdit = useMemo(() => armarRetenciones(
     Object.fromEntries(Object.entries(retMarc).map(([k, v]) => [k, { modo: v!.modo, valor: Number(String(v!.valor).replace(',', '.')) || 0, moneda_pago: v!.moneda_pago }])),
     basesRetencion,

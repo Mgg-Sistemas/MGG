@@ -507,7 +507,7 @@ export function ReintegrosPendientesView({
                     <td style={{ padding: '.65rem .85rem', textAlign: 'center', verticalAlign: 'middle' }}>
                       {esPendiente ? (
                         <span style={{ fontSize: '.74rem', color: '#f59e0b', background: 'rgba(245, 158, 11, 0.1)', padding: '2px 8px', borderRadius: '4px', fontWeight: 600 }}>
-                          Esperando
+                          {item.avisoCompras ? 'Por confirmar' : 'Esperando'}
                         </span>
                       ) : item.estado === 'por_verificar' ? (
                         <span className="badge warning">Histórico por verificar</span>
@@ -521,12 +521,12 @@ export function ReintegrosPendientesView({
                               Ref: <span className="mono">{item.referencia}</span>
                             </div>
                           )}
-                          {item.avisoCompras && <VerAvisoReintegroProveedor aviso={item.avisoCompras} />}
                           {item.fechaReintegro && (
                             <small className="muted">Ingreso: {item.fechaReintegro}{item.cuenta ? ` · Cuenta: ${item.cuenta}` : ''}</small>
                           )}
                         </div>
                       )}
+                      {item.avisoCompras && <VerAvisoReintegroProveedor aviso={item.avisoCompras} />}
                     </td>
 
                     <td style={{ padding: '.65rem .85rem', textAlign: 'right', verticalAlign: 'middle' }}>
@@ -557,7 +557,7 @@ export function ReintegrosPendientesView({
                         <button
                           type="button"
                           className="btn btn-xs btn-ghost"
-                          disabled={!esPendiente}
+                          disabled={!esPendiente || Boolean(item.avisoCompras)}
                           onClick={() => setCobroItem(item)}
                           title="Ver mensaje de cobro y compartir por WhatsApp"
                         >

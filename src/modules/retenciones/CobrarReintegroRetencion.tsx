@@ -39,7 +39,9 @@ export function CobrarReintegroRetencion({
   const [monto, setMonto] = useState(numeroATexto(esperado));
   const [fecha, setFecha] = useState(item.avisoCompras?.fecha ?? hoyVE());
   const [archivos, setArchivos] = useState<File[]>([]);
-  const [subidos] = useState(() => new Map<File, string>());
+  const [usarSoportesCompras, setUsarSoportesCompras] = useState(false);
+  const soportesCompras = item.avisoCompras?.soportes ?? [];
+  const [subidos] = useState(() => new Map<File | string, string>());
   const [ingresos, setIngresos] = useState<IngresoParaVincular[]>([]);
   const [ingreso, setIngreso] = useState('');
   const [sinIngreso, setSinIngreso] = useState(false);
@@ -112,18 +114,34 @@ export function CobrarReintegroRetencion({
         if (!(esperado > 0)) throw new Error('Verifica el importe retenido en Bs antes de registrar el reintegro.');
         const valor = montoReintegro(monto);
         if (Math.abs(valor - esperado) > 0.001) throw new Error('El monto debe coincidir con la deuda pendiente. Actualiza la lista si el importe cambió.');
-        if (!caja || !cuenta || !referencia.trim() || !archivos.length) throw new Error('Selecciona caja y cuenta, e indica referencia y comprobante.');
+        const fuentes = usarSoportesCompras
+          ? soportesCompras.map((soporte) => ({ clave: soporte.path, nombre: soporte.nombre, tipo: soporte.tipo }))
+          : archivos.map((archivo) => ({ clave: archivo, nombre: archivo.name, tipo: archivo.type }));
+        if (!caja || !cuenta || !referencia.trim() || !fuentes.length) {
+          throw new Error('Selecciona caja y cuenta, e indica referencia y comprobante.');
+        }
         if (!fecha || fecha > hoyVE()) throw new Error('Indica una fecha válida que no sea futura.');
         const soportes = [];
-        for (const archivo of archivos) {
-          let path = subidos.get(archivo);
+        for (const fuente of fuentes) {
+          let path = subidos.get(fuente.clave);
           if (!path) {
-            path = (item.ordenId || 'retenciones') + '/reintegro-retencion-' + crypto.randomUUID() + '-' + archivo.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
-            const { error } = await supabase.storage.from('compras-oc').upload(path, archivo, { contentType: archivo.type });
+            let contenido: Blob;
+            if (typeof fuente.clave === 'string') {
+              const { data, error } = await supabase.storage.from('avisos-reintegro-proveedor').download(fuente.clave);
+              if (error || !data) {
+                throw new Error('No se pudo recuperar el soporte de Compras. Vuelve a intentarlo o adjunta el comprobante.');
+              }
+              contenido = data;
+            } else {
+              contenido = fuente.clave;
+            }
+            const nombreSeguro = fuente.nombre.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-80);
+            path = (item.ordenId || 'retenciones') + '/reintegro-retencion-' + crypto.randomUUID() + '-' + nombreSeguro;
+            const { error } = await supabase.storage.from('compras-oc').upload(path, contenido, { contentType: fuente.tipo });
             if (error) throw new Error(error.message);
-            subidos.set(archivo, path);
+            subidos.set(fuente.clave, path);
           }
-          soportes.push({ path, nombre: archivo.name.slice(0, 255), tipo: archivo.type });
+          soportes.push({ path, nombre: fuente.nombre.slice(0, 255), tipo: fuente.tipo });
         }
         await confirmarIngresoRetencion(item.id, {
           cajaId: caja,
@@ -232,7 +250,11 @@ export function CobrarReintegroRetencion({
                 Referencia bancaria o recibo
                 <input className="input" required value={referencia} onChange={(e) => setReferencia(e.target.value)} />
               </label>
-              <SoportesReintegro archivos={archivos} onChange={setArchivos} />
+              {soportesCompras.length > 0 && <label>
+                <input type="checkbox" checked={usarSoportesCompras} onChange={(e) => setUsarSoportesCompras(e.target.checked)} />
+                {' '}Usar como comprobantes los soportes revisados de Compras ({soportesCompras.length})
+              </label>}
+              {!usarSoportesCompras && <SoportesReintegro archivos={archivos} onChange={setArchivos} />}
             </>
           )}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.5rem', justifyContent: 'flex-end' }}>

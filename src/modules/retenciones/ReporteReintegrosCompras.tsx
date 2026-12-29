@@ -56,7 +56,11 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   const [cruce, setCruce] = useState('');
   const [estado, setEstado] = useState(soloImpuestos ? 'Pendiente' : '');
   const [registro, setRegistro] = useState<Fila | null>(null);
-  const [avisos, setAvisos] = useState<Record<string, AvisoReintegroProveedor>>({});
+  const [resultadoAvisos, setResultadoAvisos] = useState<{
+    filas: Fila[];
+    avisos?: Record<string, AvisoReintegroProveedor>;
+    error?: true;
+  }>();
   const [cobro, setCobro] = useState<Fila | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState<{ rango: typeof rango; filas?: Fila[]; error?: string }>();
@@ -83,19 +87,27 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   useEffect(() => {
     if (!soloImpuestos || !filasCargadas) return;
     let vigente = true;
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), 25000);
     const ids = filasCargadas.filter((fila) => fila.origen === 'Retenciones').map((fila) => fila.id);
     const cargar = async () => {
       const nuevos: Record<string, AvisoReintegroProveedor> = {};
       for (let desde = 0; desde < ids.length && vigente; desde += 200) {
-        const { data, error } = await supabase.rpc('compras_listar_avisos_reintegros_proveedor', { p_ids: ids.slice(desde, desde + 200) });
+        const { data, error } = await supabase.rpc('compras_listar_avisos_reintegros_proveedor', {
+          p_ids: ids.slice(desde, desde + 200),
+        }).abortSignal(abort.signal);
         if (error) throw error;
         for (const fila of data ?? []) nuevos[fila.id] = fila.aviso;
       }
-      if (vigente) setAvisos((previos) => ({ ...nuevos, ...previos }));
+      if (vigente) setResultadoAvisos({ filas: filasCargadas, avisos: nuevos });
     };
-    void cargar().catch(() => undefined);
-    return () => { vigente = false; };
+    void cargar()
+      .catch(() => { if (vigente) setResultadoAvisos({ filas: filasCargadas, error: true }); })
+      .finally(() => clearTimeout(timeout));
+    return () => { vigente = false; clearTimeout(timeout); abort.abort(); };
   }, [filasCargadas, soloImpuestos]);
+  const avisosActuales = resultadoAvisos?.filas === filasCargadas ? resultadoAvisos : undefined;
+  const avisos = avisosActuales?.avisos;
   const criterio = busqueda.trim().toLocaleLowerCase('es');
   const delOrigen = (actual?.filas ?? []).filter((f) => !origen || f.origen === origen);
   const pendientes = delOrigen.filter((f) => f.estado === 'Pendiente');
@@ -105,7 +117,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
     : 0;
   const filas = delOrigen.filter((f) => (!estado || f.estado === estado)
     && (!cruce || f.cruce === cruce)
-    && [f.codigo, f.proveedor, f.rif, f.factura, f.comprobante, f.referencia]
+    && [f.codigo, f.proveedor, f.rif, f.factura, f.comprobante, f.referencia, avisos?.[f.id]?.referencia]
       .some((valor) => (valor ?? '').toLocaleLowerCase('es').includes(criterio)));
 
   async function exportar() {
@@ -160,6 +172,10 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
         <label className="form-row" style={{ margin: 0 }}>Buscar<input className="input" type="search" placeholder="Proveedor, OC, factura o referencia" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} /></label>
       </div>
       {errorPdf && <p role="alert">{errorPdf}</p>}
+      {avisosActuales?.error && <p role="alert">
+        No se pudieron verificar los avisos de Compras.{' '}
+        <button type="button" className="btn btn-ghost" onClick={() => setRango({ ...rango })}>Reintentar</button>
+      </p>}
       {!rangoValido ? <p>Selecciona un rango de fechas válido.</p>
         : !actual ? <CargaModulo tipo="tabla" etiqueta="Cargando reintegros…" />
         : actual.error ? <p role="alert">{actual.error} <button type="button" className="btn btn-ghost" onClick={() => setRango({ ...rango })}>Reintentar</button></p>
@@ -168,11 +184,12 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
             <table className="table" data-sin-ficha>
               <thead><tr>{columnas.map((c) => <th key={c} scope="col">{c}</th>)}{soloImpuestos && <th scope="col">Acciones</th>}</tr></thead>
               <tbody>{filas.map((f) => <tr key={f.origen + f.id}>{celdas(f).map((valor, i) => <td key={columnas[i]}>{valor}</td>)}{soloImpuestos && <td>
-                {avisos[f.id] && <VerAvisoReintegroProveedor aviso={avisos[f.id]} />}
-                {f.estado === 'Pendiente' && f.proveedor && !f.fecha_ingreso && !avisos[f.id] && (
+                {!avisosActuales && <span className="muted">Verificando aviso…</span>}
+                {avisos?.[f.id] && <VerAvisoReintegroProveedor aviso={avisos[f.id]} />}
+                {f.estado === 'Pendiente' && f.proveedor && !f.fecha_ingreso && avisos && !avisos[f.id] && (
                   <button type="button" className="btn btn-ghost" onClick={() => setCobro(f)}>💬 Cobro</button>
                 )}
-                {puedeRegistrar && f.estado === 'Pendiente' && f.moneda === 'Bs' && !f.fecha_ingreso && !avisos[f.id] && (
+                {puedeRegistrar && f.estado === 'Pendiente' && f.moneda === 'Bs' && !f.fecha_ingreso && avisos && !avisos[f.id] && (
                   <button type="button" className="btn btn-ghost" onClick={() => setRegistro(f)}>Registrar reintegro</button>
                 )}
               </td>}</tr>)}</tbody>
@@ -182,7 +199,12 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
         id={registro.id} proveedor={registro.proveedor ?? registro.codigo ?? 'Proveedor'}
         monto={registro.moneda + ' ' + formato.format(registro.monto)}
         onClose={() => setRegistro(null)}
-        onSaved={(aviso) => { setAvisos((previos) => ({ ...previos, [registro.id]: aviso })); setRegistro(null); }}
+        onSaved={(aviso) => {
+          setResultadoAvisos((previo) => previo?.avisos
+            ? { ...previo, avisos: { ...previo.avisos, [registro.id]: aviso } }
+            : previo);
+          setRegistro(null);
+        }}
       />}
       {cobro && <MensajeCobroReintegroModal onClose={() => setCobro(null)} cobro={{
         empresa: EMPRESA_NOMBRE,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { Modal } from '@/shared/ui/Modal';
 import { SoportesReintegro } from './SoportesReintegro';
@@ -59,14 +59,17 @@ export function RegistrarAvisoReintegroProveedor({
   const [referencia, setReferencia] = useState('');
   const [archivos, setArchivos] = useState<File[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const guardadoEnCurso = useRef(false);
   const [error, setError] = useState('');
 
   async function guardar() {
+    if (guardadoEnCurso.current) return;
     if (!fecha || !referencia.trim()) { setError('Indica la fecha y la referencia del proveedor.'); return; }
     if (archivos.some((archivo) => !tipos.has(archivo.type))) {
       setError('Adjunta imágenes PNG, JPG, WEBP, GIF o un PDF.');
       return;
     }
+    guardadoEnCurso.current = true;
     setGuardando(true);
     setError('');
     const soportes: SoporteAviso[] = [];
@@ -84,9 +87,12 @@ export function RegistrarAvisoReintegroProveedor({
       if (errorGuardado || !data) throw new Error(errorGuardado?.message ?? 'No se confirmó el aviso.');
       onSaved(data as AvisoReintegroProveedor);
     } catch (err) {
-      if (soportes.length) void almacenamiento.remove(soportes.map((s) => s.path));
+      if (soportes.length) {
+        try { await almacenamiento.remove(soportes.map((s) => s.path)); } catch { /* Conserva el error de guardado. */ }
+      }
       setError(err instanceof Error ? err.message : 'No se pudo registrar el aviso.');
     } finally {
+      guardadoEnCurso.current = false;
       setGuardando(false);
     }
   }
