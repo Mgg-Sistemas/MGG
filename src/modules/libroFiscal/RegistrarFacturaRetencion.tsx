@@ -86,6 +86,10 @@ import { listFacturasBuzon, actualizarEstatusFacturaBuzon, type FacturaExternaBu
 import { FacturaEnsambladaModal } from './FacturaEnsambladaModal';
 import { cargarPersonasConHistorial, type PersonasMap } from '@/shared/lib/personas';
 import { resolverAnalistaOrigen } from '@/modules/retenciones/analistaOrigen';
+import {
+  contrastarConTesoreria,
+  leerReferenciaOrden,
+} from '@/modules/retenciones/referenciaComprasRetencion';
 
 /** Para calcular mientras se escribe. Lo ilegible lo señala `ilegibles` antes de registrar. */
 const nDec = (v: string) => leerMonto(v) ?? 0;
@@ -240,6 +244,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   // Al registrar con éxito: se queda el resultado para ofrecer «Compartir por WhatsApp».
   const [resultado, setResultado] = useState<Awaited<ReturnType<typeof registrarFactura>> | null>(null);
   const [pagoResultado, setPagoResultado] = useState<MontoPagado | null>(null);
+  const [pagoRealOrden, setPagoRealOrden] = useState<MontoPagado | null>(null);
   const { marcarSucio, pedirCierre, dialogo } = useDescartar(onClose, saving);
   // R7: el cálculo con la regla vigente de cada línea (por id de línea); sin entrada = el cálculo de hoy.
   const [conR7, setConR7] = useState(false);
@@ -620,15 +625,38 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     const tipoSugerido: TipoImpuesto = prefPend
       ?? (puedePracticarEmpresa('islr', configEfectiva) ? 'islr' : (puedePracticarEmpresa('municipal', configEfectiva) ? 'municipal' : 'iva'));
     const sujetoSugerido = sugerirSujetoPorRif(provInfo.rif)?.sujeto ?? 'pj_domiciliada';
-    const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
+    const refOrd = direccion === 'practicada' ? leerReferenciaOrden(o, null) : null;
+    if (refOrd?.modalidadSugerida) {
+      setModalidadLiquidacion(refOrd.modalidadSugerida);
+    }
 
-    setLineas([nuevaLinea({
-      tipo: tipoSugerido,
-      sujeto: sujetoSugerido,
-      conceptoId: conceptoSugerido,
-      baseStr: numeroATexto(baseCalc),
-      ivaStr: numeroATexto(ivaItem),
-    })]);
+    const tiposCompras = refOrd
+      ? Array.from(new Set(
+        refOrd.impuestos
+          .map((imp) => imp.tipo)
+          .filter((t) => puedePracticarEmpresa(t, configEfectiva) && tiposDeLinea(impuestosActivos, fichasImpuesto, direccion, t).some((x) => x.key === t)),
+      ))
+      : [];
+
+    if (tiposCompras.length > 0) {
+      setLineas(tiposCompras.map((t) => nuevaLinea({
+        tipo: t,
+        sujeto: sujetoSugerido,
+        conceptoId: sugerirConceptoParaLinea(conceptos, t, sujetoSugerido),
+        baseStr: numeroATexto(baseCalc),
+        ivaStr: numeroATexto(ivaItem),
+      })));
+    } else {
+      const conceptoSugerido = sugerirConceptoParaLinea(conceptos, tipoSugerido, sujetoSugerido);
+
+      setLineas([nuevaLinea({
+        tipo: tipoSugerido,
+        sujeto: sujetoSugerido,
+        conceptoId: conceptoSugerido,
+        baseStr: numeroATexto(baseCalc),
+        ivaStr: numeroATexto(ivaItem),
+      })]);
+    }
 
     if (item.archivoPath) {
       setAdjuntoExistente({
@@ -684,6 +712,23 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [comprasYServicios, origenSeleccionadoId]);
 
   const ordenSeleccionadaObj = useMemo(() => origenSeleccionado?.ordenItem?.orden ?? null, [origenSeleccionado]);
+  useEffect(() => {
+    const ocId = ordenSeleccionadaObj?.id;
+    if (!ocId) {
+      setPagoRealOrden(null);
+      return;
+    }
+    let activo = true;
+    setPagoRealOrden(null);
+    montoPagadoDeOrden(ocId)
+      .then((p) => { if (activo) setPagoRealOrden(p); })
+      .catch(() => { if (activo) setPagoRealOrden(null); });
+    return () => { activo = false; };
+  }, [ordenSeleccionadaObj?.id]);
+  const referenciaOrden = useMemo(
+    () => (direccion === 'practicada' ? leerReferenciaOrden(ordenSeleccionadaObj, pagoRealOrden) : null),
+    [direccion, ordenSeleccionadaObj, pagoRealOrden],
+  );
   const analistaOrigenSeleccionado = useMemo(
     () => (origenSeleccionado ? resolverAnalistaOrigen(origenSeleccionado, personasMap) : ''),
     [origenSeleccionado, personasMap],
@@ -1322,6 +1367,10 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [esManual, lineas, montoDe]);
 
   const totalRetenidoBs = enBolivares(totalRetenido, moneda, tasa);
+  const contrasteTesoreria = useMemo(
+    () => contrastarConTesoreria(referenciaOrden, totalRetenido, moneda === 'Bs' ? 'Bs' : 'USD', totalRetenidoBs),
+    [referenciaOrden, totalRetenido, moneda, totalRetenidoBs],
+  );
 
   const conceptosDeLinea = (l: LineaUI) => conceptos.filter((c) => c.tipo === l.tipo && (c.sujeto === l.sujeto || c.sujeto === 'todos')).map((c) => conceptoConAlicuotaEmpresa(c, configEfectiva));
 
@@ -1892,6 +1941,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 placeholder="Escribe código (OC, CD, SD), servicio, proveedor, analista o monto para buscar…"
               />
               {origenSeleccionado ? (
+                <>
                 <div style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -1914,6 +1964,80 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       : 'Al registrar, la factura quedará enlazada al documento de Compras.'}
                   </small>
                 </div>
+                {origenSeleccionado.docKind === 'oc' && referenciaOrden && (
+                  <div style={{
+                    marginTop: '.4rem',
+                    padding: '.45rem .65rem',
+                    borderRadius: '6px',
+                    background: 'rgba(148, 163, 184, 0.08)',
+                    border: '1px solid rgba(148, 163, 184, 0.25)',
+                    display: 'grid',
+                    gap: '.28rem',
+                    fontSize: '.77rem',
+                  }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.4rem' }}>
+                      <strong style={{ color: 'var(--text-normal)' }}>
+                        📋 Referencia de Compras (borrador editable):
+                      </strong>
+                      {referenciaOrden.momento && (
+                        <span className="muted">
+                          {referenciaOrden.momento === 'antes' ? 'Antes de pagar' : 'Después de pagar'} ·
+                        </span>
+                      )}
+                      {referenciaOrden.impuestos.length > 0 ? (
+                        referenciaOrden.impuestos.map((imp) => (
+                          <span
+                            key={imp.tipo}
+                            className="mono"
+                            style={{
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              background: 'rgba(255, 255, 255, 0.06)',
+                              border: '1px solid rgba(255, 255, 255, 0.12)',
+                            }}
+                          >
+                            {imp.etiqueta}{imp.pct != null ? ` ${imp.pct}%` : ''} · {money(imp.monto, imp.moneda)}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="muted">Compras no indicó retenciones estimadas.</span>
+                      )}
+                    </div>
+                    {contrasteTesoreria?.estado === 'sin_pago' && (
+                      <div className="muted">
+                        💳 Tesorería: pago aún sin registrar (puedes emitir normalmente).
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'pago_completo' && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '.45rem', color: '#38bdf8' }}>
+                        <span>
+                          💳 Tesorería: pago registrado al 100% sin descuento de retención.
+                        </span>
+                        {modalidadLiquidacion !== 'espera_reintegro' && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            style={{ fontSize: '.73rem', padding: '1px 8px', borderColor: 'rgba(56, 189, 248, 0.45)', color: '#38bdf8' }}
+                            onClick={() => { marcarSucio(); setModalidadLiquidacion('espera_reintegro'); }}
+                          >
+                            Usar «Espera reintegro»
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'coincide' && (
+                      <div style={{ color: 'var(--success, #22c55e)' }}>
+                        💳 Tesorería: descontó {money(contrasteTesoreria.descontado, contrasteTesoreria.moneda)} (coincide con el cálculo).
+                      </div>
+                    )}
+                    {contrasteTesoreria?.estado === 'difiere' && (
+                      <div style={{ color: 'var(--warning, #f59e0b)' }}>
+                        ⚠ Tesorería descontó {money(contrasteTesoreria.descontado, contrasteTesoreria.moneda)} y Retenciones calcula {money(contrasteTesoreria.calculado, contrasteTesoreria.moneda)} (dif. {contrasteTesoreria.diferencia > 0 ? '+' : ''}{money(contrasteTesoreria.diferencia, contrasteTesoreria.moneda)}). Puedes emitir igual y conciliar el ajuste.
+                      </div>
+                    )}
+                  </div>
+                )}
+                </>
               ) : (
                 <div style={{
                   marginTop: '.4rem',
