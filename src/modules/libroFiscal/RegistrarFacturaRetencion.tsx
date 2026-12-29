@@ -260,6 +260,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   const [direccion, setDireccion] = useState<DireccionRetencion>(s.direccion ?? 'practicada');
   const verProveedores = usePermissions().can('proveedores');
   const [proveedorId, setProveedorId] = useState(s.contraparteId ?? '');
+  const [proveedorElegidoManualmente, setProveedorElegidoManualmente] = useState(Boolean(s.contraparteId));
   const [contraparte, setContraparte] = useState(s.contraparteNombre ?? '');
   const [rif, setRif] = useState(s.contraparteRif ?? '');
   const [moneda, setMoneda] = useState(s.moneda ?? 'Bs');
@@ -546,7 +547,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   }, [colaPendientes, comprasYServicios, s.docKind, s.docId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const origenesFiltrados = useMemo(() => {
-    if (!proveedorId) return comprasYServicios;
+    if (!proveedorElegidoManualmente || !proveedorId) return comprasYServicios;
     const provSel = proveedores.find((p) => p.id === proveedorId);
     const nombreSel = (provSel?.razon_social ?? contraparte).trim().toLowerCase();
     return comprasYServicios.filter((it) => {
@@ -554,7 +555,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       if (nombreSel && it.proveedorNombre) return it.proveedorNombre.trim().toLowerCase() === nombreSel;
       return true;
     });
-  }, [comprasYServicios, proveedorId, proveedores, contraparte]);
+  }, [comprasYServicios, proveedorElegidoManualmente, proveedorId, proveedores, contraparte]);
 
   function sugerirConceptoParaLinea(
     cs: ConceptoRetencion[],
@@ -608,6 +609,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
       overrideSemilla?.contraparteRif ?? item.proveedorRif,
     );
     if (provInfo.id) setProveedorId(provInfo.id);
+    setProveedorElegidoManualmente(false);
     setContraparte(provInfo.nombre);
     setRif(provInfo.rif);
 
@@ -687,13 +689,32 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
     }
   }
 
-  function elegirOrigenCompras(id: string) {
+  function limpiarOrigenCompras() {
     marcarSucio();
-    setOrigenSeleccionadoId(id);
+    setOrigenSeleccionadoId('');
+    setAdjuntoExistente(null);
+    setProveedorElegidoManualmente(false);
+    setProveedorId('');
+    setContraparte('');
+    setRif('');
+    setFacturaTotal(numeroATexto(0));
+    setIvaFacturaStr('');
+    setRenglonesValery([]);
+    setPagoRealOrden(null);
+    setModalidadLiquidacion('deduccion_pago');
+    const tipoBase: TipoImpuesto = puedePracticarEmpresa('islr', configEfectiva)
+      ? 'islr'
+      : (puedePracticarEmpresa('municipal', configEfectiva) ? 'municipal' : 'iva');
+    setLineas([nuevaLinea({ tipo: tipoBase })]);
+  }
+
+  function elegirOrigenCompras(id: string) {
     if (!id) {
-      setAdjuntoExistente(null);
+      limpiarOrigenCompras();
       return;
     }
+    marcarSucio();
+    setOrigenSeleccionadoId(id);
     const item = comprasYServicios.find((x) => x.id === id || (x.docKind === 'oc' && x.docId === id));
     if (!item) return;
     aplicarSeleccionOrigen(item);
@@ -1102,6 +1123,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
   /** El proveedor llena razón social y RIF. El sujeto del ISLR no se toca: se sugiere en cada línea. */
   function elegirProveedor(id: string) {
     marcarSucio();
+    setProveedorElegidoManualmente(Boolean(id));
     setProveedorId(id);
     const p = proveedores.find((x) => x.id === id);
     if (p) { setContraparte(p.razon_social); setRif(p.rif ?? ''); }
@@ -1895,7 +1917,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   className={`btn btn-sm ${modoOrigen === 'oc' ? 'btn-primary' : 'btn-ghost'}`}
                   onClick={() => { marcarSucio(); setModoOrigen('oc'); setConfirmoFueraSistema(false); }}
                 >
-                  📄 Compras, Servicios y OC {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
+                  📄 Órdenes de Compra (OC) {comprasYServicios.length > 0 && `(${comprasYServicios.length})`}
                 </button>
               )}
               {buzonHabilitado && (
@@ -1921,14 +1943,14 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
             <div style={{ marginTop: '.35rem' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.25rem' }}>
                 <label style={{ fontSize: '.82rem', fontWeight: 600, margin: 0 }}>
-                  🔍 Buscar y seleccionar OC, Compra o Servicio pendiente ({origenesFiltrados.length}):
+                  🔍 Buscar y seleccionar OC pendiente ({origenesFiltrados.length}):
                 </label>
                 {origenSeleccionadoId && (
                   <button
                     type="button"
                     className="btn btn-sm btn-ghost"
                     style={{ fontSize: '.72rem', padding: '1px 6px', color: 'var(--text-muted)' }}
-                    onClick={() => { marcarSucio(); setOrigenSeleccionadoId(''); setAdjuntoExistente(null); }}
+                    onClick={limpiarOrigenCompras}
                   >
                     ✕ Limpiar selección
                   </button>
@@ -1938,7 +1960,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                 value={origenSeleccionado?.id ?? ''}
                 onChange={elegirOrigenCompras}
                 options={opcionesOrdenes}
-                placeholder="Escribe código (OC, CD, SD), servicio, proveedor, analista o monto para buscar…"
+                placeholder="Escribe código (OC), proveedor, analista o monto para buscar…"
               />
               {origenSeleccionado ? (
                 <>
@@ -2047,7 +2069,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                   border: '1px solid rgba(245, 158, 11, 0.35)',
                 }}>
                   <small style={{ color: 'var(--warning, #f59e0b)', fontWeight: 600, display: 'block', fontSize: '.78rem' }}>
-                    ⚠ Obligatorio enlazar: busca y selecciona la OC, Compra o Servicio de la lista para que quede conciliada automáticamente. Si realmente no proviene de ninguna orden del sistema, selecciona arriba «Fuera del sistema (sin OC/OS)».
+                    ⚠ Obligatorio enlazar: busca y selecciona la OC de la lista para que quede conciliada automáticamente. Si realmente no proviene de ninguna orden del sistema, selecciona arriba «Fuera del sistema (sin OC/OS)».
                   </small>
                 </div>
               )}
@@ -2149,7 +2171,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                     </small>
                     {pendientesOcProv.length > 0 && (
                       <button type="button" className="btn btn-sm btn-primary" onClick={() => { marcarSucio(); setModoOrigen('oc'); setConfirmoFueraSistema(false); }}>
-                        🔗 Ir a Compras, Servicios y OC
+                        🔗 Ir a Órdenes de Compra (OC)
                       </button>
                     )}
                     {pendientesBuzonProv.length > 0 && (
@@ -2421,7 +2443,7 @@ export function RegistrarFacturaRetencion({ semilla: s = {}, actor, actorName, o
                       type="button"
                       className="btn btn-sm btn-ghost"
                       style={{ fontSize: '.72rem', padding: '1px 7px', color: 'var(--text-muted)' }}
-                      onClick={() => { setProveedorId(''); setContraparte(''); setRif(''); setEditandoProveedor(false); }}
+                      onClick={() => { setProveedorElegidoManualmente(false); setProveedorId(''); setContraparte(''); setRif(''); setEditandoProveedor(false); }}
                       title="Cambiar a otro proveedor"
                     >
                       🔄 Cambiar
