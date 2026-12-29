@@ -6,6 +6,7 @@ import { CargaFilas, CargaModulo } from '@/shared/ui/CargaModulo';
 import { CATEGORIA_SERVICIOS_TECNOLOGICOS, OPCIONES_SERVICIOS_TECNOLOGICOS, esCategoriaTecnologica, esTipoTecnologico, ERROR_TIPO_TECNOLOGICO } from './serviciosTecnologicos';
 import { esServicioTecnologico } from './serviciosTecnologicos';
 import { cantidadEnUso, textoCantidadCompra, usaUnidadCompra } from './unidadCompra';
+import { ExcedentesRecepcion } from './ExcedentesRecepcion';
 import { ReintegrosProveedor } from './ReintegrosProveedor';
 import { PendientesCotizar } from './PendientesCotizar';
 import { errorMarcasRecepcion, marcaCambio, textoMarcaRecepcion } from './marcaRecibida';
@@ -493,6 +494,12 @@ export function PedidosPage() {
   // las CUENTAS A CRÉDITO. El modal lee en vivo (realtime) y adentro genera el PDF.
   const [porPagarOpen, setPorPagarOpen] = useState(false);
   const [reporteOpen, setReporteOpen] = useState(false);
+  const [abrirReintegrosKey, setAbrirReintegrosKey] = useState(0);
+  const [abrirExcedentesKey, setAbrirExcedentesKey] = useState(0);
+  const [abrirCotizarPendKey, setAbrirCotizarPendKey] = useState(0);
+  const [reintegrosCount, setReintegrosCount] = useState(0);
+  const [excedentesCount, setExcedentesCount] = useState(0);
+  const [cotizarPendCount, setCotizarPendCount] = useState(0);
   const [reporteReintegrosOpen, setReporteReintegrosOpen] = useState(false);
   const [reporteMoldeableOpen, setReporteMoldeableOpen] = useState(false);
   const [cierreOpen, setCierreOpen] = useState(false);
@@ -841,8 +848,11 @@ export function PedidosPage() {
           </p>
         </div>
         <div className="actions compras-acciones-cabecera">
-          {!soloSolicitud && <ReintegrosProveedor verImpuestos canWrite={canManageProcurement} />}
-          {!soloSolicitud && <PendientesCotizar />}
+          {!soloSolicitud && <>
+            <ReintegrosProveedor verImpuestos canWrite={canManageProcurement} ocultarBoton abrirTrigger={abrirReintegrosKey} onCount={setReintegrosCount} />
+            <ExcedentesRecepcion ocultarBoton abrirTrigger={abrirExcedentesKey} onCount={setExcedentesCount} />
+            <PendientesCotizar ocultarBoton abrirTrigger={abrirCotizarPendKey} onCount={setCotizarPendCount} />
+          </>}
           {!soloSolicitud && (
             <MenuAcciones
               label="Reportes"
@@ -856,15 +866,20 @@ export function PedidosPage() {
               ]}
             />
           )}
-          {!soloSolicitud && scope !== 'compra_directa' && scope !== 'oc_lote' && scope !== 'servicio_directo' && (
+          {!soloSolicitud && (
             <MenuAcciones
               label="Gestión"
               icon="⚙️"
-              badge={fijasQueTocan.length || null}
+              badge={(reintegrosCount + excedentesCount + cotizarPendCount + fijasQueTocan.length) || null}
               alinear="right"
               variant="outline"
               items={[
-                { id: 'cat', label: 'Categorías', icon: '📒', onClick: () => setModal({ kind: 'catalogo' }) },
+                { id: 'exc', label: 'Excedentes', icon: '📦', badge: excedentesCount || null, onClick: () => setAbrirExcedentesKey((k) => k + 1) },
+                { id: 'rein', label: 'Reintegros de proveedores', icon: '↩', badge: reintegrosCount || null, onClick: () => setAbrirReintegrosKey((k) => k + 1) },
+                { id: 'pend', label: 'Pendientes de cotizar', icon: '⏳', badge: cotizarPendCount || null, onClick: () => setAbrirCotizarPendKey((k) => k + 1) },
+                ...(scope !== 'compra_directa' && scope !== 'oc_lote' && scope !== 'servicio_directo'
+                  ? [{ id: 'cat', label: 'Categorías', icon: '📒', onClick: () => setModal({ kind: 'catalogo' }) }]
+                  : []),
                 ...((scope === 'pedidos' || scope === 'oc') && canManageProcurement
                   ? [{ id: 'fijas', label: 'Compras fijas', icon: '🔁', badge: fijasQueTocan.length || null, onClick: () => setComprasFijasOpen(true) }]
                   : []),

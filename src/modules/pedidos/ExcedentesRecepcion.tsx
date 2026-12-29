@@ -11,7 +11,7 @@ interface Excedente {
   id: string; codigo: string; proveedor: string; fecha: string; nota: string | null;
   items: { sku: string; nombre: string; cantidad: number; cantidad_recibida: number; excedente: number; unidad: string }[];
 }
-export function ExcedentesRecepcion() {
+export function ExcedentesRecepcion({ ocultarBoton = false, abrirTrigger = 0, onCount }: { ocultarBoton?: boolean; abrirTrigger?: number; onCount?: (n: number) => void } = {}) {
   const [open, setOpen] = useState(false);
   const [filas, setFilas] = useState<Excedente[]>([]);
   const [error, setError] = useState('');
@@ -25,10 +25,12 @@ export function ExcedentesRecepcion() {
   }, []);
   useEffect(() => { void cargar(); const t = setInterval(() => { if (!document.hidden) void cargar(); }, 30000); return () => clearInterval(t); }, [cargar]);
   useRealtime(['ordenes'], () => { void cargar(); });
+  useEffect(() => { if (abrirTrigger) { setOpen(true); void cargar(); } }, [abrirTrigger, cargar]);
+  useEffect(() => { onCount?.(filas.length); }, [filas.length, onCount]);
   const visibles = filas.filter(f => [f.codigo, f.proveedor, f.nota, ...f.items.map(i => i.sku + ' ' + i.nombre)].join(' ').toLocaleLowerCase().includes(buscar.trim().toLocaleLowerCase()));
   const actual = Math.min(pagina, Math.max(1, Math.ceil(visibles.length / POR_PAGINA_COMPRAS)));
   return <>
-    <button className={'btn ' + (filas.length ? 'btn-primary' : 'btn-ghost')} onClick={() => { setOpen(true); void cargar(); }}>📦 Excedentes ({filas.length})</button>
+    {!ocultarBoton && <button className={'btn ' + (filas.length ? 'btn-primary' : 'btn-ghost')} onClick={() => { setOpen(true); void cargar(); }}>📦 Excedentes ({filas.length})</button>}
     {open && <Modal title="📦 Excedentes entregados por proveedores" onClose={() => setOpen(false)}>
       <div className="compras-panel"><p className="muted">Diferencias registradas por Almacén para revisión de Compras. No modifican automáticamente el importe comprado.</p>
         <div className="compras-barra"><input className="input" aria-label="Buscar excedentes" placeholder="OC, proveedor o producto…" value={buscar} onChange={e => { setBuscar(e.target.value); setPagina(1); }} /><button className="btn btn-ghost" onClick={() => void cargar()}>Actualizar</button></div>

@@ -21,7 +21,7 @@ interface PendienteCotizar {
   created_at: string;
 }
 
-export function PendientesCotizar({ origenId, compacto = false }: { origenId?: string; compacto?: boolean }) {
+export function PendientesCotizar({ origenId, compacto = false, ocultarBoton = false, abrirTrigger = 0, onCount }: { origenId?: string; compacto?: boolean; ocultarBoton?: boolean; abrirTrigger?: number; onCount?: (n: number) => void }) {
   const [open, setOpen] = useState(false);
   const [ordenesOrigen, setOrdenesOrigen] = useState<Record<string, OrdenTarjeta>>({});
   const [lista, setLista] = useState<PendienteCotizar[]>([]);
@@ -54,6 +54,10 @@ export function PendientesCotizar({ origenId, compacto = false }: { origenId?: s
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime(['ordenes'], () => { void cargar(); });
 
+  useEffect(() => { if (abrirTrigger) setOpen(true); }, [abrirTrigger]);
+  const cantidad = lista.reduce((total, fila) => total + fila.items.length, 0);
+  useEffect(() => { onCount?.(cantidad); }, [cantidad, onCount]);
+
   const visibles = useMemo(() => {
     const texto = buscar.trim().toLocaleLowerCase();
     return texto ? lista.filter(f =>
@@ -65,8 +69,8 @@ export function PendientesCotizar({ origenId, compacto = false }: { origenId?: s
   const inicio = (paginaActual - 1) * POR_PAGINA_COMPRAS;
 
   return <span onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-    <button className={compacto ? "badge warning" : "btn btn-ghost"} style={compacto ? { cursor: 'pointer' } : undefined} onClick={(e) => { e.stopPropagation(); setOpen(true); }} onKeyDown={(e) => e.stopPropagation()}>
-      {compacto ? 'Cotizar pendientes' : 'Pendientes de cotizar'}{!loading && !error ? ' (' + lista.reduce((total, f) => total + f.items.length, 0) + ' productos)' : ''}
+    {!ocultarBoton && <button className={compacto ? "badge warning" : "btn btn-ghost"} style={compacto ? { cursor: 'pointer' } : undefined} onClick={(e) => { e.stopPropagation(); setOpen(true); }} onKeyDown={(e) => e.stopPropagation()}>
+      {compacto ? 'Cotizar pendientes' : 'Pendientes de cotizar'}{!loading && !error ? ' (' + cantidad + ' productos)' : ''}
     </button>
     {open && <Modal title="Pendientes de cotizar" onClose={() => setOpen(false)}>
       <div className="compras-panel">
