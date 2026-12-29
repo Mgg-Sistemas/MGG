@@ -118,7 +118,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   }, [tesoreria, onPendientes]);
 
   useEffect(() => { void cargar(); }, [cargar]);
-  useRealtime(['compras_reintegros'], () => { if (tesoreria) void cargar(); }, { enabled: tesoreria, pollMs: 30000 });
+  useRealtime(['compras_reintegros'], () => { if (tesoreria) void cargar(); }, { enabled: tesoreria });
   useEffect(() => {
     if (!tesoreria) return;
     void listCajasActivas().then(setCajas).catch(() => setError('No se pudieron cargar las cajas'));
