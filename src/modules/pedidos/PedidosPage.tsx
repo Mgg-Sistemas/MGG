@@ -90,7 +90,6 @@ import {
   listOrdenes,
   getOrdenById,
   listProductosActivos,
-  listProveedoresActivos,
   listProveedores,
   nextCodigo,
   nextCodigoServicio,
@@ -452,29 +451,43 @@ export function PedidosPage() {
   const refresh = useCallback(async () => {
     try {
       setError(null);
-      const [os, pvs, pvsAll, pds, usrs] = await Promise.all([
-        listOrdenes(),
-        listProveedoresActivos(),
-        listProveedores(),
-        listProductosActivos(),
-        listUsuarios().catch(() => [] as Usuario[]),
-      ]);
-      setOrdenes(os);
-      setProveedores(pvs);
-      setProveedoresAll(pvsAll);
-      setProductos(pds);
-      setUsuarios(usrs);
+      setOrdenes(await listOrdenes());
     } catch (e) {
       setError(textoDeError(e, 'Error al cargar pedidos'));
     }
   }, []);
+
+  const cargarProductos = useCallback(async () => {
+    try { setProductos(await listProductosActivos()); }
+    catch { /* Se conserva el catálogo anterior. */ }
+  }, []);
+
+  const cargarProveedores = useCallback(async () => {
+    try {
+      const lista = await listProveedores();
+      setProveedores(lista.filter((p) => p.estado === 'activo'));
+      setProveedoresAll(lista);
+    } catch { /* Se conserva el catálogo anterior. */ }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void cargarProductos();
+    void cargarProveedores();
+    let vigente = true;
+    void listUsuarios().then((lista) => { if (vigente) setUsuarios(lista); }).catch(() => undefined);
+    return () => { vigente = false; };
+  }, [cargarProductos, cargarProveedores, user?.id]);
+
+  useRealtime(['productos'], () => { void cargarProductos(); }, { enabled: modal.kind === 'none' });
+  useRealtime(['proveedores'], () => { void cargarProveedores(); });
 
   // Realtime multiusuario: las órdenes/compras se reflejan al instante entre usuarios.
   // Realtime multiusuario. Se PAUSA mientras hay un modal abierto: un refresh
   // re-renderiza el modal y, sobre un formulario, hace perder teclas de los
   // inputs controlados (se borraba el apellido/nota/finalidad al tipear).
   // Al cerrar el modal se reanuda y se pone al día con un refresh (efecto abajo).
-  useRealtime(['ordenes', 'productos'], () => { void refresh(); }, { enabled: modal.kind === 'none' });
+  useRealtime(['ordenes'], () => { void refresh(); }, { enabled: modal.kind === 'none' });
 
   // El chat (badges 💬) se mantiene al día SIEMPRE, también con un modal abierto:
   // así el contador baja al leer y sube si llega un mensaje mientras revisás otra OC.
@@ -507,23 +520,23 @@ export function PedidosPage() {
   // Al cerrar cualquier modal, traer lo que haya cambiado mientras estuvo pausado.
   const modalKindPrev = useRef(modal.kind);
   useEffect(() => {
-    if (modalKindPrev.current !== 'none' && modal.kind === 'none') void refresh();
+    if (modalKindPrev.current !== 'none' && modal.kind === 'none') {
+      void refresh();
+      void cargarProductos();
+    }
     modalKindPrev.current = modal.kind;
-  }, [modal.kind, refresh]);
+  }, [cargarProductos, modal.kind, refresh]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    (async () => {
-      // Usuario y listas a la vez: refresh() no depende del usuario.
-      const [u] = await Promise.all([getCurrentUsuario(), refresh()]);
-      if (cancelled) return;
-      setUsuario(u);
+    void getCurrentUsuario().then((actual) => {
+      if (!cancelled) setUsuario(actual);
+    }).catch(() => undefined);
+    void refresh().finally(() => {
       if (!cancelled) setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
+    });
+    return () => { cancelled = true; };
   }, [refresh, user?.id]);
 
   // Sincronizar automáticamente órdenes existentes y finalizadas

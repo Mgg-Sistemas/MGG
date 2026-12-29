@@ -5,7 +5,6 @@ import { todasLasFilas } from '@/shared/lib/todasLasFilas';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
-import { reportePdf } from './reportesRetencionesArchivos';
 
 interface Fila {
   id: string;
@@ -93,6 +92,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false }: { o
     setExportando(true);
     setErrorPdf('');
     try {
+      const { reportePdf } = await import('./reportesRetencionesArchivos');
       await reportePdf({ encabezados: columnas, filas: filas.length ? filas.map(celdas) : [['Sin reintegros para el período y filtros seleccionados']], numeros: [], totales: [] }, {
         empresa: EMPRESA_NOMBRE,
         titulo,
