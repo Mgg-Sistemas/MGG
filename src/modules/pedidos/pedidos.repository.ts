@@ -1,3 +1,4 @@
+import { errorIslrObligatorio } from '@/modules/retenciones/baseIslrServicios';
 import type { RetiroMotorizado } from './retiroMotorizado';
 import { validarPagoTecnologico } from './serviciosTecnologicos';
 import { importeRecepcionComprada } from './recepcionExcedentes';
@@ -1616,6 +1617,12 @@ export async function indicarMetodoPago(
   const esContraEntregaRecibida = o.estado === 'recibida' && o.condiciones_pago === 'contra_entrega';
   if (o.estado !== 'confirmada_metodo' && !esContraEntregaRecibida)
     throw new Error('La OC debe estar en "Confirmada (indicar método de pago)".');
+  const errIslr = errorIslrObligatorio(o, {
+    factura: soporte?.comprobanteTipo === 'factura',
+    momento: soporte?.retencionMomento,
+    montoIslr: soporte?.retenciones?.find((r) => r.tipo === 'ISLR')?.monto,
+  });
+  if (errIslr) throw new Error(errIslr);
   // El monto lo define Tesorería al pagar; acá solo se registran método(s), moneda(s)
   // y los datos del proveedor para pagarle (pago móvil / transferencia / zelle / binance).
   const limpios = (metodos ?? [])

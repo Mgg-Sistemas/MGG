@@ -25,3 +25,15 @@ export function baseIslrDeServicios(orden: OrdenIslr, subtotalNeto: number): num
   const servicio = servicios.reduce((n, i) => n + importe(i), 0);
   return total > 0 ? Math.round(base * servicio / total * 100) / 100 : 0;
 }
+
+/** Validación del envío a Tesorería de una orden con servicios. */
+export function errorIslrObligatorio(
+  orden: OrdenIslr,
+  soporte: { factura: boolean; momento?: string | null; montoIslr?: number | null },
+): string | null {
+  if (!tieneServiciosIslr(orden)) return null;
+  if (!soporte.factura) return 'Selecciona Factura para registrar el ISLR obligatorio del servicio.';
+  if (!soporte.momento) return 'Indica si el ISLR del servicio se retiene antes o después de pagar.';
+  if (!(Number(soporte.montoIslr) > 0)) return 'Indica el porcentaje o monto de ISLR del servicio según su categoría fiscal.';
+  return null;
+}
