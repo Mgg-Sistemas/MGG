@@ -77,6 +77,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && ' · Sueldo 100%'}</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario{sueldo && ' · Sueldo 100%'}</button>
       </div>
+      <p className="muted">La cuenta, el nombre y el documento del beneficiario provienen de Transferencia · Bs.{!sueldo && ' El monto corresponde a la nómina del trabajador.'}</p>
       {!!incompletos && <p className="muted">{incompletos} abono(s) requieren revisión y quedan fuera del archivo.</p>}
       {errorArchivo && <p role="alert">{errorArchivo}</p>}
       <div className="table-wrap" style={{ maxHeight: '14rem', overflow: 'auto' }}>

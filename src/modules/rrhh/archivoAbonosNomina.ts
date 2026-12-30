@@ -33,14 +33,17 @@ export function resolverTitularAbonoNomina(
 ): { titular: Omit<AbonoNomina, 'montoBs'>; error?: never } | { titular?: never; error: string } {
   const digitos = (valor: unknown) => typeof valor === 'string' ? valor.replace(/\D/g, '') : '';
   const preferida = digitos(cuentaNomina);
-  const transferencias = cuentas.filter(cuenta => cuenta.tipo === 'transferencia' && digitos(cuenta.cuenta).length === 20);
-  const principales = transferencias.filter(cuenta => cuenta.principal);
-  const candidatos = preferida.length === 20 ? [preferida]
-    : [...new Set((principales.length ? principales : transferencias).map(cuenta => digitos(cuenta.cuenta)))];
-  if (!candidatos.length) return { error: 'Falta una cuenta de nómina o de transferencia de 20 dígitos.' };
-  if (candidatos.length > 1) return { error: 'Selecciona la cuenta principal para este abono.' };
-
-  const [cuenta] = candidatos;
+  // La tarjeta Transferencia · Bs es la fuente del beneficiario. La cuenta
+  // antigua solo distingue entre tarjetas cuando ninguna es principal.
+  const transferencias = cuentas.filter(c => c.tipo === 'transferencia');
+  const principales = transferencias.filter(c => c.principal);
+  const candidatas = principales.length ? principales : transferencias;
+  const numeros = new Set(candidatas.map(c => digitos(c.cuenta)));
+  if (!numeros.size) return { error: 'Registra una transferencia en Bs con los datos del titular.' };
+  const cuenta = numeros.size === 1 ? digitos(candidatas[0].cuenta)
+    : !principales.length && numeros.has(preferida) ? preferida : '';
+  if (!cuenta && numeros.size > 1) return { error: 'Selecciona la transferencia principal para este abono.' };
+  if (cuenta.length !== 20) return { error: 'La transferencia en Bs debe tener una cuenta de 20 dígitos.' };
   const registrados = new Map<string, Omit<AbonoNomina, 'montoBs'>>();
   for (const registro of transferencias) {
     if (digitos(registro.cuenta) !== cuenta) continue;
