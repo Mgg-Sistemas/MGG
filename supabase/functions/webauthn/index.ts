@@ -40,11 +40,19 @@ function json(body: unknown, status = 200) {
 }
 
 /** El rpId debe ser el hostname del origen (atadura de dominio). */
-function rpMatchesOrigin(rpId: string, origin: string): boolean {
+const SIN_HUELLA = { error: 'No hay huella disponible para este correo. Entrá con tu contraseña.' };
+const NO_VERIFICA = { error: 'No se pudo verificar la huella. Reintentá.' };
+
+/** Valida origin/rpId contra la lista blanca WEBAUTHN_ORIGINS (falla cerrado si falta configurar). */
+function rpMatchesOrigin(rpId: string, origin: string, headerOrigin: string): boolean {
+  const permitidos = (Deno.env.get('WEBAUTHN_ORIGINS') ?? '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  if (!permitidos.length) return false;
+  if (!permitidos.includes(origin)) return false;
+  if (headerOrigin && headerOrigin !== origin) return false;
   try {
     const host = new URL(origin).hostname;
-    // localhost y subdominios: el rpId debe ser el host o un sufijo registrable.
-    return host === rpId || host.endsWith(`.${rpId}`);
+    return host === rpId;
   } catch {
     return false;
   }
@@ -78,16 +86,25 @@ serve(async (req) => {
   const action = body.action ?? '';
   const rpId = (body.rpId ?? '').trim();
   const origin = (body.origin ?? '').trim();
-  if (!rpId || !origin || !rpMatchesOrigin(rpId, origin)) {
-    return json({ error: 'Dominio (rpId/origin) inválido' }, 400);
+  const headerOrigin = (req.headers.get('Origin') ?? '').trim();
+  if (!rpId || !origin || !rpMatchesOrigin(rpId, origin, headerOrigin)) {
+    return json({ error: 'Origen no permitido' }, 403);
   }
 
   // Caller autenticado (solo para acciones de registro).
+  async function usuarioActivo(userId: string): Promise<boolean> {
+    const { data } = await admin.from('usuarios').select('estado').eq('id', userId).maybeSingle();
+    return Boolean(data && data.estado === 'activo');
+  }
+
   async function requireCaller() {
     const authHeader = req.headers.get('Authorization') ?? '';
+    if (!authHeader) return null;
     const callerClient = createClient(url!, anonKey!, { global: { headers: { Authorization: authHeader } } });
     const { data } = await callerClient.auth.getUser();
-    return data?.user ?? null;
+    const user = data?.user ?? null;
+    if (!user) return null;
+    return (await usuarioActivo(user.id)) ? user : null;
   }
 
   async function saveChallenge(email: string, kind: 'register' | 'authenticate', challenge: string, userId?: string) {
@@ -99,15 +116,13 @@ serve(async (req) => {
   async function takeChallenge(email: string, kind: 'register' | 'authenticate'): Promise<string | null> {
     const { data } = await admin
       .from('webauthn_challenges')
-      .select('id, challenge, expires_at')
+      .delete()
       .eq('email', email).eq('kind', kind)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
-    if (!data) return null;
-    await admin.from('webauthn_challenges').delete().eq('id', data.id);
-    if (new Date(data.expires_at).getTime() < Date.now()) return null;
-    return data.challenge as string;
+      .select('challenge, expires_at, created_at');
+    if (!data || !data.length) return null;
+    const ultimo = data.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0];
+    if (!ultimo || new Date(ultimo.expires_at).getTime() < Date.now()) return null;
+    return ultimo.challenge as string;
   }
 
   try {
@@ -174,7 +189,8 @@ serve(async (req) => {
         { onConflict: 'credential_id' },
       );
       if (insErr) {
-        return json({ error: insErr.message }, 400);
+        console.error('webauthn: guardar credencial', insErr);
+        return json({ error: 'No se pudo guardar la credencial' }, 500);
       }
       return json({ verified: true });
     }
@@ -183,12 +199,14 @@ serve(async (req) => {
     if (action === 'auth-options') {
       const email = (body.email ?? '').trim().toLowerCase();
       if (!email) return json({ error: 'Indicá el correo' }, 400);
+      const { data: usr } = await admin.from('usuarios').select('id, estado').eq('email', email).maybeSingle();
+      if (!usr || usr.estado !== 'activo') return json(SIN_HUELLA, 400);
       const { data: creds } = await admin
         .from('webauthn_credentials')
         .select('credential_id, transports')
-        .eq('email', email).eq('rp_id', rpId);
+        .eq('user_id', usr.id).eq('rp_id', rpId);
       if (!creds || !creds.length) {
-        return json({ error: 'Este correo no tiene huella registrada en este dispositivo/dominio' }, 404);
+        return json(SIN_HUELLA, 400);
       }
       const options = await generateAuthenticationOptions({
         rpID: rpId,
@@ -214,7 +232,7 @@ serve(async (req) => {
         .select('*')
         .eq('email', email).eq('rp_id', rpId).eq('credential_id', resp?.id ?? '')
         .maybeSingle();
-      if (!cred) return json({ error: 'Credencial no encontrada' }, 404);
+      if (!cred || !(await usuarioActivo(cred.user_id as string))) return json(NO_VERIFICA, 400);
 
       const verification = await verifyAuthenticationResponse({
         response: body.response as Parameters<typeof verifyAuthenticationResponse>[0]['response'],
@@ -229,7 +247,7 @@ serve(async (req) => {
           transports: cred.transports ? (cred.transports as string).split(',') as AuthenticatorTransportFuture[] : undefined,
         },
       });
-      if (!verification.verified) return json({ error: 'La huella no coincide' }, 401);
+      if (!verification.verified) return json(NO_VERIFICA, 400);
 
       // Actualiza el contador anti-clonación y la fecha de uso.
       await admin.from('webauthn_credentials')
@@ -240,14 +258,16 @@ serve(async (req) => {
       // generateLink NO envía correo: solo devuelve el OTP que el cliente canjea.
       const { data: link, error: linkErr } = await admin.auth.admin.generateLink({ type: 'magiclink', email });
       if (linkErr || !link?.properties?.email_otp) {
-        return json({ error: linkErr?.message ?? 'No se pudo abrir la sesión' }, 500);
+        console.error('webauthn: generateLink', linkErr);
+        return json({ error: 'No se pudo abrir la sesión' }, 500);
       }
       return json({ verified: true, email, otp: link.properties.email_otp });
     }
 
     return json({ error: `Acción desconocida: ${action}` }, 400);
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : 'Error inesperado' }, 500);
+    console.error('webauthn: error inesperado', e);
+    return json({ error: 'Error inesperado al procesar la huella' }, 500);
   }
 });
 
