@@ -10,6 +10,8 @@ import { usePermissions } from '@/modules/auth/PermissionsContext';
 import type { Personal, AnticipoPrestamo, NominaRenglon, DeduccionRef } from '@/shared/lib/types';
 import { aReal, getTasaBrl, getTasaHoy, refrescarBrl, round2 } from '../tesoreria/tasas.repository';
 import { listPersonal, setPersonalActivo } from './personal.repository';
+import { DescargarAbonosRrhh } from './DescargarAbonosRrhh';
+import { leerFichaBancaria } from './cargaMasivaNomina';
 import { listAnticiposActivos } from './anticipos.repository';
 import { EMPRESA_POR_DEFECTO, pagaEnReal, type Empresa } from './empresa';
 import { ConversorReal } from './ConversorReal';
@@ -162,7 +164,7 @@ export function NominaTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_DE
 
       {cargarOpen && <CargarNominaModal empresa={empresa} actor={actor} actorName={actorName} onClose={() => setCargarOpen(false)} onSaved={async () => { setCargarOpen(false); await recargar(); }} />}
       {liqOpen && <LiquidacionModal empresa={empresa} actor={actor} actorName={actorName} onClose={() => setLiqOpen(false)} onSaved={async () => { setLiqOpen(false); await recargar(); }} />}
-      {verPeriodo && <NominaDetalleModal periodo={verPeriodo} empresa={empresa} onClose={() => setVerPeriodo(null)} />}
+      {verPeriodo && <NominaDetalleModal key={verPeriodo.id} periodo={verPeriodo} empresa={empresa} permiteAbonos={canWrite} onClose={() => setVerPeriodo(null)} />}
       {resumenOpen && <ResumenNominaModal empresa={empresa} onClose={() => setResumenOpen(false)} />}
       {porBorrar && (
         <EliminarNominaModal periodo={porBorrar} onConfirm={(motivo) => void confirmarBorrado(motivo)} onCancel={() => setPorBorrar(null)} />
@@ -732,10 +734,12 @@ function LiquidacionModal({ empresa, actor, actorName, onClose, onSaved }: {
 }
 
 /* ───────── Detalle de una nómina (renglones) ───────── */
-function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeriodoResumen; empresa: Empresa; onClose: () => void }) {
+function NominaDetalleModal({ periodo, empresa, permiteAbonos, onClose }: { periodo: NominaPeriodoResumen; empresa: Empresa; permiteAbonos: boolean; onClose: () => void }) {
   const [rows, setRows] = useState<NominaRenglon[]>([]);
   const [loading, setLoading] = useState(true);
-  const [cedulas, setCedulas] = useState<Record<string, string | null | undefined>>({});
+  const [personas, setPersonas] = useState<Personal[] | null>(null);
+  const [verAbonos, setVerAbonos] = useState(false);
+  const cedulas = Object.fromEntries((personas ?? []).map((p) => [p.id, p.cedula]));
   /** Los que SÍ se van a imprimir. Arrancan todos marcados: lo normal es
       imprimir el lote entero y sacar alguno, no ir marcando de a uno. */
   const [marcados, setMarcados] = useState<Set<string>>(new Set());
@@ -746,7 +750,7 @@ function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeri
       .catch(() => setRows([]))
       .finally(() => setLoading(false));
   }, [periodo.id]);
-  useEffect(() => { listPersonal(false, empresa).then((ps) => setCedulas(Object.fromEntries(ps.map((x) => [x.id, x.cedula])))).catch(() => {}); }, [empresa]);
+  useEffect(() => { listPersonal(false, empresa).then(setPersonas).catch(() => setPersonas([])); }, [empresa]);
 
   const grupos = useMemo(() => agruparRecibosPorFecha(rows), [rows]);
   const aImprimir = useMemo(() => seleccionados(grupos, marcados), [grupos, marcados]);
@@ -761,6 +765,9 @@ function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeri
   return (
     <Modal title={`Nómina · ${nombreNomina(periodo)}`} size="xl" onClose={onClose} footer={
       <>
+        {permiteAbonos && <button className="btn btn-ghost" onClick={() => setVerAbonos(abierto => !abierto)} disabled={!rows.length || personas === null}>
+          {verAbonos ? 'Ocultar datos bancarios' : 'Datos bancarios · CSV / TXT'}
+        </button>}
         <button className="btn btn-primary" onClick={() => void imprimir(aImprimir)} disabled={!aImprimir.length}>
           {loading ? 'Imprimir recibos' : `🖨 Imprimir ${aImprimir.length} trabajador${aImprimir.length === 1 ? '' : 'es'} · 2 recibos c/u`}
         </button>
@@ -774,6 +781,8 @@ function NominaDetalleModal({ periodo, empresa, onClose }: { periodo: NominaPeri
         {periodo.tasa_bcv ? ` · BCV ${bs(periodo.tasa_bcv)}` : ''}
         {periodo.tasa_brl ? ` · Real: 1 $ = R$ ${tasaRealTexto(periodo.tasa_brl)}` : ''}
       </div>
+      {permiteAbonos && verAbonos && personas && <DescargarAbonosRrhh codigo={periodo.codigo} tasa={periodo.tasa_bcv}
+        renglones={rows} personas={personas} cuentaNomina={p => leerFichaBancaria(p.datos_pago).cuenta_nomina} />}
       {estaCerrada(periodo) && (
         <div className="card" style={{ borderColor: 'var(--success)', padding: '.55rem .75rem', marginBottom: '.6rem', fontSize: '.86rem' }}>
           🔒 <strong>Nómina cerrada:</strong> se pagó en su totalidad y ya no se modifica (ni el período ni sus renglones). Solo se consulta e imprime.
