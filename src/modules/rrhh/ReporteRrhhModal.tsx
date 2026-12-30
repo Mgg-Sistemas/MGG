@@ -24,7 +24,6 @@ import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
 import type { HistorialTabulador } from './tabulador';
 import { cargarDatosReporteRrhh } from './reporteRrhh.repository';
-import { FILTRO_CUENTAS_VACIO, FiltrosCuentasBancarias } from './reporteCuentasBancarias';
 import { SelectorColumnasRrhh } from './SelectorColumnasRrhh';
 import {
   AMBITOS_RRHH,
@@ -39,6 +38,7 @@ import {
   normalizarPersonalRrhh,
   obtenerMetricasFichaRrhh,
   procesarFilasReporteRrhh,
+  resolverAgrupacionRrhh,
   textoInfoTasaRrhh,
   type AmbitoRrhh,
   type FilaReporteRrhh,
@@ -128,7 +128,6 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Filtros generales
   const [textoBusqueda, setTextoBusqueda] = useState('');
-  const [filtroCuentas, setFiltroCuentas] = useState(FILTRO_CUENTAS_VACIO);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [estadoSel, setEstadoSel] = useState<'todos' | 'activo' | 'inactivo'>(
@@ -302,17 +301,20 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       desde: desde || undefined,
       hasta: hasta || undefined,
       soloConBinance: ambito === 'datos_binance' ? soloConBinance : undefined,
-      filtroCuentas: ambito === 'personal' ? filtroCuentas : undefined,
+      buscarCuentas: ambito === 'personal',
     }),
-    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta, ambito, soloConBinance, filtroCuentas],
+    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta, ambito, soloConBinance],
   );
 
   const filasFiltradas = useMemo(() => filtrarFilasRrhh(filasDetalle, filtros), [filasDetalle, filtros]);
 
   // Agrupación
+  const agrupacionEfectiva = resolverAgrupacionRrhh(ambito, agrupacion, columnasSel);
+  const detalleBancario = ambito === 'personal' &&
+    resolverAgrupacionRrhh(ambito, 'departamento', columnasSel) === 'detallado';
   const filasProcesadas = useMemo(
-    () => procesarFilasReporteRrhh(filasFiltradas, agrupacion, tasaBcv, paramsCargaMasiva.correlativoInicio),
-    [filasFiltradas, agrupacion, tasaBcv, paramsCargaMasiva.correlativoInicio],
+    () => procesarFilasReporteRrhh(filasFiltradas, agrupacionEfectiva, tasaBcv, paramsCargaMasiva.correlativoInicio),
+    [filasFiltradas, agrupacionEfectiva, tasaBcv, paramsCargaMasiva.correlativoInicio],
   );
 
   // Resumen ejecutivo / KPIs
@@ -348,7 +350,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   const paramsExport: OpcionesExportacionRrhh = useMemo(
     () => ({
       ambito,
-      agrupacion: ambito === 'carga_masiva_nomina' || ambito === 'datos_binance' ? 'detallado' : agrupacion,
+      agrupacion: agrupacionEfectiva,
       columnasClaves: columnasSel,
       empresasTexto,
       resumen,
@@ -359,21 +361,21 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       tasaBcvTexto: ambito === 'datos_binance' ? undefined : tasaTexto,
       paramsCargaMasiva,
     }),
-    [ambito, agrupacion, columnasSel, empresasTexto, resumen, filasProcesadas, orientacion, desde, hasta, tasaTexto, paramsCargaMasiva],
+    [ambito, agrupacionEfectiva, columnasSel, empresasTexto, resumen, filasProcesadas, orientacion, desde, hasta, tasaTexto, paramsCargaMasiva],
   );
 
   const textoWa = useMemo(
     () =>
       textoWhatsappRrhh({
         ambito,
-        agrupacion,
+        agrupacion: agrupacionEfectiva,
         empresasTexto,
         resumen,
         filas: filasProcesadas,
         desde: desde || undefined,
         hasta: hasta || undefined,
       }),
-    [ambito, agrupacion, empresasTexto, resumen, filasProcesadas, desde, hasta],
+    [ambito, agrupacionEfectiva, empresasTexto, resumen, filasProcesadas, desde, hasta],
   );
 
   // Disparadores de descarga
@@ -563,7 +565,9 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
             </label>
             <select
               className="select"
-              value={agrupacion}
+              aria-label="Agrupar por"
+              value={agrupacionEfectiva}
+              disabled={detalleBancario}
               onChange={(e) => cambiarAgrupacion(e.target.value as ModoAgrupacionRrhh)}
               style={{ width: '100%' }}
             >
@@ -573,6 +577,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
                 </option>
               ))}
             </select>
+            {detalleBancario && <small className="muted">Los datos bancarios se muestran por trabajador.</small>}
           </div>
         )}
 
@@ -635,15 +640,14 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
           </label>
           <input
             className="input"
-            placeholder="Buscar nombre, cédula, RIF, cargo..."
+            aria-label="Búsqueda rápida"
+            placeholder={ambito === 'personal' ? 'Buscar nombre, cédula, banco o cuenta…' : 'Buscar nombre, cédula, RIF, cargo…'}
             value={textoBusqueda}
             onChange={(e) => setTextoBusqueda(e.target.value)}
             style={{ width: '100%' }}
           />
         </div>
       </div>
-
-      {ambito === 'personal' && <FiltrosCuentasBancarias value={filtroCuentas} onChange={setFiltroCuentas} />}
 
       {/* Filtro exclusivo de Datos Binance */}
       {ambito === 'datos_binance' && (

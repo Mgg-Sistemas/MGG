@@ -18,7 +18,7 @@ import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
 import type { HistorialTabulador } from './tabulador';
 import { datosDeCuenta, extraerDatosBinance, infoTipo, leerCuentas, tieneDatosBinance } from './datosBancarios';
-import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, cuentasParaReporte, filtrarCuentasReporte, type CuentaReporte, type FiltroCuentas } from './reporteCuentasBancarias';
+import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, cuentasParaReporte, coincideBusquedaCuentas, type CuentaReporte } from './reporteCuentasBancarias';
 import { edadEn, gradoMasAlto, labelParentesco, ordenarPorFicha } from './fichaPersonal';
 import {
   CLAVES_COLUMNAS_CARGA_MASIVA,
@@ -195,6 +195,13 @@ export const CAMPOS_REPORTE_RRHH: CampoColumnaRrhh[] = [
   ),
 ];
 
+export function resolverAgrupacionRrhh(ambito: AmbitoRrhh, modo: ModoAgrupacionRrhh, columnas: readonly string[]): ModoAgrupacionRrhh {
+  if (ambito === 'datos_binance' || ambito === 'carga_masiva_nomina') return 'detallado';
+  const contienePago = columnas.includes('datos_pago') ||
+    COLUMNAS_CUENTAS_BANCARIAS.some(({ clave }) => columnas.includes(clave));
+  return ambito === 'personal' && contienePago ? 'detallado' : modo;
+}
+
 export const CAMPOS_DEFAULT_RRHH: Record<AmbitoRrhh, Record<ModoAgrupacionRrhh, string[]>> = {
   personal: {
     empresa: ['empresa', 'total_personas', 'masa_salarial', 'sueldo_promedio', 'pct_total'],
@@ -368,7 +375,7 @@ export interface FiltrosRrhh {
   sueldoMin?: number;
   sueldoMax?: number;
   soloConBinance?: boolean;
-  filtroCuentas?: FiltroCuentas;
+  buscarCuentas?: boolean;
 }
 
 /* ───────────── KPIs / Resumen Ejecutivo ───────────── */
@@ -873,12 +880,11 @@ export function filtrarFilasRrhh(filas: FilaReporteRrhh[], f: FiltrosRrhh): Fila
 
     // Filtro exclusivo de Datos Binance
     if (f.soloConBinance && !r.tieneBinance) return false;
-    if (f.filtroCuentas && Object.values(f.filtroCuentas).some(valor => valor.trim()) &&
-        !filtrarCuentasReporte(r.cuentasBancarias ?? [], f.filtroCuentas).length) return false;
 
     // Búsqueda de texto libre
     if (txt) {
       const match =
+        (f.buscarCuentas && coincideBusquedaCuentas(r.cuentasBancarias ?? [], txt)) ||
         r.nombreCompleto.toLowerCase().includes(txt) ||
         (r.cedula && r.cedula.toLowerCase().includes(txt)) ||
         (r.rif && r.rif.toLowerCase().includes(txt)) ||

@@ -9,8 +9,6 @@ export const COLUMNAS_CUENTAS_BANCARIAS = [
 ] as const;
 
 export type CuentaReporte = Record<typeof COLUMNAS_CUENTAS_BANCARIAS[number]['clave'], string>;
-export type FiltroCuentas = Partial<CuentaReporte>;
-export const FILTRO_CUENTAS_VACIO: FiltroCuentas = {};
 
 function digitos(valor: unknown) {
   return typeof valor === 'string' ? valor.replace(/\D/g, '') : '';
@@ -85,34 +83,14 @@ export function columnasDeCuentas(cuentas: readonly CuentaReporte[]): CuentaRepo
 
 const normalizar = (texto: string) => texto.trim().normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
 
-export function filtrarCuentasReporte(cuentas: readonly CuentaReporte[], filtro: FiltroCuentas): CuentaReporte[] {
-  const banco = normalizar(filtro.banco_cuenta ?? '');
-  const tipo = normalizar(filtro.tipo_cuenta ?? '');
-  const titular = normalizar(filtro.titular_cuenta ?? '');
-  const numero = digitos(filtro.numero_cuenta);
-  return cuentas.filter(cuenta =>
-    normalizar(cuenta.banco_cuenta).includes(banco) &&
-    normalizar(cuenta.tipo_cuenta).includes(tipo) &&
-    normalizar(cuenta.titular_cuenta).includes(titular) &&
-    (!filtro.numero_cuenta?.trim() || Boolean(numero && cuenta.numero_cuenta.includes(numero))),
-  );
-}
-
-export function FiltrosCuentasBancarias({ value, onChange }: { value: FiltroCuentas; onChange: (filtro: FiltroCuentas) => void }) {
-  return (
-    <div role="group" aria-label="Filtros de datos bancarios" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '.65rem', marginBottom: '1rem' }}>
-      {COLUMNAS_CUENTAS_BANCARIAS.map(({ clave, etiqueta }) => (
-          <label key={clave} style={{ display: 'grid', gap: '.3rem' }}>
-            <span className="muted">{etiqueta}</span>
-            <input
-              className="input"
-              type="search"
-              inputMode={clave === 'numero_cuenta' ? 'numeric' : undefined}
-              value={value[clave] ?? ''}
-              onChange={event => onChange({ ...value, [clave]: event.target.value })}
-            />
-          </label>
-      ))}
-    </div>
-  );
+export function coincideBusquedaCuentas(cuentas: readonly CuentaReporte[], busqueda: string): boolean {
+  const texto = normalizar(busqueda);
+  if (!texto) return false;
+  const terminos = (/^[\d\s.-]+$/.test(texto) ? [digitos(texto)] : texto.split(/\s+/))
+    .map(termino => /^\d[\d.-]+$/.test(termino) ? digitos(termino) : termino)
+    .filter(Boolean);
+  return terminos.length > 0 && cuentas.some(cuenta => {
+    const valores = Object.values(cuenta).map(normalizar);
+    return terminos.every(termino => valores.some(valor => valor.includes(termino)));
+  });
 }

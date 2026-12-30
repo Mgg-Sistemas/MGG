@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Personal } from '@/shared/lib/types';
 import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
@@ -9,6 +9,7 @@ import {
   normalizarHistoricoCargosRrhh,
   filtrarFilasRrhh,
   procesarFilasReporteRrhh,
+  resolverAgrupacionRrhh,
   calcularResumenRrhh,
   obtenerMetricasFichaRrhh,
   calcularAntiguedad,
@@ -18,10 +19,13 @@ import {
   CAMPOS_DEFAULT_RRHH,
   textoInfoTasaRrhh,
 } from './reporteRrhhDinamico';
-import { textoCeldaRrhh } from './exportarRrhhDinamico';
+import { descargarRrhhPdf, textoCeldaRrhh } from './exportarRrhhDinamico';
+import { previewPdfDoc } from '@/shared/lib/reportPreview';
+
+vi.mock('@/shared/lib/reportPreview', () => ({ previewPdfDoc: vi.fn() }));
 
 describe('reporteRrhhDinamico - Utilidades', () => {
-  it('filtra por los datos bancarios de MGG y conserva los ceros en la celda de exportación', () => {
+  it('filtra cuentas y conserva el detalle individual en el PDF con agrupación por departamento elegida', async () => {
     const persona: Personal = {
       id: 'prueba', nombre: 'Persona', apellido: 'de prueba', empresa: 'MGG', activo: true,
       sueldo_base: 0, created_at: '2026-12-30T12:00:00Z',
@@ -33,8 +37,22 @@ describe('reporteRrhhDinamico - Utilidades', () => {
     const [fila] = normalizarPersonalRrhh([persona], new Map(), 1);
     expect(textoCeldaRrhh(fila, 'numero_cuenta')).toBe('01630000000000000002');
     expect(textoCeldaRrhh(fila, 'tipo_cuenta')).toBe('Personal (VI01)');
-    expect(filtrarFilasRrhh([fila], { filtroCuentas: { banco_cuenta: 'tesoro', numero_cuenta: '0163-0000', tipo_cuenta: 'personal' } })).toEqual([fila]);
-    expect(filtrarFilasRrhh([fila], { filtroCuentas: { banco_cuenta: '0105', numero_cuenta: '', tipo_cuenta: '' } })).toEqual([]);
+    expect(filtrarFilasRrhh([fila], { buscarCuentas: true, texto: 'tesoro 0163-0000 personal' })).toEqual([fila]);
+    expect(filtrarFilasRrhh([fila], { buscarCuentas: true, texto: '0105' })).toEqual([]);
+    const columnas = ['nombre_completo', 'cedula', 'numero_cuenta'];
+    const agrupacion = resolverAgrupacionRrhh('personal', 'departamento', columnas);
+    expect(agrupacion).toBe('detallado');
+    const filas = procesarFilasReporteRrhh([fila], agrupacion, 1);
+    await descargarRrhhPdf({
+      ambito: 'personal', agrupacion, columnasClaves: columnas,
+      empresasTexto: 'MGG', resumen: calcularResumenRrhh(filas, 1, []), filas,
+    });
+    const pdf = vi.mocked(previewPdfDoc).mock.calls.at(-1)?.[0];
+    const contenido = pdf?.output('arraybuffer');
+    expect(contenido).toBeInstanceOf(ArrayBuffer);
+    const textoPdf = new TextDecoder().decode(contenido as ArrayBuffer);
+    expect(textoPdf).toContain('01630000000000000002');
+    expect(textoPdf).toContain('Persona de prueba');
   });
 
   it('calcula rangos salariales correctamente', () => {
