@@ -18,6 +18,7 @@
    Todo se dibuja en un <canvas>: no depende de estilos ni fuentes web.
    ============================================================ */
 import qrcode from 'qrcode-generator';
+import { resolverUrlFotoCarnet } from './personal.repository';
 import type { Personal } from '@/shared/lib/types';
 import { cedulaConPuntos, nombreDeCarnet } from './fichaPersonal';
 import { textoVence } from './carnetVence';
@@ -142,7 +143,7 @@ function iniciales(p: Personal): string {
 async function dibujarFoto(ctx: CanvasRenderingContext2D, p: Personal, x: number, y: number, w: number, h: number, pal: Paleta) {
   let img: HTMLImageElement | null = null;
   if (p.foto_url) {
-    try { img = await loadImage(p.foto_url, 'anonymous'); } catch { img = null; }
+    try { const signed = await resolverUrlFotoCarnet(p.foto_url); if (signed) img = await loadImage(signed, 'anonymous'); } catch { img = null; }
   }
   ctx.save();
   ctx.beginPath();

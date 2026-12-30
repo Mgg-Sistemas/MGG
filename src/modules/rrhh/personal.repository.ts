@@ -122,7 +122,40 @@ const BUCKET_FOTOS = 'carnet-fotos';
 /** Acota un valor entre min y max. */
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
-/** Sube la foto del carnet y devuelve su URL pública. Valida que sea imagen ≤ 5 MB. */
+const cacheUrlFotoCarnet = new Map<string, { url: string; vence: number }>();
+const TTL_FOTO_CARNET_SEG = 3600;
+
+/** Extrae la ruta interna del bucket `carnet-fotos` tanto de una ruta relativa como de una URL histórica pública/firmada. */
+export function extraerPathFotoCarnet(valor: string | null | undefined): string | null {
+  const raw = (valor ?? '').trim();
+  if (!raw || raw.startsWith('data:') || raw.startsWith('blob:')) return null;
+  const marca = `/${BUCKET_FOTOS}/`;
+  const i = raw.indexOf(marca);
+  if (i >= 0) {
+    const resto = raw.slice(i + marca.length).split(/[?#]/)[0];
+    try { return decodeURIComponent(resto) || null; } catch { return resto || null; }
+  }
+  if (/^https?:\/\//i.test(raw)) return null;
+  return raw.split(/[?#]/)[0] || null;
+}
+
+/** Resuelve una URL firmada temporal para mostrar la foto del carnet (soporta rutas nuevas y URLs públicas históricas). */
+export async function resolverUrlFotoCarnet(valor: string | null | undefined): Promise<string | null> {
+  const raw = (valor ?? '').trim();
+  if (!raw) return null;
+  const path = extraerPathFotoCarnet(raw);
+  if (!path) return raw;
+  const ahora = Date.now();
+  const hit = cacheUrlFotoCarnet.get(path);
+  if (hit && hit.vence > ahora) return hit.url;
+  const { data, error } = await supabase.storage.from(BUCKET_FOTOS).createSignedUrl(path, TTL_FOTO_CARNET_SEG);
+  if (error || !data?.signedUrl) return null;
+  // Renueva 10 minutos antes de vencer.
+  cacheUrlFotoCarnet.set(path, { url: data.signedUrl, vence: ahora + (TTL_FOTO_CARNET_SEG - 600) * 1000 });
+  return data.signedUrl;
+}
+
+/** Sube la foto del carnet a Storage privado y devuelve su ruta interna. Valida que sea imagen ≤ 5 MB. */
 export async function subirFotoCarnet(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) throw new Error('La foto debe ser una imagen (JPG o PNG).');
   if (file.size > 5 * 1024 * 1024) throw new Error('La foto no puede superar 5 MB.');
@@ -131,16 +164,14 @@ export async function subirFotoCarnet(file: File): Promise<string> {
   const path = `fotos/${rand}.${ext}`;
   const { error } = await supabase.storage.from(BUCKET_FOTOS).upload(path, file, { contentType: file.type, upsert: false });
   if (error) throw error;
-  const { data } = supabase.storage.from(BUCKET_FOTOS).getPublicUrl(path);
-  return data.publicUrl;
+  return path;
 }
 
-/** Borra del Storage la foto del carnet (por su URL pública). No lanza si ya no existe. */
-export async function borrarFotoCarnet(url: string): Promise<void> {
-  const marca = `/${BUCKET_FOTOS}/`;
-  const i = url.indexOf(marca);
-  if (i < 0) return;
-  const path = url.slice(i + marca.length);
+/** Borra del Storage la foto del carnet (ruta interna o URL pública histórica). No lanza si ya no existe. */
+export async function borrarFotoCarnet(valor: string): Promise<void> {
+  const path = extraerPathFotoCarnet(valor);
+  if (!path) return;
+  cacheUrlFotoCarnet.delete(path);
   try { await supabase.storage.from(BUCKET_FOTOS).remove([path]); } catch { /* el Storage no bloquea */ }
 }
 

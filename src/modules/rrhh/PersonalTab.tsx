@@ -12,7 +12,7 @@ import { previewFileUrl } from '@/shared/lib/reportPreview';
 import type { Personal, NominaRenglon } from '@/shared/lib/types';
 import {
   listPersonal, crearPersonal, actualizarPersonal, setPersonalActivo, eliminarPersonal,
-  subirFotoCarnet, digitosCedula, listHistorialSueldo, listCambiosSueldo, registrarSueldoHistorico, eliminarSueldoHistorico,
+  subirFotoCarnet, resolverUrlFotoCarnet, digitosCedula, listHistorialSueldo, listCambiosSueldo, registrarSueldoHistorico, eliminarSueldoHistorico,
   listDocumentosPersonal, listDocumentosDeTodos, subirDocumentoPersonal,
   urlDocumentoPersonal, archivarDocumentoPersonal, papeleraDocumentosPersonal, renombrarDocumentoPersonal,
   type PersonalInput, type CambioSueldoRegistro, type DocumentoPersonal,
@@ -256,20 +256,38 @@ function PreguntaSalud({ pregunta, respuesta, onRespuesta, detalle, onDetalle, a
  * proporción que el carnet (260×300) y deja al usuario ARRASTRARLA para centrar la cara,
  * más un zoom. La posición (0..1) y el zoom se guardan y el carnet los respeta idénticos.
  */
+function useUrlFotoCarnet(valor?: string | null): string | null {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    if (!valor) { setUrl(null); return; }
+    void resolverUrlFotoCarnet(valor).then((res) => { if (vivo) setUrl(res); }).catch(() => { if (vivo) setUrl(null); });
+    return () => { vivo = false; };
+  }, [valor]);
+  return url;
+}
+
+function FotoCarnetImg({ valor, alt, style }: { valor?: string | null; alt: string; style: CSSProperties }) {
+  const url = useUrlFotoCarnet(valor);
+  if (!url) return <span className="muted" style={{ fontSize: '1.6rem' }}>👤</span>;
+  return <img src={url} alt={alt} style={style} />;
+}
 function FotoEncuadre({ url, posX, posY, zoom, onChange }: {
   url: string; posX: number; posY: number; zoom: number;
   onChange: (v: { foto_pos_x: number; foto_pos_y: number; foto_zoom: number }) => void;
 }) {
   const BOX_W = 191, BOX_H = 220;   // proporción del carnet: 260×300
+  const resolvedUrl = useUrlFotoCarnet(url);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const drag = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   useEffect(() => {
+    if (!resolvedUrl) { setNat(null); return; }
     let vivo = true; const im = new Image();
     im.onload = () => { if (vivo) setNat({ w: im.naturalWidth || 1, h: im.naturalHeight || 1 }); };
     im.onerror = () => { if (vivo) setNat(null); };
-    im.src = url;
+    im.src = resolvedUrl;
     return () => { vivo = false; };
-  }, [url]);
+  }, [resolvedUrl]);
 
   const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
   const z = Math.min(4, Math.max(1, zoom));
@@ -303,7 +321,7 @@ function FotoEncuadre({ url, posX, posY, zoom, onChange }: {
         style={{ width: BOX_W, height: BOX_H, borderRadius: 12, border: '3px solid var(--primary)', overflow: 'hidden', position: 'relative', cursor: 'grab', touchAction: 'none', background: 'var(--bg-1)', flexShrink: 0 }}
         title="Arrastrá para mover la foto dentro del marco">
         {nat
-          ? <img src={url} alt="Encuadre" draggable={false} style={{ position: 'absolute', left, top, width: dispW, height: dispH, maxWidth: 'none', userSelect: 'none', pointerEvents: 'none' }} />
+          ? <img src={resolvedUrl ?? ''} alt="Encuadre" draggable={false} style={{ position: 'absolute', left, top, width: dispW, height: dispH, maxWidth: 'none', userSelect: 'none', pointerEvents: 'none' }} />
           : <CargaModulo tipo="tarjetas" etiqueta={"Cargando…"} />}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '.5rem', minWidth: 180, flex: '1 1 180px' }}>
@@ -1102,7 +1120,7 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
               <div style={{ display: 'flex', alignItems: 'center', gap: '.8rem', flexWrap: 'wrap' }}>
                 <div style={{ width: 84, height: 96, borderRadius: 10, border: '2px solid var(--primary)', overflow: 'hidden', background: 'var(--bg-1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   {form.foto_url
-                    ? <img src={form.foto_url} alt="Foto" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ? <FotoCarnetImg valor={form.foto_url} alt="Foto" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     : <span className="muted" style={{ fontSize: '1.6rem' }}>👤</span>}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '.4rem' }}>
@@ -2206,7 +2224,7 @@ function FichaTecnicaModal({ persona, canWrite, onClose, onEditar, onCambiarEsta
       <div className="card" style={{ margin: '0 0 .75rem', display: 'flex', gap: '1rem', alignItems: 'center', flexWrap: 'wrap', borderLeft: `3px solid ${emp.color}` }}>
         <div style={{ width: 72, height: 82, borderRadius: 8, overflow: 'hidden', background: 'var(--bg-1)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, border: '2px solid var(--primary)' }}>
           {persona.foto_url
-            ? <img src={persona.foto_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            ? <FotoCarnetImg valor={persona.foto_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
             : <span className="muted" style={{ fontSize: '1.6rem' }}>👤</span>}
         </div>
         <div style={{ flex: '1 1 220px', minWidth: 0 }}>

@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '@/shared/ui/Modal';
 import { toast } from '@/shared/ui/Toast';
 import type { Personal } from '@/shared/lib/types';
+import { resolverUrlFotoCarnet } from './personal.repository';
 import { encuadreFoto, inicialesDe, ordenarDirectorio, personaDirectorio, resumenDirectorio, textoCargo, type PersonaDirectorio } from './directorioFotos';
 
 /** Tamaño de la foto recortada que se guarda (px): sirve para la tarjeta y para el PDF. */
@@ -29,7 +30,9 @@ function cargarImagen(src: string): Promise<HTMLImageElement> {
 async function fotoRecortada(p: Personal): Promise<string | null> {
   if (!p.foto_url) return null;
   try {
-    const img = await cargarImagen(p.foto_url);
+    const signed = await resolverUrlFotoCarnet(p.foto_url);
+    if (!signed) return null;
+    const img = await cargarImagen(signed);
     const cv = document.createElement('canvas');
     cv.width = FOTO_W; cv.height = FOTO_H;
     const cx = cv.getContext('2d');
