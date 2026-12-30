@@ -10,26 +10,10 @@
 //   SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY (estándar)
 //   BCV_API_URL (opcional; default pydolarve BCV)
 
-import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import {
+  CORS, json, identificarLlamador, forceDeAdmin, leerPayload, fechaHoyVE, round2,
+} from '../_shared/tasas.ts';
 import { fechaEfectivaBcv } from '../_shared/calendarioBancario.ts';
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-}
-
-/** Fecha de hoy (YYYY-MM-DD) en horario de Venezuela. */
-function fechaHoyVE(): string {
-  // en-CA da formato YYYY-MM-DD directamente.
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Caracas' }).format(new Date());
-}
-
-function round2(n: number): number { return Math.round(n * 100) / 100; }
 
 /** Convierte formato numérico venezolano (ej. "1.011,44722928" o "947,4028") a número. */
 function parseBcvNumber(raw: string | null | undefined): number | null {
@@ -103,13 +87,12 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
-  let payload: { force?: boolean } = {};
-  try { payload = req.body ? await req.json() : {}; } catch { payload = {}; }
+  const llamador = await identificarLlamador(req);
+  if (llamador instanceof Response) return llamador;
+  const supabase = llamador.db;
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !serviceKey) return json({ error: 'Supabase env vars faltantes' }, 500);
-  const supabase = createClient(supabaseUrl, serviceKey);
+  const payload = await leerPayload<{ force?: boolean }>(req);
+  const forzar = forceDeAdmin(llamador, payload);
 
   const fechaHoy = fechaHoyVE();
   const infoBancario = fechaEfectivaBcv(fechaHoy);
@@ -117,7 +100,7 @@ Deno.serve(async (req) => {
   const fecha = infoBancario.fecha;
 
   // 1) Cache: si ya tenemos la de la fecha efectiva (ej. lunes en fin de semana) y no se fuerza, devolvemos lo guardado.
-  if (!payload.force) {
+  if (!forzar) {
     const { data: cfg } = await supabase.from('config').select('value').eq('key', 'tesoreria.tasa_hoy').maybeSingle();
     const v = cfg?.value as { usd?: number; eur?: number; fecha?: string } | undefined;
     if (v && v.fecha === fecha && typeof v.usd === 'number') {

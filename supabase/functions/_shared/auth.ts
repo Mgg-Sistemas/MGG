@@ -65,3 +65,8 @@ export async function exigirSesion(req: Request): Promise<Sesion | Response> {
     admin,
   };
 }
+
+/** True si la sesión corresponde a un administrador con cuenta activa. */
+export function esAdminPleno(s: Sesion): boolean {
+  return s.role === 'admin' && (!s.estado || s.estado === 'activo');
+}

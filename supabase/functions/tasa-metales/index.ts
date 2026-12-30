@@ -9,21 +9,15 @@
 //   → { success, rates:{ TIN:57408, ... }, metadata:{ TIN:{unit,quote} } }
 // El plan "lite" limita los símbolos por request → se piden en lotes de 2.
 //
-// Respuesta: { ok, precios?, at } | { ok:false, motivo }
+// Respuesta: { ok, precios?, at, cached? } | { ok:false, motivo }
 // Env: SUPABASE_URL · SUPABASE_SERVICE_ROLE_KEY
 //      METALES_API_KEY · METALES_API_URL (opcional)
+//      TASAS_CRON_SECRET · TASAS_EXIGIR_AUTH (ver _shared/tasas.ts)
 
-import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
-
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-};
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-}
-function round2(n: number): number { return Math.round(n * 100) / 100; }
+import {
+  CORS, json, identificarLlamador, forceDeAdmin, fetchT, leerPayload,
+  ultimosSnapshots, esReciente, round2, positivo,
+} from '../_shared/tasas.ts';
 
 // PAR interno → símbolo en commoditypriceapi (el precio ya viene en USD por su unidad)
 const MAPA: Array<{ par: string; sym: string }> = [
@@ -47,14 +41,39 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
-  const supabaseUrl = Deno.env.get('SUPABASE_URL');
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-  if (!supabaseUrl || !serviceKey) return json({ error: 'Supabase env vars faltantes' }, 500);
+  const llamador = await identificarLlamador(req);
+  if (llamador instanceof Response) return llamador;
+  const supabase = llamador.db;
 
   const apiKey = Deno.env.get('METALES_API_KEY');
   if (!apiKey) return json({ ok: false, motivo: 'METALES_API_KEY no configurada' });
 
-  const supabase = createClient(supabaseUrl, serviceKey);
+  const payload = await leerPayload<{ force?: boolean }>(req);
+  const forzar = forceDeAdmin(llamador, payload);
+  const pares = MAPA.map((d) => d.par);
+
+  if (!forzar) {
+    let previos;
+    try {
+      previos = await ultimosSnapshots(supabase, pares);
+    } catch (e) {
+      console.error('tasa-metales: leer snapshot', e);
+      return json({ error: 'No se pudo leer la última tasa guardada' }, 500);
+    }
+    if (pares.some((par) => esReciente(previos.get(par)))) {
+      const precios: Record<string, number> = {};
+      let at = '';
+      for (const par of pares) {
+        const s = previos.get(par);
+        if (s) {
+          precios[par] = s.tasa;
+          if (s.at > at) at = s.at;
+        }
+      }
+      return json({ ok: true, precios, at, cached: true });
+    }
+  }
+
   const base = Deno.env.get('METALES_API_URL') ?? 'https://api.commoditypriceapi.com/v2/rates/latest';
 
   // Lotes de 2 símbolos (límite del plan lite). 8 metales → 4 requests.
@@ -62,7 +81,7 @@ Deno.serve(async (req) => {
   for (const grupo of chunk(MAPA, 2)) {
     const symbols = grupo.map((g) => g.sym).join(',');
     try {
-      const resp = await fetch(`${base}?apiKey=${apiKey}&symbols=${encodeURIComponent(symbols)}`, { headers: { accept: 'application/json' } });
+      const resp = await fetchT(`${base}?apiKey=${apiKey}&symbols=${encodeURIComponent(symbols)}`, { headers: { accept: 'application/json' } });
       if (!resp.ok) continue;
       const data = await resp.json() as { rates?: Record<string, number> };
       Object.assign(rates, data.rates ?? {});
@@ -73,15 +92,19 @@ Deno.serve(async (req) => {
   const snaps: Array<{ par: string; tasa: number; fuente: string; at: string }> = [];
   const out: Record<string, number> = {};
   for (const d of MAPA) {
-    const v = Number(rates[d.sym]);
-    if (Number.isFinite(v) && v > 0) {
+    const v = positivo(rates[d.sym]);
+    if (v != null) {
       const r = round2(v);
       snaps.push({ par: d.par, tasa: r, fuente: 'commoditypriceapi', at: nowIso });
       out[d.par] = r;
     }
   }
   if (!snaps.length) return json({ ok: false, motivo: 'La API no devolvió precios (revisá la key o el límite del plan)' });
-  await supabase.from('tasa_snapshot').insert(snaps);
+  const { error: snapErr } = await supabase.from('tasa_snapshot').insert(snaps);
+  if (snapErr) {
+    console.error('tasa-metales: guardar snapshot', snapErr);
+    return json({ error: 'No se pudieron guardar los precios' }, 500);
+  }
 
-  return json({ ok: true, precios: out, at: nowIso });
+  return json({ ok: true, precios: out, at: nowIso, cached: false });
 });
