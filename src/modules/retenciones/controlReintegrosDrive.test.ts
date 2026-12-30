@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cruzarReintegrosDrive,
   registrosDriveDeSistema,
+  type OrdenSistemaCruce,
   type ReintegroSistemaCruce,
 } from './controlReintegrosDrive';
 
@@ -62,10 +63,42 @@ describe('controlReintegrosDrive', () => {
 
     const res = cruzarReintegrosDrive(mgg, sistema);
     expect(res.filas[0].estadoCruce).toBe('coincide_pendiente');
+    expect(res.filas[0].origenRetencion).toBe('SISTEMA INTERNO');
     expect(res.filas[0].criterioMatch).toBe('OC (OC-2026-0260)');
     expect(res.filas[1].estadoCruce).toBe('diferencia_estatus');
     expect(res.filas[2].estadoCruce).toBe('no_en_sistema');
+    expect(res.filas[2].origenRetencion).toBe('SISTEMA EXTERNO');
     expect(res.soloEnSistemaPendientes.map((x) => x.id)).toEqual(['s3']);
+  });
+
+  it('valida OC del sistema y etiqueta como SISTEMA EXTERNO las retenciones hechas fuera del sistema', () => {
+    const mgg = registrosDriveDeSistema('MGG').slice(0, 2); // OC-2026-0260 y OC-2026-0271
+    const gt = registrosDriveDeSistema('GT').slice(0, 1);   // S/OC
+    const ordenes: OrdenSistemaCruce[] = [
+      {
+        id: 'ord-1',
+        codigoOc: 'OC-2026-0260',
+        estado: 'pagada',
+        fechaPago: '2026-11-18',
+        proveedor: 'MULTI FERRE WALID, C.A.',
+        proveedorRif: 'J-40000000-1',
+        facturaNumero: '00003073',
+        montoBs: 106331.40,
+      },
+    ];
+
+    const resMgg = cruzarReintegrosDrive(mgg, [], ordenes);
+    expect(resMgg.filas[0].estadoCruce).toBe('externo_oc_encontrada');
+    expect(resMgg.filas[0].origenRetencion).toBe('SISTEMA EXTERNO');
+    expect(resMgg.filas[0].ordenSistema?.codigoOc).toBe('OC-2026-0260');
+    expect(resMgg.filas[0].diferenciaMontoBs).toBe(0);
+
+    expect(resMgg.filas[1].estadoCruce).toBe('externo_oc_no_encontrada');
+    expect(resMgg.filas[1].origenRetencion).toBe('SISTEMA EXTERNO');
+
+    const resGt = cruzarReintegrosDrive(gt, [], ordenes);
+    expect(resGt.filas[0].estadoCruce).toBe('externo_sin_oc');
+    expect(resGt.filas[0].origenRetencion).toBe('SISTEMA EXTERNO');
   });
 
   it('cruza GT La Guaira por número de factura quitando ceros a la izquierda', () => {

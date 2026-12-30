@@ -16,63 +16,128 @@ import {
   type EstadoCruce,
   type EstatusDrive,
   type HojaDrive,
+  type OrdenSistemaCruce,
+  type OrigenRetencionCruce,
   type ReintegroSistemaCruce,
   type SistemaDrive,
 } from './controlReintegrosDrive';
 
 type FiltroHoja = 'todas' | HojaDrive;
 type FiltroEstatus = 'todos' | EstatusDrive;
-type FiltroCruce = 'todos' | 'coincide' | 'diferencia' | 'no_en_sistema';
+type FiltroCruce =
+  | 'todos'
+  | 'oc_externa'
+  | 'sin_oc_externa'
+  | 'oc_no_encontrada'
+  | 'interno'
+  | 'diferencia';
+
+interface OrdenRaw {
+  id: string;
+  codigo?: string | null;
+  oc_codigo?: string | null;
+  estado?: string | null;
+  pagada_en?: string | null;
+  proveedor_id?: string | null;
+  factura_numero?: string | null;
+  total?: number | string | null;
+  total_bs?: number | string | null;
+  tasa?: number | string | null;
+  tasa_bcv?: number | string | null;
+  eliminado_en?: string | null;
+}
 
 const COLUMNAS_DEF = [
-  'ID Control',
-  'Sede / Hoja',
-  'OC (Drive)',
-  'N° Factura / Control',
-  'Proveedor',
-  'Fecha Pago (Drive)',
-  'Monto Factura (Bs)',
-  'Total Retenciones (Bs)',
-  'Monto Reint. Drive (Bs)',
-  'Estatus Drive',
-  'Monto Sistema (Bs)',
-  'Estatus Sistema',
-  'Cruce',
-  'Criterio',
-  'Dif. (Bs)',
+  'ID Control',            // 0
+  'Sede / Hoja',           // 1
+  'OC (Drive)',            // 2
+  'N° Factura / Control',  // 3
+  'Proveedor (Drive)',     // 4
+  'Fecha Pago (Drive)',    // 5
+  'Monto Factura (Bs)',    // 6
+  'Total Retenciones (Bs)',// 7
+  'Monto Reint. Drive (Bs)',// 8
+  'Estatus Drive',         // 9
+  'Origen Retención',      // 10
+  'OC Sistema',            // 11
+  'Estado OC (Sis.)',      // 12
+  'Fecha Pago (Sis.)',     // 13
+  'Total OC (Bs)',         // 14
+  'Reint. Sistema (Bs)',   // 15
+  'Estatus Reint. (Sis.)', // 16
+  'Cruce',                 // 17
+  'Criterio',              // 18
+  'Dif. (Bs)',             // 19
 ] as const;
 
 const COL_DEFAULT = [
-  true,  // ID Control
-  true,  // Sede / Hoja
-  true,  // OC (Drive)
-  true,  // N° Factura / Control
-  true,  // Proveedor
-  false, // Fecha Pago (Drive)
-  false, // Monto Factura (Bs)
-  true,  // Total Retenciones (Bs)
-  true,  // Monto Reint. Drive (Bs)
-  true,  // Estatus Drive
-  true,  // Monto Sistema (Bs)
-  true,  // Estatus Sistema
-  true,  // Cruce
-  true,  // Criterio
-  true,  // Dif. (Bs)
+  true,  // 0 ID Control
+  true,  // 1 Sede / Hoja
+  true,  // 2 OC (Drive)
+  true,  // 3 N° Factura / Control
+  true,  // 4 Proveedor (Drive)
+  false, // 5 Fecha Pago (Drive)
+  true,  // 6 Monto Factura (Bs)
+  true,  // 7 Total Retenciones (Bs)
+  true,  // 8 Monto Reint. Drive (Bs)
+  true,  // 9 Estatus Drive
+  true,  // 10 Origen Retención
+  true,  // 11 OC Sistema
+  true,  // 12 Estado OC (Sis.)
+  false, // 13 Fecha Pago (Sis.)
+  true,  // 14 Total OC (Bs)
+  false, // 15 Reint. Sistema (Bs)
+  false, // 16 Estatus Reint. (Sis.)
+  true,  // 17 Cruce
+  true,  // 18 Criterio
+  true,  // 19 Dif. (Bs)
 ];
+
+const NUM_ORIG = new Set([6, 7, 8, 14, 15, 19]);
 
 function fechaIso(v?: string | null): string {
   if (!v) return '';
   return String(v).slice(0, 10);
 }
 
+function montoOrdenBs(o: OrdenRaw): number {
+  const tasa = Number(o.tasa_bcv || o.tasa || 0);
+  const totalBs = Number(o.total_bs ?? 0) || (tasa > 0 ? (Number(o.total ?? 0) * tasa) : Number(o.total ?? 0));
+  return Math.round(totalBs * 100) / 100;
+}
+
 function colorCruce(estado: EstadoCruce): { bg: string; fg: string } {
-  if (estado === 'coincide_pendiente' || estado === 'coincide_reintegrada') {
+  if (estado === 'coincide_pendiente' || estado === 'coincide_reintegrada' || estado === 'externo_oc_encontrada') {
     return { bg: 'rgba(16, 185, 129, .16)', fg: '#10b981' };
   }
-  if (estado === 'diferencia_estatus' || estado === 'diferencia_monto') {
+  if (estado === 'diferencia_estatus' || estado === 'diferencia_monto' || estado === 'externo_sin_oc') {
     return { bg: 'rgba(245, 158, 11, .16)', fg: '#f59e0b' };
   }
   return { bg: 'rgba(239, 68, 68, .16)', fg: '#ef4444' };
+}
+
+function colorOrigen(origen: OrigenRetencionCruce): { bg: string; fg: string } {
+  return origen === 'SISTEMA EXTERNO'
+    ? { bg: 'rgba(168, 85, 247, .16)', fg: '#c084fc' }
+    : { bg: 'rgba(16, 185, 129, .16)', fg: '#10b981' };
+}
+
+async function leerOrdenesSistema(): Promise<OrdenRaw[]> {
+  let r = await supabase
+    .from('ordenes')
+    .select('*')
+    .is('eliminado_en', null)
+    .order('created_at', { ascending: false })
+    .limit(2000);
+  if (r.error && /eliminado_en/i.test(r.error.message ?? '')) {
+    r = await supabase
+      .from('ordenes')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(2000);
+  }
+  if (r.error) throw r.error;
+  return ((r.data ?? []) as OrdenRaw[]).filter((o) => !o.eliminado_en);
 }
 
 export function ReporteControlReintegrosDrive({
@@ -92,17 +157,25 @@ export function ReporteControlReintegrosDrive({
   const [colsActivas, setColsActivas] = useState<boolean[]>(() => [...COL_DEFAULT]);
   const [pagina, setPagina] = useState(1);
   const [sistemaRows, setSistemaRows] = useState<ReintegroSistemaCruce[] | null>(null);
+  const [ordenesRows, setOrdenesRows] = useState<OrdenSistemaCruce[] | null>(null);
   const [error, setError] = useState('');
   const [generando, setGenerando] = useState(false);
 
   const cargar = useCallback(async () => {
     try {
-      // Leemos todos los reintegros del sistema (sin filtrar por una sola empresa)
-      // para cruzar correctamente Golden Touch + GT La Guaira en GT y toda la cartera en MGG.
-      const [guardados, pendientesOrd, retenciones] = await Promise.all([
+      // Leemos todos los reintegros del sistema + todas las órdenes para validar cada OC del Drive
+      // y marcar como «SISTEMA EXTERNO» las retenciones que no están registradas en el sistema.
+      const [guardados, pendientesOrd, retenciones, ordenesLista, resPagos] = await Promise.all([
         listarReintegrosRetenciones(),
         cargarOrdenesEsperandoReintegro().catch(() => []),
         listRetenciones({ direccion: 'practicada' }).catch(() => []),
+        leerOrdenesSistema(),
+        supabase
+          .from('tesoreria_movimientos')
+          .select('orden_id, fecha, created_at')
+          .not('orden_id', 'is', null)
+          .order('created_at', { ascending: false })
+          .limit(2000),
       ]);
 
       const combinados = new Map<string, ReintegroRetencion>();
@@ -138,23 +211,57 @@ export function ReporteControlReintegrosDrive({
         codigosPorDocumento.set(linea.documentoId, codigos);
       }
 
-      const ordenIds = Array.from(new Set(
-        Array.from(combinados.values()).map((r) => r.ordenId).filter((id): id is string => Boolean(id)),
+      const ordenMap = new Map<string, OrdenRaw>();
+      for (const o of ordenesLista) ordenMap.set(o.id, o);
+
+      // Si algún reintegro apunta a una orden fuera del último lote de 2000, la traemos por id.
+      const ordenIdsFaltantes = Array.from(new Set(
+        Array.from(combinados.values())
+          .map((r) => r.ordenId)
+          .filter((id): id is string => Boolean(id && !ordenMap.has(id))),
       ));
-      const ordenMap = new Map<string, { id: string; oc_codigo: string | null; codigo: string | null; pagada_en: string | null; proveedor_id: string | null }>();
-      for (let i = 0; i < ordenIds.length; i += 100) {
+      for (let i = 0; i < ordenIdsFaltantes.length; i += 100) {
         const { data, error: errOrd } = await supabase
           .from('ordenes')
-          .select('id, oc_codigo, codigo, pagada_en, proveedor_id')
-          .in('id', ordenIds.slice(i, i + 100));
+          .select('*')
+          .in('id', ordenIdsFaltantes.slice(i, i + 100));
         if (errOrd) throw errOrd;
-        for (const o of (data ?? []) as Array<{ id: string; oc_codigo: string | null; codigo: string | null; pagada_en: string | null; proveedor_id: string | null }>) {
+        for (const o of (data ?? []) as OrdenRaw[]) {
           ordenMap.set(o.id, o);
+          ordenesLista.push(o);
+        }
+      }
+
+      const pagoMap = new Map<string, string>();
+      for (const m of (resPagos.data ?? []) as Array<{ orden_id?: string | null; fecha?: string | null; created_at?: string | null }>) {
+        if (m.orden_id && !pagoMap.has(m.orden_id)) {
+          const f = fechaIso(m.fecha || m.created_at);
+          if (f) pagoMap.set(m.orden_id, f);
+        }
+      }
+
+      const sinProveedor = ordenesLista.filter((o) => !o.proveedor_id).map((o) => o.id);
+      const proveedorPorOferta = new Map<string, string>();
+      for (let i = 0; i < sinProveedor.length; i += 100) {
+        const { data } = await supabase
+          .from('ofertas_proveedor')
+          .select('orden_id, proveedor_id')
+          .in('orden_id', sinProveedor.slice(i, i + 100))
+          .eq('estado', 'aceptada')
+          .order('decidida_en', { ascending: false, nullsFirst: false })
+          .order('id');
+        for (const ofe of (data ?? []) as Array<{ orden_id?: string | null; proveedor_id?: string | null }>) {
+          if (ofe.orden_id && ofe.proveedor_id && !proveedorPorOferta.has(ofe.orden_id)) {
+            proveedorPorOferta.set(ofe.orden_id, ofe.proveedor_id);
+          }
         }
       }
 
       const proveedorIds = Array.from(new Set(
-        Array.from(ordenMap.values()).map((o) => o.proveedor_id).filter((id): id is string => Boolean(id)),
+        ordenesLista.flatMap((o) => {
+          const id = o.proveedor_id || proveedorPorOferta.get(o.id);
+          return id ? [id] : [];
+        }),
       ));
       const provMap = new Map<string, { nombre: string; rif: string | null }>();
       for (let i = 0; i < proveedorIds.length; i += 100) {
@@ -167,9 +274,25 @@ export function ReporteControlReintegrosDrive({
         }
       }
 
+      const ordenesCruce: OrdenSistemaCruce[] = ordenesLista.map((o) => {
+        const provId = o.proveedor_id || proveedorPorOferta.get(o.id) || '';
+        const prov = provId ? provMap.get(provId) : undefined;
+        return {
+          id: o.id,
+          codigoOc: o.oc_codigo || o.codigo || '',
+          estado: o.estado || '—',
+          fechaPago: fechaIso(o.pagada_en || pagoMap.get(o.id)) || '—',
+          proveedor: prov?.nombre || '—',
+          proveedorRif: prov?.rif || '—',
+          facturaNumero: o.factura_numero || '',
+          montoBs: montoOrdenBs(o),
+        };
+      });
+
       const lista: ReintegroSistemaCruce[] = Array.from(combinados.values()).map((r) => {
         const ord = r.ordenId ? ordenMap.get(r.ordenId) : undefined;
-        const prov = ord?.proveedor_id ? provMap.get(ord.proveedor_id) : undefined;
+        const provId = ord ? (ord.proveedor_id || proveedorPorOferta.get(ord.id) || '') : '';
+        const prov = provId ? provMap.get(provId) : undefined;
         const codigosFiscales = r.documentoId ? codigosPorDocumento.get(r.documentoId) : undefined;
         const status: ReintegroSistemaCruce['status'] = r.estado === 'reintegrado'
           ? 'REINTEGRADA'
@@ -183,7 +306,7 @@ export function ReporteControlReintegrosDrive({
           proveedor: r.proveedor || prov?.nombre || '—',
           proveedorRif: r.proveedorRif || prov?.rif || '—',
           numeroComprobante: r.numeroComprobante || '',
-          fechaPago: fechaIso(r.fechaReintegro || ord?.pagada_en || r.fechaEmision || r.registradoEn) || '—',
+          fechaPago: fechaIso(r.fechaReintegro || ord?.pagada_en || (ord ? pagoMap.get(ord.id) : null) || r.fechaEmision || r.registradoEn) || '—',
           montoBs: Math.round((Number(r.montoBs) || 0) * 100) / 100,
           status,
           origen: r.empresaId || '',
@@ -191,9 +314,10 @@ export function ReporteControlReintegrosDrive({
       });
 
       setSistemaRows(lista);
+      setOrdenesRows(ordenesCruce);
       setError('');
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'No se pudieron leer los reintegros del sistema para el cruce.');
+      setError(e instanceof Error ? e.message : 'No se pudieron leer las órdenes ni los reintegros del sistema.');
     }
   }, [sistema]);
 
@@ -201,8 +325,8 @@ export function ReporteControlReintegrosDrive({
   useRealtime([TABLA_REINTEGROS_RETENCIONES, 'ordenes'], () => { void cargar(); });
 
   const resultado = useMemo(
-    () => cruzarReintegrosDrive(driveBase, sistemaRows ?? []),
-    [driveBase, sistemaRows],
+    () => cruzarReintegrosDrive(driveBase, sistemaRows ?? [], ordenesRows ?? []),
+    [driveBase, sistemaRows, ordenesRows],
   );
 
   const filasFiltradas = useMemo(() => {
@@ -210,9 +334,11 @@ export function ReporteControlReintegrosDrive({
     return resultado.filas.filter((f) => {
       if (filtroHoja !== 'todas' && f.drive.hoja !== filtroHoja) return false;
       if (filtroEstatus !== 'todos' && f.drive.estatus !== filtroEstatus) return false;
-      if (filtroCruce === 'coincide' && !f.estadoCruce.startsWith('coincide')) return false;
-      if (filtroCruce === 'diferencia' && !f.estadoCruce.startsWith('diferencia')) return false;
-      if (filtroCruce === 'no_en_sistema' && f.estadoCruce !== 'no_en_sistema') return false;
+      if (filtroCruce === 'oc_externa' && f.estadoCruce !== 'externo_oc_encontrada') return false;
+      if (filtroCruce === 'sin_oc_externa' && f.estadoCruce !== 'externo_sin_oc') return false;
+      if (filtroCruce === 'oc_no_encontrada' && f.estadoCruce !== 'externo_oc_no_encontrada' && f.estadoCruce !== 'no_en_sistema') return false;
+      if (filtroCruce === 'interno' && f.origenRetencion !== 'SISTEMA INTERNO') return false;
+      if (filtroCruce === 'diferencia' && f.estadoCruce !== 'diferencia_estatus' && f.estadoCruce !== 'diferencia_monto') return false;
       if (q) {
         const hay = [
           f.drive.idControl,
@@ -220,7 +346,11 @@ export function ReporteControlReintegrosDrive({
           f.drive.facturaControlRaw,
           f.drive.proveedor,
           f.drive.hojaLabel,
+          f.origenRetencion,
           f.sistema?.codigoOc ?? '',
+          f.ordenSistema?.codigoOc ?? '',
+          f.ordenSistema?.proveedor ?? '',
+          f.ordenSistema?.estado ?? '',
         ].join(' ').toLowerCase();
         if (!hay.includes(q)) return false;
       }
@@ -242,17 +372,24 @@ export function ReporteControlReintegrosDrive({
     let totalDriveRetBs = 0;
     let pendDrive = 0;
     let cerrDrive = 0;
-    let coinciden = 0;
-    let difs = 0;
-    let noSistema = 0;
+    let ocValidadas = 0;
+    let externos = 0;
+    let alertas = 0;
     for (const f of filasFiltradas) {
       totalDriveReintBs += f.drive.montoReintegrarBs;
       totalDriveRetBs += f.drive.totalRetencionesBs;
       if (f.drive.estatus === 'Reintegrado / Cerrado') cerrDrive += 1;
       else pendDrive += 1;
-      if (f.estadoCruce.startsWith('coincide')) coinciden += 1;
-      else if (f.estadoCruce.startsWith('diferencia')) difs += 1;
-      else noSistema += 1;
+      if (f.ordenSistema || f.sistema) ocValidadas += 1;
+      if (f.origenRetencion === 'SISTEMA EXTERNO') externos += 1;
+      if (
+        f.estadoCruce === 'diferencia_estatus'
+        || f.estadoCruce === 'diferencia_monto'
+        || f.estadoCruce === 'externo_oc_no_encontrada'
+        || f.estadoCruce === 'no_en_sistema'
+      ) {
+        alertas += 1;
+      }
     }
     const soloSysBs = soloSistemaFiltrados.reduce((a, s) => a + s.montoBs, 0);
     const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -262,9 +399,9 @@ export function ReporteControlReintegrosDrive({
       cerrDrive,
       totalDriveReintBs: r2(totalDriveReintBs),
       totalDriveRetBs: r2(totalDriveRetBs),
-      coinciden,
-      difs,
-      noSistema,
+      ocValidadas,
+      externos,
+      alertas,
       soloSysCount: soloSistemaFiltrados.length,
       soloSysBs: r2(soloSysBs),
     };
@@ -274,11 +411,11 @@ export function ReporteControlReintegrosDrive({
     () => colsActivas.map((on, idx) => (on ? idx : -1)).filter((idx) => idx >= 0),
     [colsActivas],
   );
-  const idxCruce = indicesActivos.indexOf(12);
   const idxEstatusDrive = indicesActivos.indexOf(9);
-  const idxEstatusSys = indicesActivos.indexOf(11);
+  const idxOrigen = indicesActivos.indexOf(10);
+  const idxEstatusSys = indicesActivos.indexOf(16);
+  const idxCruce = indicesActivos.indexOf(17);
 
-  const NUM_ORIG = new Set([6, 7, 8, 10, 14]);
   const tabla: TablaReporte = useMemo(() => {
     const encabezados = indicesActivos.map((idx) => COLUMNAS_DEF[idx]);
     const numeros = indicesActivos
@@ -300,6 +437,11 @@ export function ReporteControlReintegrosDrive({
           f.drive.totalRetencionesBs,
           f.drive.montoReintegrarBs,
           f.drive.estatus,
+          f.origenRetencion,
+          f.ordenSistema?.codigoOc || f.sistema?.codigoOc || '—',
+          f.ordenSistema?.estado || '—',
+          f.ordenSistema?.fechaPago || f.sistema?.fechaPago || '—',
+          f.ordenSistema && f.ordenSistema.montoBs > 0 ? f.ordenSistema.montoBs : '—',
           f.sistema ? f.sistema.montoBs : '—',
           f.sistema ? f.sistema.status : '—',
           f.etiquetaCruce,
@@ -320,34 +462,34 @@ export function ReporteControlReintegrosDrive({
     ]);
     const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter' });
     const W = doc.internal.pageSize.getWidth();
-    const M = 30;
-    let y = 28;
+    const M = 28;
+    let y = 26;
     const logo = await loadLogoPdfEmpresa().catch(() => null);
-    if (logo) dibujarLogoPdf(doc, logo, M, y, 40);
-    const tx = logo ? M + anchoLogoPdf(40) + 12 : M;
+    if (logo) dibujarLogoPdf(doc, logo, M, y, 38);
+    const tx = logo ? M + anchoLogoPdf(38) + 12 : M;
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12.5);
+    doc.setFontSize(12);
     doc.setTextColor(217, 119, 6);
-    doc.text(`CONTROL DE REINTEGROS - DRIVE · ${empresaNombre || sistema}`, tx, y + 14);
+    doc.text(`CONTROL DE REINTEGROS - DRIVE · ${empresaNombre || sistema}`, tx, y + 13);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8);
+    doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
     const subtituloSistema = sistema === 'GT'
-      ? 'Hojas: GT (0 reg.) + GT La Guaira (8 reg.) · Cruce en vivo contra sistema'
-      : 'Hoja: Mineral Group Guayana (8 reg.) · Cruce en vivo contra sistema';
-    doc.text(`${subtituloSistema} · Filtrado: ${filasFiltradas.length} registro(s)`, tx, y + 27);
-    y += 50;
+      ? 'Hojas: GT (0 reg.) + GT La Guaira (8 reg.) · Validado contra OC · Retenciones externas: SISTEMA EXTERNO'
+      : 'Hoja: Mineral Group Guayana (8 reg.) · Validado contra OC · Retenciones externas: SISTEMA EXTERNO';
+    doc.text(`${subtituloSistema} · Filtrado: ${filasFiltradas.length} registro(s)`, tx, y + 26);
+    y += 48;
 
     const gap = 7;
     const cardW = (W - M * 2 - gap * 5) / 6;
-    const cardH = 46;
+    const cardH = 44;
     const cards: Array<{ label: string; value: string; sub: string; border: [number, number, number]; text: [number, number, number] }> = [
       { label: 'REGISTROS DRIVE', value: String(totales.cantidadDrive), sub: `Pend: ${totales.pendDrive} · Cerr: ${totales.cerrDrive}`, border: [59, 130, 246], text: [30, 41, 59] },
       { label: 'REINT. DRIVE (BS)', value: `Bs ${formatoMonto(totales.totalDriveReintBs)}`, sub: `Ret: Bs ${formatoMonto(totales.totalDriveRetBs)}`, border: [147, 51, 234], text: [30, 41, 59] },
-      { label: 'COINCIDEN', value: String(totales.coinciden), sub: 'Drive = Sistema', border: [16, 185, 129], text: [4, 120, 87] },
-      { label: 'DIFERENCIAS', value: String(totales.difs), sub: 'Estatus / monto', border: [245, 158, 11], text: [180, 83, 9] },
-      { label: 'NO EN SISTEMA', value: String(totales.noSistema), sub: 'Faltan registrar', border: [239, 68, 68], text: [185, 28, 28] },
+      { label: 'OC VALIDADAS', value: String(totales.ocValidadas), sub: 'Halladas en sistema', border: [16, 185, 129], text: [4, 120, 87] },
+      { label: 'SISTEMA EXTERNO', value: String(totales.externos), sub: 'Retención externa', border: [168, 85, 247], text: [107, 33, 168] },
+      { label: 'ALERTAS / DIF.', value: String(totales.alertas), sub: 'Dif. o OC faltante', border: [239, 68, 68], text: [185, 28, 28] },
       { label: 'SOLO SISTEMA (P)', value: String(totales.soloSysCount), sub: `Bs ${formatoMonto(totales.soloSysBs)}`, border: [71, 85, 105], text: [30, 41, 59] },
     ];
     cards.forEach((c, idx) => {
@@ -358,16 +500,16 @@ export function ReporteControlReintegrosDrive({
       doc.setFillColor(...c.border);
       doc.rect(cx, y, cardW, 3, 'F');
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6);
+      doc.setFontSize(5.8);
       doc.setTextColor(100, 116, 139);
       doc.text(c.label, cx + 6, y + 13);
-      doc.setFontSize(9.5);
+      doc.setFontSize(9.2);
       doc.setTextColor(...c.text);
-      doc.text(c.value, cx + 6, y + 28);
+      doc.text(c.value, cx + 6, y + 27);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6);
+      doc.setFontSize(5.8);
       doc.setTextColor(100, 116, 139);
-      doc.text(c.sub, cx + 6, y + 40);
+      doc.text(c.sub, cx + 6, y + 39);
     });
     y += cardH + 12;
 
@@ -376,15 +518,18 @@ export function ReporteControlReintegrosDrive({
       margin: { left: M, right: M },
       head: [tabla.encabezados],
       body: tabla.filas.map((f) => f.map((v, idx) => (tabla.numeros.includes(idx) && typeof v === 'number' ? formatoMonto(v) : String(v)))),
-      styles: { fontSize: 6.5, cellPadding: 3 },
+      styles: { fontSize: 6.1, cellPadding: 2.8 },
       headStyles: { fillColor: [234, 88, 12], textColor: 255, fontStyle: 'bold' },
       alternateRowStyles: { fillColor: [250, 250, 249] },
       didParseCell: (data) => {
         if (data.section !== 'body') return;
         const txt = String(data.cell.raw ?? '');
-        if (data.column.index === idxCruce) {
-          if (txt.startsWith('Coincide')) data.cell.styles.textColor = [4, 120, 87];
-          else if (txt.startsWith('Diferencia')) data.cell.styles.textColor = [180, 83, 9];
+        if (data.column.index === idxOrigen) {
+          data.cell.styles.textColor = txt === 'SISTEMA EXTERNO' ? [107, 33, 168] : [4, 120, 87];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (data.column.index === idxCruce) {
+          if (txt.startsWith('Coincide') || txt.startsWith('OC encontrada')) data.cell.styles.textColor = [4, 120, 87];
+          else if (txt.startsWith('Diferencia') || txt.startsWith('S/OC')) data.cell.styles.textColor = [180, 83, 9];
           else data.cell.styles.textColor = [185, 28, 28];
           data.cell.styles.fontStyle = 'bold';
         }
@@ -432,7 +577,7 @@ export function ReporteControlReintegrosDrive({
       filtros: `Sistema: ${sistema} · Hoja: ${filtroHoja} · Estatus Drive: ${filtroEstatus} · Cruce: ${filtroCruce}`,
       registros: filasFiltradas.length,
       orientacion: 'horizontal',
-      resumen: `Drive: ${totales.cantidadDrive} (Bs ${formatoMonto(totales.totalDriveReintBs)}) · Coinciden: ${totales.coinciden} · Diferencias: ${totales.difs} · No en sistema: ${totales.noSistema} · Solo en sistema pend.: ${totales.soloSysCount} (Bs ${formatoMonto(totales.soloSysBs)})`,
+      resumen: `Drive: ${totales.cantidadDrive} (Bs ${formatoMonto(totales.totalDriveReintBs)}) · OC validadas: ${totales.ocValidadas} · SISTEMA EXTERNO: ${totales.externos} · Alertas/Dif.: ${totales.alertas} · Solo en sistema pend.: ${totales.soloSysCount} (Bs ${formatoMonto(totales.soloSysBs)})`,
       totales: { retenidoBs: 0, sinTasa: 0, porMoneda: [] },
     };
     setGenerando(true);
@@ -460,9 +605,9 @@ export function ReporteControlReintegrosDrive({
       <h2>CONTROL DE REINTEGROS - DRIVE</h2>
       <p className="muted">
         {sistema === 'GT'
-          ? 'Cruce en vivo de las hojas «Control de Reintegros -GT» (0 reg.) y «Control de Reintegros -GT La G» (8 reg.) contra los reintegros registrados en Golden Touch.'
-          : 'Cruce en vivo de la hoja «Control de Reintegros - MINERAL» (8 reg.) contra los reintegros registrados en Mineral Group Guayana.'}
-        {' '}Todos los importes se muestran en <strong>Bs</strong>.
+          ? 'Cruce en vivo de las hojas «Control de Reintegros -GT» (0 reg.) y «Control de Reintegros -GT La G» (8 reg.) contra las órdenes (OC) y reintegros de Golden Touch.'
+          : 'Cruce en vivo de la hoja «Control de Reintegros - MINERAL» (8 reg.) contra las órdenes (OC) y reintegros de Mineral Group Guayana.'}
+        {' '}Las retenciones que no figuran en el sistema se identifican como <strong>SISTEMA EXTERNO</strong>. Todos los importes se muestran en <strong>Bs</strong>.
       </p>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '.6rem', margin: '.75rem 0' }}>
@@ -477,19 +622,19 @@ export function ReporteControlReintegrosDrive({
           <div className="muted" style={{ fontSize: '.7rem' }}>Ret.: Bs {formatoMonto(totales.totalDriveRetBs)}</div>
         </div>
         <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #10b981', background: 'rgba(16, 185, 129, .07)' }}>
-          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#34d399' }}>COINCIDEN</div>
-          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.coinciden}</div>
-          <div className="muted" style={{ fontSize: '.7rem' }}>Drive = Sistema</div>
+          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#34d399' }}>OC VALIDADAS</div>
+          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.ocValidadas}</div>
+          <div className="muted" style={{ fontSize: '.7rem' }}>Halladas en sistema</div>
         </div>
-        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #f59e0b', background: 'rgba(245, 158, 11, .07)' }}>
-          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#fbbf24' }}>DIFERENCIAS</div>
-          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.difs}</div>
-          <div className="muted" style={{ fontSize: '.7rem' }}>Estatus o monto</div>
+        <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #c084fc', background: 'rgba(192, 132, 252, .08)' }}>
+          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#c084fc' }}>SISTEMA EXTERNO</div>
+          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.externos}</div>
+          <div className="muted" style={{ fontSize: '.7rem' }}>Retención fuera del sistema</div>
         </div>
         <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #ef4444', background: 'rgba(239, 68, 68, .07)' }}>
-          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#f87171' }}>NO EN SISTEMA</div>
-          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.noSistema}</div>
-          <div className="muted" style={{ fontSize: '.7rem' }}>Faltan registrar</div>
+          <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#f87171' }}>ALERTAS / DIF.</div>
+          <div className="mono" style={{ fontSize: '1.25rem', fontWeight: 800 }}>{totales.alertas}</div>
+          <div className="muted" style={{ fontSize: '.7rem' }}>Dif. o OC faltante</div>
         </div>
         <div className="card" style={{ padding: '.75rem', borderTop: '3px solid #64748b', background: 'rgba(100, 116, 139, .07)' }}>
           <div className="muted" style={{ fontSize: '.7rem', fontWeight: 700, color: '#94a3b8' }}>SOLO EN SISTEMA (PEND.)</div>
@@ -518,9 +663,11 @@ export function ReporteControlReintegrosDrive({
         <label>Cruce
           <select className="select" value={filtroCruce} onChange={(e) => setFiltroCruce(e.target.value as FiltroCruce)}>
             <option value="todos">Todos</option>
-            <option value="coincide">Coinciden</option>
-            <option value="diferencia">Con diferencia</option>
-            <option value="no_en_sistema">No existen en sistema</option>
+            <option value="oc_externa">OC encontrada · SISTEMA EXTERNO</option>
+            <option value="sin_oc_externa">S/OC · SISTEMA EXTERNO</option>
+            <option value="oc_no_encontrada">OC no encontrada · SISTEMA EXTERNO</option>
+            <option value="interno">En sistema interno (Ret.)</option>
+            <option value="diferencia">Con diferencia (estatus/monto)</option>
           </select>
         </label>
         <label>Buscar
@@ -550,7 +697,7 @@ export function ReporteControlReintegrosDrive({
       </div>
 
       {error && <p role="alert">{error} <button type="button" className="btn btn-ghost" onClick={() => void cargar()}>Reintentar</button></p>}
-      {!sistemaRows && !error && <CargaModulo tipo="tabla" etiqueta="Cruzando Drive contra reintegros del sistema…" />}
+      {!sistemaRows && !error && <CargaModulo tipo="tabla" etiqueta="Validando OC y cruzando Drive contra el sistema…" />}
 
       <div className="table-wrap" style={{ overflowX: 'auto' }}>
         <table className="table">
@@ -559,12 +706,15 @@ export function ReporteControlReintegrosDrive({
             {filasPagina.map((f, i) => {
               const item = filasFiltradas[inicioPag + i];
               const colCruce = colorCruce(item.estadoCruce);
+              const colOrigen = colorOrigen(item.origenRetencion);
               return (
                 <tr key={item.drive.key}>
                   {f.map((c, j) => (
                     <td key={j}>
                       {j === idxCruce ? (
                         <span className="badge" style={{ background: colCruce.bg, color: colCruce.fg, fontWeight: 700 }}>{c}</span>
+                      ) : j === idxOrigen ? (
+                        <span className="badge" style={{ background: colOrigen.bg, color: colOrigen.fg, fontWeight: 700 }}>{c}</span>
                       ) : j === idxEstatusDrive ? (
                         <span style={{ color: String(c) === 'Reintegrado / Cerrado' ? '#10b981' : '#f59e0b', fontWeight: 600 }}>{c}</span>
                       ) : j === idxEstatusSys && String(c) !== '—' ? (

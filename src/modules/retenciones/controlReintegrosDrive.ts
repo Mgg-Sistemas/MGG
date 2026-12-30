@@ -13,11 +13,15 @@
 export type SistemaDrive = 'MGG' | 'GT';
 export type HojaDrive = 'MINERAL' | 'GT' | 'GT_LA_GUAIRA';
 export type EstatusDrive = 'En gestión de cobro' | 'Reintegrado / Cerrado';
+export type OrigenRetencionCruce = 'SISTEMA INTERNO' | 'SISTEMA EXTERNO';
 export type EstadoCruce =
   | 'coincide_pendiente'
   | 'coincide_reintegrada'
   | 'diferencia_estatus'
   | 'diferencia_monto'
+  | 'externo_oc_encontrada'
+  | 'externo_sin_oc'
+  | 'externo_oc_no_encontrada'
   | 'no_en_sistema';
 
 export interface FilaDriveReintegro {
@@ -64,9 +68,22 @@ export interface ReintegroSistemaCruce {
   origen?: string;
 }
 
+export interface OrdenSistemaCruce {
+  id: string;
+  codigoOc: string;
+  estado: string;
+  fechaPago: string;
+  proveedor: string;
+  proveedorRif: string;
+  facturaNumero: string;
+  montoBs: number;
+}
+
 export interface FilaCruceDrive {
   drive: FilaDriveReintegro;
   sistema: ReintegroSistemaCruce | null;
+  ordenSistema: OrdenSistemaCruce | null;
+  origenRetencion: OrigenRetencionCruce;
   estadoCruce: EstadoCruce;
   etiquetaCruce: string;
   criterioMatch: string;
@@ -616,18 +633,49 @@ function proveedoresParecidos(a: string, b: string): boolean {
   return hits >= Math.min(2, tokensA.length);
 }
 
+function buscarOrdenSistema(
+  d: FilaDriveReintegro,
+  ordenesRows: OrdenSistemaCruce[],
+  usadasOrden: Set<string>,
+): { orden: OrdenSistemaCruce; criterio: string } | null {
+  const ocDrive = normCodigoOc(d.codigoOc);
+  if (ocDrive) {
+    const exacta = ordenesRows.find((o) => !usadasOrden.has(o.id) && normCodigoOc(o.codigoOc) === ocDrive);
+    if (exacta) return { orden: exacta, criterio: `OC (${d.codigoOc})` };
+  }
+  const candsDrive = new Set([d.facturaNumero, d.controlNumero].map(normNumFactura).filter(Boolean));
+  if (candsDrive.size > 0) {
+    const porFac = ordenesRows.find((o) => {
+      if (usadasOrden.has(o.id)) return false;
+      const n = normNumFactura(o.facturaNumero);
+      return Boolean(n && candsDrive.has(n));
+    });
+    if (porFac) return { orden: porFac, criterio: `Factura (${d.facturaNumero})` };
+  }
+  const porProvMonto = ordenesRows.find((o) => {
+    if (usadasOrden.has(o.id) || o.montoBs <= 0) return false;
+    if (!proveedoresParecidos(d.proveedor, o.proveedor)) return false;
+    const tol = Math.max(5, d.montoFacturaBs * 0.005);
+    return Math.abs(o.montoBs - d.montoFacturaBs) <= tol || Math.abs(o.montoBs - d.montoPagadoBs) <= tol;
+  });
+  if (porProvMonto) return { orden: porProvMonto, criterio: 'Proveedor + monto' };
+  return null;
+}
+
 /**
- * Cruza cada registro del Drive contra los reintegros del sistema:
- *   1. Código OC exacto (normalizado, ignorando S/OC).
- *   2. Número de factura / control (sin ceros a la izquierda).
- *   3. Proveedor parecido + monto de retención o reintegro (± Bs 1,00).
+ * Cruza cada registro del Drive contra:
+ *   A) Reintegros del sistema (`retencion_reintegros`) → «SISTEMA INTERNO»
+ *   B) Órdenes del sistema (`ordenes`) cuando la retención no está registrada en el sistema → «SISTEMA EXTERNO»
+ *
  * Devuelve también los reintegros PENDIENTES en sistema que NO aparecen en el Drive.
  */
 export function cruzarReintegrosDrive(
   driveRows: FilaDriveReintegro[],
   sistemaRows: ReintegroSistemaCruce[],
+  ordenesRows: OrdenSistemaCruce[] = [],
 ): ResultadoCruceDrive {
   const usados = new Set<string>();
+  const usadasOrden = new Set<string>();
   const filas: FilaCruceDrive[] = [];
 
   for (const d of driveRows) {
@@ -635,17 +683,17 @@ export function cruzarReintegrosDrive(
     let match: ReintegroSistemaCruce | null = null;
     let criterioMatch = '';
 
-    // 1. Por código OC
+    // 1. Reintegro interno por código OC
     if (ocDrive) {
       match = sistemaRows.find((s) => !usados.has(s.id) && normCodigoOc(s.codigoOc) === ocDrive) ?? null;
       if (match) criterioMatch = `OC (${d.codigoOc})`;
     }
-    // 2. Por número de factura / control
+    // 2. Reintegro interno por número de factura / control
     if (!match) {
       match = sistemaRows.find((s) => !usados.has(s.id) && facturasCoinciden(d, s)) ?? null;
       if (match) criterioMatch = `Factura (${d.facturaNumero})`;
     }
-    // 3. Por proveedor + monto (total retenciones o monto a reintegrar ± Bs 1,00)
+    // 3. Reintegro interno por proveedor + monto (total retenciones o monto a reintegrar ± Bs 1,00)
     if (!match) {
       match = sistemaRows.find((s) => {
         if (usados.has(s.id)) return false;
@@ -657,15 +705,59 @@ export function cruzarReintegrosDrive(
       if (match) criterioMatch = 'Proveedor + monto';
     }
 
+    // Siempre intentamos validar la OC real en `ordenes` para mostrar estatus, fecha de pago y monto.
+    const matchOrden = buscarOrdenSistema(d, ordenesRows, usadasOrden);
+    if (matchOrden) usadasOrden.add(matchOrden.orden.id);
+
     if (!match) {
-      filas.push({
-        drive: d,
-        sistema: null,
-        estadoCruce: 'no_en_sistema',
-        etiquetaCruce: 'No existe en sistema',
-        criterioMatch: '—',
-        diferenciaMontoBs: null,
-      });
+      if (matchOrden) {
+        const difFac = matchOrden.orden.montoBs > 0
+          ? redondear2(matchOrden.orden.montoBs - d.montoFacturaBs)
+          : null;
+        filas.push({
+          drive: d,
+          sistema: null,
+          ordenSistema: matchOrden.orden,
+          origenRetencion: 'SISTEMA EXTERNO',
+          estadoCruce: 'externo_oc_encontrada',
+          etiquetaCruce: 'OC encontrada · SISTEMA EXTERNO',
+          criterioMatch: matchOrden.criterio,
+          diferenciaMontoBs: difFac,
+        });
+      } else if (!ocDrive) {
+        filas.push({
+          drive: d,
+          sistema: null,
+          ordenSistema: null,
+          origenRetencion: 'SISTEMA EXTERNO',
+          estadoCruce: 'externo_sin_oc',
+          etiquetaCruce: 'S/OC · SISTEMA EXTERNO',
+          criterioMatch: 'Sin OC en Drive',
+          diferenciaMontoBs: null,
+        });
+      } else if (ordenesRows.length > 0) {
+        filas.push({
+          drive: d,
+          sistema: null,
+          ordenSistema: null,
+          origenRetencion: 'SISTEMA EXTERNO',
+          estadoCruce: 'externo_oc_no_encontrada',
+          etiquetaCruce: 'OC no encontrada · SISTEMA EXTERNO',
+          criterioMatch: `OC no hallada (${d.codigoOc})`,
+          diferenciaMontoBs: null,
+        });
+      } else {
+        filas.push({
+          drive: d,
+          sistema: null,
+          ordenSistema: null,
+          origenRetencion: 'SISTEMA EXTERNO',
+          estadoCruce: 'no_en_sistema',
+          etiquetaCruce: 'No existe en sistema · SISTEMA EXTERNO',
+          criterioMatch: '—',
+          diferenciaMontoBs: null,
+        });
+      }
       continue;
     }
 
@@ -681,6 +773,8 @@ export function cruzarReintegrosDrive(
       filas.push({
         drive: d,
         sistema: match,
+        ordenSistema: matchOrden?.orden ?? null,
+        origenRetencion: 'SISTEMA INTERNO',
         estadoCruce: 'diferencia_estatus',
         etiquetaCruce: `Diferencia estatus (Sis: ${match.status})`,
         criterioMatch,
@@ -690,6 +784,8 @@ export function cruzarReintegrosDrive(
       filas.push({
         drive: d,
         sistema: match,
+        ordenSistema: matchOrden?.orden ?? null,
+        origenRetencion: 'SISTEMA INTERNO',
         estadoCruce: 'diferencia_monto',
         etiquetaCruce: 'Diferencia de monto',
         criterioMatch,
@@ -699,6 +795,8 @@ export function cruzarReintegrosDrive(
       filas.push({
         drive: d,
         sistema: match,
+        ordenSistema: matchOrden?.orden ?? null,
+        origenRetencion: 'SISTEMA INTERNO',
         estadoCruce: sysCerrado ? 'coincide_reintegrada' : 'coincide_pendiente',
         etiquetaCruce: sysCerrado ? 'Coincide · REINTEGRADA' : 'Coincide · PENDIENTE',
         criterioMatch,
