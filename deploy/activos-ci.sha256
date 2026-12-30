@@ -1,0 +1,3 @@
+# Fuente: Mgg-Sistemas/Golden-Touch-1127-CA@f76cae7b41c4f958e1d9d182596385cf7e454d90
+fba23a08c37331b427a46a0878f7b7067a02cda5c2e38fc53cd075baba8352a3  .github/workflows/droplet.yml
+7575b37f86e36b28dcf49fe22c7542d2a64334f4ba9a8953722be5bf6966ae7a  deploy/receive-artifact.sh

@@ -10,6 +10,7 @@
     "build:prod": "node scripts/build-prod.mjs",
     "preview": "vite preview",
     "lint": "eslint .",
+    "typecheck:tests": "node --max-old-space-size=3072 ./node_modules/typescript/bin/tsc -p tsconfig.tests.json",
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest"
   },

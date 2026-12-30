@@ -1,22 +1,4 @@
-# CI de MGG (pruebas + build) en cada push a main.
-#
-# EL DESPLIEGUE NO SALE DE ACÁ (17-10-2026). Este flujo exigía secrets del Droplet
-# (DROPLET_HOST, DROPLET_SSH_KEY…) que nunca se cargaron, así que cada push a main
-# fallaba en rojo avisando «el deploy NO se hizo» y el servidor seguía con la versión
-# vieja hasta que alguien corría `mgg-deploy` a mano (pasó el 16-10-2026 con los
-# cambios de un compañero).
-#
-# Ahora el Droplet se despliega SOLO: un timer de systemd (`mgg-autodeploy.timer`,
-# cada 5 minutos) revisa si origin/main tiene un commit nuevo y, si lo hay, corre
-# `mgg-deploy` (compila aparte y cambia el puntero sin caída). No necesita secrets
-# en GitHub. Para ver el estado en el servidor:
-#   systemctl list-timers | grep mgg        tail -n 30 /var/log/mgg-autodeploy.log
-#
-# Este flujo queda como control de calidad: si las pruebas o el build fallan, el
-# push sale en rojo y hay que corregirlo (el servidor igual intentará desplegar lo
-# que haya en main; mgg-deploy aborta si el build no compila y deja la versión anterior).
-
-name: CI (pruebas y build)
+name: Compilar y publicar en el droplet
 
 on:
   push:
@@ -25,39 +7,58 @@ on:
     branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  group: droplet-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ci:
+  build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VITE_BASE_PATH: /
+      VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL || 'https://example.supabase.co' }}
+      VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      VITE_EMPRESA_CODIGO: ${{ vars.VITE_EMPRESA_CODIGO }}
+      VITE_ACOPIO_CENTRO_EXTERNO: ${{ vars.VITE_ACOPIO_CENTRO_EXTERNO }}
+      VITE_PUENTE_CXC_MGG: ${{ vars.VITE_PUENTE_CXC_MGG }}
+      VITE_VAPID_PUBLIC_KEY: ${{ vars.VITE_VAPID_PUBLIC_KEY }}
+      DROPLET_DESTINATION: ${{ secrets.DROPLET_DESTINATION }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Node 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: 'npm'
-
-      - name: Dependencias
-        run: npm ci
-
-      - name: Pruebas
-        run: npm test
-
-      - name: Build (base '/')
-        env:
-          VITE_BASE_PATH: /
-          VITE_SUPABASE_URL: https://example.supabase.co
-        run: npm run build
-
-      - name: Resumen
+          cache: npm
+      - run: npm ci
+      - name: Verificar los activos de despliegue fijados
+        run: if [ -f deploy/activos-ci.sha256 ]; then sha256sum -c deploy/activos-ci.sha256; fi
+      - run: npm test
+      - run: npm run typecheck:tests
+      - name: Compilar para el sitio
         run: |
-          {
-            echo "## Pruebas y build en verde"
-            echo ""
-            echo "El despliegue lo hace el Droplet solo (timer \`mgg-autodeploy\`, cada 5 min) al ver este commit en main."
-          } >> "$GITHUB_STEP_SUMMARY"
+          VITE_APP_VERSION="${GITHUB_SHA:0:7}" npm run build
+          test -s dist/index.html
+      - name: Publicar el artefacto de este commit
+        if: github.ref == 'refs/heads/main' && env.DROPLET_DESTINATION != ''
+        env:
+          DROPLET_SSH_KEY: ${{ secrets.DROPLET_ARTIFACT_KEY }}
+          DROPLET_HOST_KEYS: ${{ secrets.DROPLET_HOST_KEYS }}
+        run: |
+          test -n "$DROPLET_SSH_KEY"
+          test -n "$DROPLET_HOST_KEYS"
+          test -n "$VITE_SUPABASE_ANON_KEY"
+          test "$VITE_SUPABASE_URL" != https://example.supabase.co
+          temp="$(mktemp -d)"
+          trap 'rm -rf -- "$temp"' EXIT
+          umask 077
+          printf '%s\n' "$DROPLET_SSH_KEY" > "$temp/key"
+          printf '%s\n' "$DROPLET_HOST_KEYS" > "$temp/known_hosts"
+          printf '%s\n' "$GITHUB_SHA" > "$temp/commit.txt"
+          tar -czf "$temp/site.tar.gz" dist -C "$temp" commit.txt
+          ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=15 \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$temp/known_hosts" \
+              -i "$temp/key" "$DROPLET_DESTINATION" "publish $GITHUB_SHA" < "$temp/site.tar.gz"

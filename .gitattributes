@@ -1,0 +1,4 @@
+scripts/mgg-deploy.sh text eol=lf
+.github/workflows/droplet.yml text eol=lf
+deploy/receive-artifact.sh text eol=lf
+deploy/activos-ci.sha256 text eol=lf
