@@ -25,6 +25,8 @@ import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.reposito
 import type { HistorialTabulador } from './tabulador';
 import { cargarDatosReporteRrhh } from './reporteRrhh.repository';
 import { SelectorColumnasRrhh } from './SelectorColumnasRrhh';
+import { SeleccionarNominaAbonos } from './SeleccionarNominaAbonos';
+import { listNominas } from './nomina.repository';
 import {
   AMBITOS_RRHH,
   CAMPOS_DEFAULT_RRHH,
@@ -60,6 +62,7 @@ import {
   TIPOS_CUENTA_BANCO,
   TIPOS_NOMINA_BANCO,
   TIPOS_SOLICITUD_BANCO,
+  leerFichaBancaria,
   type ParametrosCargaMasivaNomina,
 } from './cargaMasivaNomina';
 import { textoWhatsappRrhh } from './whatsappRrhh';
@@ -128,6 +131,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Filtros generales
   const [textoBusqueda, setTextoBusqueda] = useState('');
+  const [verAbonos, setVerAbonos] = useState(false);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [estadoSel, setEstadoSel] = useState<'todos' | 'activo' | 'inactivo'>(
@@ -312,6 +316,11 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   const agrupacionEfectiva = resolverAgrupacionRrhh(ambito, agrupacion, columnasSel);
   const detalleBancario = ambito === 'personal' &&
     resolverAgrupacionRrhh(ambito, 'departamento', columnasSel) === 'detallado';
+  const cargarPeriodosAbonos = useCallback(async () => {
+    const claves = empresasSel.length ? empresasSel : empresas.map(empresa => empresa.key);
+    const listas = await Promise.all(claves.map(empresa => listNominas(empresa)));
+    return listas.flat().sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }, [empresasSel, empresas]);
   const filasProcesadas = useMemo(
     () => procesarFilasReporteRrhh(filasFiltradas, agrupacionEfectiva, tasaBcv, paramsCargaMasiva.correlativoInicio),
     [filasFiltradas, agrupacionEfectiva, tasaBcv, paramsCargaMasiva.correlativoInicio],
@@ -380,6 +389,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Disparadores de descarga
   const handleExportarExcel = async () => {
+    if (detalleBancario) { setVerAbonos(true); return; }
     setGenerando('excel');
     try {
       await descargarRrhhExcel(paramsExport);
@@ -401,15 +411,20 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
     }
   };
 
-  const handleExportarCsv = () => {
+  const exportarCsvDirectorio = () => {
     try {
       descargarRrhhCsv(paramsExport);
     } catch (e) {
       toast(mensajeError(e, 'No se pudo generar el CSV'), 'error');
     }
   };
+  const handleExportarCsv = () => {
+    if (detalleBancario) setVerAbonos(true);
+    else exportarCsvDirectorio();
+  };
 
   const handleExportarTxt = () => {
+    if (detalleBancario) { setVerAbonos(true); return; }
     try {
       descargarRrhhTxt(paramsExport);
     } catch (e) {
@@ -417,7 +432,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
     }
   };
 
-  return (
+  return (<>
     <Modal
       title="📊 Reporte Dinámico de Recursos Humanos"
       size="xl"
@@ -1027,6 +1042,14 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
         </div>
       </div>
     </Modal>
+    {verAbonos && <SeleccionarNominaAbonos
+      cargarPeriodos={cargarPeriodosAbonos}
+      personas={personal.filter(persona => filasFiltradas.some(fila => fila.id === persona.id))}
+      cuentaNomina={persona => leerFichaBancaria(persona.datos_pago).cuenta_nomina}
+      onClose={() => setVerAbonos(false)}
+      descargarDirectorio={exportarCsvDirectorio}
+    />}
+    </>
   );
 }
 

@@ -1,6 +1,6 @@
 import type { Personal } from '@/shared/lib/types';
 import { useState } from 'react';
-import { documentoAbonoNomina, generarArchivoAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
+import { documentoAbonoNomina, generarArchivoAbonosNomina, generarExcelAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
 import { leerCuentas } from './datosBancarios';
 
 type Renglon = Parameters<typeof montoAbonoNominaBs>[0] & {
@@ -49,6 +49,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   cuentaNomina: (persona: Personal) => string | null | undefined;
 }) {
   const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set());
+  const [errorArchivo, setErrorArchivo] = useState('');
   const porId = new Map(personas.map(persona => [persona.id, persona]));
   const filas = renglones.map(renglon => {
     const persona = porId.get(renglon.personal_id || '');
@@ -58,13 +59,20 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   const incompletos = filas.length - filas.filter(fila => fila.abono).length;
   const bs = (monto: number) => monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  function descargar(formato: 'csv' | 'txt') {
-    const url = URL.createObjectURL(generarArchivoAbonosNomina(abonos, formato));
-    const enlace = document.createElement('a');
-    enlace.href = url;
-    enlace.download = `abonos-nomina-${codigo.replace(/[^\w-]/g, '-')}.${formato}`;
-    enlace.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  async function descargar(formato: 'csv' | 'txt' | 'xlsx') {
+    setErrorArchivo('');
+    try {
+      const archivo = formato === 'xlsx'
+        ? await generarExcelAbonosNomina(abonos) : generarArchivoAbonosNomina(abonos, formato);
+      const url = URL.createObjectURL(archivo);
+      const enlace = document.createElement('a');
+      enlace.href = url;
+      enlace.download = `abonos-nomina-${codigo.replace(/[^\w-]/g, '-')}.${formato}`;
+      enlace.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setErrorArchivo(error instanceof Error ? error.message : 'No se pudo generar el archivo bancario.');
+    }
   }
 
   return (
@@ -72,10 +80,12 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
         <strong>Abonos de {codigo}</strong>
         <span>{abonos.length} seleccionados · Bs {bs(abonos.reduce((total, abono) => total + abono.montoBs, 0))}</span>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => descargar('csv')}>CSV bancario</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => descargar('txt')}>TXT bancario</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV bancario</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario</button>
       </div>
       {!!incompletos && <p className="muted">{incompletos} abono(s) requieren revisión y quedan fuera del archivo.</p>}
+      {errorArchivo && <p role="alert">{errorArchivo}</p>}
       <div className="table-wrap" style={{ maxHeight: '14rem', overflow: 'auto' }}>
         <table className="table">
           <thead><tr><th>Incluir</th><th>Trabajador</th><th>Cuenta</th><th>Monto (Bs)</th></tr></thead>

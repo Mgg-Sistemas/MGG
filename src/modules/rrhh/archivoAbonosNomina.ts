@@ -6,7 +6,7 @@ export interface AbonoNomina {
   montoBs: number;
 }
 
-const ENCABEZADO = 'Tipo Documento;Nro Documento;Cuenta;Nombre Beneficiario;Monto';
+const COLUMNAS = ['Tipo Documento', 'Nro Documento', 'Cuenta', 'Nombre Beneficiario', 'Monto'];
 
 export function documentoAbonoNomina(documento: string) {
   const texto = documento.toUpperCase().replace(/[.\s-]/g, '');
@@ -14,9 +14,9 @@ export function documentoAbonoNomina(documento: string) {
   return partes ? { tipoDocumento: partes[1] || 'V', numeroDocumento: partes[2] } : null;
 }
 
-export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
+function filasAbonosNomina(abonos: readonly AbonoNomina[]) {
   if (!abonos.length) throw new Error('Selecciona al menos un abono de nómina.');
-  const cuerpo = abonos.map((abono, indice) => {
+  return abonos.map((abono, indice) => {
     const { tipoDocumento, numeroDocumento, cuenta, montoBs } = abono;
     const beneficiario = abono.beneficiario.trim().normalize('NFC').toUpperCase().replace(/\s+/g, ' ');
     if (!/^[VEJPG]$/.test(tipoDocumento) || !/^\d{6,12}$/.test(numeroDocumento) ||
@@ -24,9 +24,14 @@ export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
         !Number.isFinite(montoBs) || Math.round(montoBs * 100) <= 0) {
       throw new Error(`Revisa el documento, la cuenta, el nombre y el monto del abono ${indice + 1}.`);
     }
-    return [tipoDocumento, numeroDocumento, cuenta, beneficiario, montoBs.toFixed(2).replace('.', ',')].join(';');
+    return [tipoDocumento, numeroDocumento, cuenta, beneficiario, Math.round(montoBs * 100) / 100] as const;
   });
-  return [ENCABEZADO, ...cuerpo, ''].join('\r\n');
+}
+
+export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
+  const cuerpo = filasAbonosNomina(abonos).map(([tipo, documento, cuenta, nombre, monto]) =>
+    [tipo, documento, cuenta, nombre, monto.toFixed(2).replace('.', ',')].join(';'));
+  return [COLUMNAS.join(';'), ...cuerpo, ''].join('\r\n');
 }
 
 export function generarArchivoAbonosNomina(abonos: readonly AbonoNomina[], formato: 'csv' | 'txt') {
@@ -35,6 +40,23 @@ export function generarArchivoAbonosNomina(abonos: readonly AbonoNomina[], forma
   // arriba comparten los mismos bytes con Latin-1, incluida la Ñ.
   const bytes = Uint8Array.from(texto, caracter => caracter.charCodeAt(0));
   return new Blob([bytes], { type: formato === 'csv' ? 'text/csv;charset=windows-1252' : 'text/plain;charset=windows-1252' });
+}
+
+export async function generarExcelAbonosNomina(abonos: readonly AbonoNomina[]): Promise<Blob> {
+  const filas = filasAbonosNomina(abonos);
+  const { default: XLSX } = await import('xlsx-js-style');
+  const hoja = XLSX.utils.aoa_to_sheet([COLUMNAS, ...filas.map(fila => [...fila])]);
+  hoja['!cols'] = [17, 17, 26, 38, 19].map(wch => ({ wch }));
+  for (let index = 2; index <= filas.length + 1; index++) {
+    hoja[`B${index}`].z = '@';
+    hoja[`C${index}`].z = '@';
+    hoja[`E${index}`].z = '#,##0.00';
+  }
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, hoja, 'Abonos de nómina');
+  return new Blob([XLSX.write(libro, { bookType: 'xlsx', type: 'array' }) as ArrayBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
 }
 
 export function montoAbonoNominaBs(renglon: {
