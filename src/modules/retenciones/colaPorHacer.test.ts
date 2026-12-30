@@ -326,7 +326,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       expect(cola[0].soporteFisico?.entregadoPor).toBe('Kelvin Peña');
     });
 
-    it('desglosarColaParaRegistro unifica OC, compras directas, servicios directos y buzón manteniendo conteo 1:1', () => {
+    it('desglosarColaParaRegistro incluye solo OC y buzón excluyendo compras directas y servicios directos con conteo 1:1', () => {
       const directosExtra = new Map([
         ['cd-1', { id: 'cd-1', codigo: 'CD-2026-0010', proveedorId: 'prov-cd', proveedorNombre: 'Ferretería Uno', moneda: 'USD' as const, total: 120 }],
         ['sd-1', { id: 'sd-1', codigo: 'SD-2026-0005', proveedorId: 'prov-sd', proveedorNombre: 'Taller Dos', moneda: 'Bs' as const, total: 4500 }],
@@ -359,10 +359,10 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       const { comprasYServicios, buzon } = desglosarColaParaRegistro(cola, directosExtra);
 
       expect(buzon).toHaveLength(1);
-      expect(comprasYServicios).toHaveLength(3);
-      expect(comprasYServicios.map((x) => x.docKind).sort()).toEqual(['compra_directa', 'oc', 'servicio_directo']);
-      expect(comprasYServicios.find((x) => x.docId === 'cd-1')?.proveedorId).toBe('prov-cd');
-      expect(comprasYServicios.find((x) => x.docId === 'sd-1')?.etiquetaTipo).toBe('Servicio');
+      expect(comprasYServicios).toHaveLength(1);
+      expect(comprasYServicios.length + buzon.length).toBe(cola.length);
+      expect(comprasYServicios.map((x) => x.docKind)).toEqual(['oc']);
+      expect(comprasYServicios[0]).toMatchObject({ docId: 'oc-1', etiquetaTipo: 'OC' });
     });
 
     it('incluye OCs con factura en facturas_almacen, factura_path de compras y facturas_delivery (excluyendo soportes de Tesorería)', () => {
@@ -422,7 +422,11 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       expect(cola.find((i) => i.id === 'orden-oc-historica-path')?.archivoBucket).toBe('compras-oc');
     });
 
-    it('propaga analistaRaw desde directosExtra (actorNombre o actor) al desglosar', () => {
+    it('propaga analistaRaw desde subidoPor en OC y excluye CD/SD incluso con directosExtra', () => {
+      const fcOc = mockFacturaOrigen('oc-ana', {
+        adjuntoId: 'adj-oc-ana',
+        subidoPor: 'comprasanalista9@gmail.com',
+      });
       const fcCompra = mockFacturaOrigen('cd-ana', {
         adjuntoId: 'adj-cd-ana',
         modulo: 'compra' as any,
@@ -442,7 +446,7 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
         empresaId: 'empresa-mgg',
         esGt: true,
         facturasBuzon: [],
-        facturasCompras: [fcCompra, fcServ],
+        facturasCompras: [fcOc, fcCompra, fcServ],
         pendientesOrdenes: [],
         directosExtra,
         registradas: registradasVacias,
@@ -450,8 +454,9 @@ describe('construirColaPorHacer · Rediseño de Retenciones (Etapa 1)', () => {
       });
 
       const { comprasYServicios } = desglosarColaParaRegistro(cola, directosExtra);
-      expect(comprasYServicios.find((x) => x.docId === 'cd-ana')?.analistaRaw).toBe('KELVIN PEÑA');
-      expect(comprasYServicios.find((x) => x.docId === 'sd-ana')?.analistaRaw).toBe('asistentecomprasgt2@gmail.com');
+      expect(comprasYServicios).toHaveLength(1);
+      expect(comprasYServicios[0].docId).toBe('oc-ana');
+      expect(comprasYServicios[0].analistaRaw).toBe('comprasanalista9@gmail.com');
     });
   });
 });
