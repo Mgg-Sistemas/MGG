@@ -62,7 +62,10 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   const filas = renglones.filter(r => porId.has(r.personal_id ?? "")).map(renglon => {
     const persona = porId.get(renglon.personal_id || '');
     const base = Number('montoBsReporte' in renglon ? persona?.sueldo_base : renglon.neto_usd);
-    return { renglon, base, ...prepararAbono(renglon, persona, persona ? cuentaNomina(persona) : null, tasa) };
+    const fila = prepararAbono(renglon, persona, persona ? cuentaNomina(persona) : null, tasa);
+    const montoCsv = fila.abono ? importeCsv(fila.abono.montoBs, base, cambio.tasa,
+      'montoBsReporte' in renglon ? 'mensual' : 'recibo') : 0;
+    return { renglon, montoCsv, ...fila };
   });
   const abonos = filas.flatMap(fila => fila.abono && !excluidos.has(fila.renglon.id) ? [fila.abono] : []);
   const resumen = new Map<string, { incluidos: number; revisar: number }>();
@@ -73,8 +76,8 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
     else if (!excluidos.has(fila.renglon.id)) grupo.incluidos++;
     resumen.set(empresa, grupo);
   }
-  const csv = filas.flatMap(({ renglon, abono, base }) => abono && !excluidos.has(renglon.id)
-    ? [{ ...abono, montoBs: importeCsv(abono.montoBs, base, cambio.tasa) }] : []);
+  const csv = filas.flatMap(({ renglon, abono, montoCsv }) => abono && !excluidos.has(renglon.id)
+    ? [{ ...abono, montoBs: montoCsv }] : []);
   const invalido = !csv.length || csv.some(a => !(a.montoBs > 0));
   const incompletos = filas.length - filas.filter(fila => fila.abono).length;
   const bs = (monto: number) => monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -90,7 +93,9 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
       const enlace = document.createElement('a');
       enlace.href = url;
       const nombre = `abonos-nomina-${codigo.replace(/[^\w-]/g, '-')}`;
-      enlace.download = `${nombre}.${formato}`;
+      const archivoCsv = sueldo ? 'abonos-nomina-quincenal' + (codigo === 'varias-empresas' ? '-varias-empresas' : '') : nombre;
+      if (formato === 'csv') enlace.download = archivoCsv + '.csv';
+      else enlace.download = `${nombre}.${formato}`;
       enlace.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -100,12 +105,13 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
 
   return (
     <section aria-label="Datos bancarios de la nómina" className="card" style={{ marginBottom: '.75rem' }}>
+      {sueldo && <p role="status">CSV quincenal · Sin recibo se usa el 50 % del sueldo mensual. Los recibos se incluyen por su neto completo. Excel y TXT mantienen los importes originales.</p>}
       <SelectorTasaCsv estado={cambio} referencias={referencias} />
       {cambio.tasa && invalido && csv.length > 0 ? <p role="alert">Revisa los abonos sin base positiva para el CSV.</p> : null}
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
-        <strong>{mixto ? 'Nómina y sueldo 100% en Bs' : sueldo ? 'Sueldo 100% en Bs' : 'Abonos de ' + codigo}</strong>
+        <strong>{mixto ? 'Nómina y sueldo quincenal' : sueldo ? 'Sueldo quincenal en Bs' : 'Abonos de ' + codigo}</strong>
         <span>{abonos.length} seleccionados · CSV {invalido ? '—' : 'Bs ' + bs(csv.reduce((total, a) => total + Math.round(a.montoBs * 100), 0) / 100)}</span>
-        <button type="button" className="btn btn-sm btn-primary" disabled={invalido} onClick={() => void descargar('csv')}>CSV bancario para cargar al banco{sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={invalido} onClick={() => void descargar('csv')}>CSV bancario para cargar al banco{sueldo && (mixto ? ' · Quincena mixta' : ' · Quincena')}</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel (.xlsx){sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
       </div>
@@ -120,9 +126,9 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
       {errorArchivo && <p role="alert">{errorArchivo}</p>}
       <div className="table-wrap" style={{ maxHeight: '14rem', overflow: 'auto' }}>
         <table className="table">
-          <thead><tr><th>Incluir</th><th>Trabajador</th><th>Titular de la cuenta</th><th>Cuenta</th><th>Original (Bs)</th>{cambio.tasa !== null && <th>CSV (Bs)</th>}</tr></thead>
+          <thead><tr><th>Incluir</th><th>Trabajador</th><th>Titular de la cuenta</th><th>Cuenta</th><th>Original (Bs)</th>{(sueldo || cambio.tasa !== null) && <th>CSV (Bs)</th>}</tr></thead>
           <tbody>
-            {filas.map(({ renglon, abono, error, base }) => (
+            {filas.map(({ renglon, abono, error, montoCsv }) => (
               <tr key={renglon.id}>
                 <td><input type="checkbox" aria-label={`Incluir ${renglon.nombre}`} disabled={!abono}
                   checked={!!abono && !excluidos.has(renglon.id)}
@@ -135,8 +141,8 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
                       return siguientes;
                     });
                   }} /></td>
-                <td>{renglon.nombre}<br /><small>{porId.get(renglon.personal_id ?? '')?.empresa}{mixto && ('montoBsReporte' in renglon ? ' · Sueldo 100%' : ' · Nómina')}</small></td>
-                {abono ? <><td>{abono.beneficiario}<br /><small>{abono.tipoDocumento}-{abono.numeroDocumento}</small></td><td>{abono.cuenta}</td><td>{bs(abono.montoBs)}</td>{cambio.tasa !== null && <td>{importeCsv(abono.montoBs, base, cambio.tasa) > 0 ? bs(importeCsv(abono.montoBs, base, cambio.tasa)) : '—'}</td>}</> : <td colSpan={cambio.tasa === null ? 3 : 4}>{error}</td>}
+                <td>{renglon.nombre}<br /><small>{porId.get(renglon.personal_id ?? '')?.empresa}{mixto && ('montoBsReporte' in renglon ? ' · Quincena' : ' · Nómina')}</small></td>
+                {abono ? <><td>{abono.beneficiario}<br /><small>{abono.tipoDocumento}-{abono.numeroDocumento}</small></td><td>{abono.cuenta}</td><td>{bs(abono.montoBs)}</td>{(sueldo || cambio.tasa !== null) && <td>{montoCsv > 0 ? bs(montoCsv) : '—'}</td>}</> : <td colSpan={!sueldo && cambio.tasa === null ? 3 : 4}>{error}</td>}
               </tr>
             ))}
           </tbody>

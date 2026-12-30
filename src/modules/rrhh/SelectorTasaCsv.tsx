@@ -13,10 +13,11 @@ export function leerTasaCsv(valor: string): number {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-export function importeCsv(original: number, base: number, tasa: number | null) {
-  if (tasa === null) return original;
-  if (!(base > 0 && tasa > 0)) return 0;
-  const valor = base * tasa;
+// El neto de un recibo ya es quincenal. Solo se prorratea el sueldo de ficha.
+export function importeCsv(original: number, base: number, tasa: number | null, origen: 'recibo' | 'mensual' = 'recibo') {
+  if (tasa === null && origen === 'recibo') return original;
+  const valor = (tasa === null ? original : base * tasa) / (origen === 'mensual' ? 2 : 1);
+  if (!(valor > 0) || (tasa !== null && !(tasa > 0))) return 0;
   const centimos = Math.round((valor + Number.EPSILON * valor) * 100);
   return Number.isSafeInteger(centimos) ? centimos / 100 : 0;
 }

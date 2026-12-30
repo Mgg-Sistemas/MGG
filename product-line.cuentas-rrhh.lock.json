@@ -1,12 +1,12 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "4cf4e338f218db2ba42dddd3c5f543a91e7e1297",
+  "commit": "10f599254751b7b0afb3245b884eaa31ca06cbeb",
   "assets": {
     "src/modules/rrhh/reporteCuentasBancarias.tsx": "11d4943aacdb6903ee8370620a2fe26362eddff2",
     "src/modules/rrhh/SelectorColumnasRrhh.tsx": "956c85970dcb33929de9103b4dad6e075ccf22eb",
     "src/modules/rrhh/archivoAbonosNomina.ts": "acbf6aba94f6d1a4a08735b8787ca1e22c9cc776",
-    "src/modules/rrhh/DescargarAbonosRrhh.tsx": "920a60400d050142f20ed0c4f214378e8afec54e",
-    "src/modules/rrhh/SeleccionarNominaAbonos.tsx": "3f259f5250733ec1be797dd6df283cb22ff3bc87",
-    "src/modules/rrhh/SelectorTasaCsv.tsx": "01255d1b739bfde9a7f42700a734c5b3c8e4dd6d"
+    "src/modules/rrhh/DescargarAbonosRrhh.tsx": "7412dc32a30f177582bd99f082f209f4fd5fb400",
+    "src/modules/rrhh/SeleccionarNominaAbonos.tsx": "a964049f7e89708efb3983338c6a2fdbcc57d626",
+    "src/modules/rrhh/SelectorTasaCsv.tsx": "7f0dd673cb2c3776c92e9d6c85de0e79a12dcd87"
   }
 }

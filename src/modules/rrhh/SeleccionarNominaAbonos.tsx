@@ -5,7 +5,7 @@ import { DescargarAbonosRrhh } from './DescargarAbonosRrhh';
 import { activoParaAbono } from './archivoAbonosNomina';
 import { listRenglones } from './nomina.repository';
 
-type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv' | 'empresa'> & { total_renglones: number };
+type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv' | 'empresa' | 'tipo'> & { total_renglones: number };
 
 export function SeleccionarNominaAbonos({ cargarPeriodos, personas: personal, empresaBase, empresasSeleccionadas, cuentaNomina, sueldos100Bs, onClose }: {
   cargarPeriodos: () => Promise<Periodo[]>;
@@ -30,7 +30,7 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas: personal, em
     setPeriodos(null);
     setError('');
     cargarPeriodos().then(datos => {
-      if (vigente) setPeriodos(datos.filter(p => p.total_renglones > 0));
+      if (vigente) setPeriodos(datos.filter(p => p.total_renglones > 0 && /^quincena(l)?$/i.test(p.tipo ?? 'quincena')));
     }).catch(() => {
       if (vigente) setError('No se pudieron cargar las nóminas.');
     });
@@ -94,12 +94,12 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas: personal, em
               </option>)}
             </select>
             {listo && <small>{filas.filter(r => r.periodo_id === periodo.id).length} pagos antes de validar cuentas</small>}
-          </> : incluirSueldos ? 'Sin nómina · Sueldo 100% en Bs' : 'Sin nómina con pagos. Queda fuera del archivo.'}
+          </> : incluirSueldos ? 'Sin quincena · CSV al 50 % del sueldo mensual' : 'Sin nómina con pagos. Queda fuera del archivo.'}
         </label>
       ))}
       {listo && permiteSueldo && seleccion.length > 0 && <label>
         <input type="checkbox" checked={usarSueldos} onChange={e => setUsarSueldos(e.target.checked)} />
-        Incluir con sueldo 100% en Bs a las empresas sin nómina ({sinNomina.map(g => g.empresa).join(', ')})
+        Incluir en el CSV con medio sueldo a las empresas sin quincena ({sinNomina.map(g => g.empresa).join(', ')})
       </label>}
       {listo && <DescargarAbonosRrhh key={clave + String(incluirSueldos)} codigo={codigo}
         renglones={[...filas, ...sueldos]} personas={personas} cuentaNomina={cuentaNomina} />}
