@@ -30,6 +30,12 @@ interface ModalProps {
 const PadreOculto = createContext(false);
 const VentanasContext = createContext(false);
 
+const MinimizarModalContext = createContext<(() => boolean) | null>(null);
+
+export function useMinimizarModal() {
+  return useContext(MinimizarModalContext);
+}
+
 /** Limita las ventanas del módulo, incluidos los portales, sin cambiar otros módulos. */
 export function ModalesEnVentana({ children }: { children: ReactNode }) {
   return <VentanasContext.Provider value>{children}</VentanasContext.Provider>;
@@ -76,7 +82,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
 
   function minimizarEstaVentana() {
     const m = moduloActual();
-    if (!m) return;
+    if (!m) return false;
     const r = minimizar(m.nombre, m.ruta, { id, titulo }, {
       restaurar: () => setMin(false),
       // La ✕ de la pestaña cierra la ventana: se muestra y se pide el cierre a la página (que puede preguntar).
@@ -84,10 +90,11 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
     });
     if (r === 'lleno') {
       toast(`Ya tienes ${MAX_MINIMIZADAS} pestañas minimizadas (el máximo). Restaura o descarta una para minimizar esta.`, 'warning');
-      return;
+      return false;
     }
     tituloAlMinimizar.current = titulo;
     setMin(true);
+    return true;
   }
 
   // Si la página reutiliza esta ventana para OTRO registro mientras está minimizada, se muestra:
@@ -128,7 +135,7 @@ export function Modal({ title, size = 'md', compact = false, onClose, onMinimiza
               <button type="button" className="btn btn-icon btn-ghost" onClick={cerrarConAnimacion} title="Cerrar" aria-label="Cerrar">✕</button>
             </div>
           </div>
-          <div className="modal-body">{children}</div>
+          <div className="modal-body"><MinimizarModalContext.Provider value={puedeMinimizar && !onMinimizar ? minimizarEstaVentana : null}>{children}</MinimizarModalContext.Provider></div>
           {footer && <div className="modal-footer">{footer}</div>}
         </div>
       </div>

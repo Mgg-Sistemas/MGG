@@ -1,3 +1,4 @@
+import { EnlaceOrdenReintegro } from './EnlaceOrdenReintegro';
 import { Modal } from '@/shared/ui/Modal';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
@@ -494,10 +495,7 @@ export function ReintegrosPendientesView({
                     <td style={{ padding: '.65rem .85rem', verticalAlign: 'middle' }}>
                       <div className="mono font-semibold" style={{ color: 'var(--text)' }}>
                         {item.ordenId && item.codigoOc
-                          ? <a href={'#/app/pedidos?detalle=' + encodeURIComponent(item.ordenId)}
-                              target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', textDecoration: 'underline' }}>
-                              {item.codigoOc}
-                            </a>
+                          ? <EnlaceOrdenReintegro id={item.ordenId} codigo={item.codigoOc} />
                           : item.codigoOc || 'S/N'}
                       </div>
                       {item.numeroComprobante && (
