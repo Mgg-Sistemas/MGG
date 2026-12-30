@@ -22,13 +22,14 @@ import { textoCeldaRrhh } from './exportarRrhhDinamico';
 
 describe('reporteRrhhDinamico - Utilidades', () => {
   it('filtra por los datos bancarios de MGG y conserva los ceros en la celda de exportación', () => {
-    const persona = {
+    const persona: Personal = {
       id: 'prueba', nombre: 'Persona', apellido: 'de prueba', empresa: 'MGG', activo: true,
+      sueldo_base: 0, created_at: '2026-12-30T12:00:00Z',
       datos_pago: {
         ficha_bancaria: { cuenta_nomina: '0163-0000-0000-00000002', tipo_cuenta: 'VI01' },
         cuentas: [{ tipo: 'pago_movil', banco: '0105' }],
       },
-    } as Personal;
+    };
     const [fila] = normalizarPersonalRrhh([persona], new Map(), 1);
     expect(textoCeldaRrhh(fila, 'numero_cuenta')).toBe('01630000000000000002');
     expect(textoCeldaRrhh(fila, 'tipo_cuenta')).toBe('Personal (VI01)');
