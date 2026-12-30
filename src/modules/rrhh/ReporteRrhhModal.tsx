@@ -25,6 +25,7 @@ import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.reposito
 import type { HistorialTabulador } from './tabulador';
 import { cargarDatosReporteRrhh } from './reporteRrhh.repository';
 import { FILTRO_CUENTAS_VACIO, FiltrosCuentasBancarias } from './reporteCuentasBancarias';
+import { SelectorColumnasRrhh } from './SelectorColumnasRrhh';
 import {
   AMBITOS_RRHH,
   CAMPOS_DEFAULT_RRHH,
@@ -887,17 +888,12 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
             </button>
           </div>
         </div>
-        <div style={{ display: 'flex', gap: '.4rem .8rem', flexWrap: 'wrap', maxHeight: '140px', overflowY: 'auto', padding: '.4rem', border: '1px solid var(--border)', borderRadius: '6px' }}>
-          {columnasDisponibles.map((col) => {
-            const checked = columnasSel.includes(col.clave);
-            return (
-              <label key={col.clave} style={{ display: 'inline-flex', alignItems: 'center', gap: '.3rem', fontSize: '.78rem', cursor: 'pointer' }}>
-                <input type="checkbox" checked={checked} onChange={() => toggleColumna(col.clave)} />
-                <span style={{ color: checked ? 'inherit' : 'var(--muted)' }}>{col.etiqueta}</span>
-              </label>
-            );
-          })}
-        </div>
+        <SelectorColumnasRrhh
+          key={ambito}
+          columnas={columnasDisponibles}
+          seleccionadas={columnasSel}
+          alternar={toggleColumna}
+        />
       </div>
 
       {/* 5. Tarjetas KPI Ejecutivas */}
