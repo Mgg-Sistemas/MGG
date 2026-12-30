@@ -1,3 +1,8 @@
+/** Se aplica al archivo bancario, sin alterar la nómina histórica. */
+export function activoParaAbono(persona: { activo: boolean } | null | undefined): boolean {
+  return persona?.activo === true;
+}
+
 export interface AbonoNomina {
   tipoDocumento: string;
   numeroDocumento: string;

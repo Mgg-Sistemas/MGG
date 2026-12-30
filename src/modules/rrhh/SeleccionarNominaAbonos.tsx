@@ -2,11 +2,12 @@ import type { NominaPeriodo, NominaRenglon, Personal } from '@/shared/lib/types'
 import { Modal } from '@/shared/ui/Modal';
 import { useEffect, useState } from 'react';
 import { DescargarAbonosRrhh } from './DescargarAbonosRrhh';
+import { activoParaAbono } from './archivoAbonosNomina';
 import { listRenglones } from './nomina.repository';
 
 type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv' | 'empresa'> & { total_renglones: number };
 
-export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina, sueldos100Bs, onClose }: {
+export function SeleccionarNominaAbonos({ cargarPeriodos, personas: personal, cuentaNomina, sueldos100Bs, onClose }: {
   cargarPeriodos: () => Promise<Periodo[]>;
   personas: Personal[];
   cuentaNomina: (persona: Personal) => string | null | undefined;
@@ -19,9 +20,12 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
   const [errorPeriodos, setErrorPeriodos] = useState('');
   const [errorPago, setErrorPago] = useState('');
 
+  const personas = personal.filter(activoParaAbono);
+  const hayActivos = personas.length > 0;
   const empresas = JSON.stringify([...new Set(personas.map(p => p.empresa).filter(Boolean))].sort());
   useEffect(() => {
     let vigente = true;
+    if (!hayActivos) return;
     cargarPeriodos().then(datos => {
       if (!vigente) return;
       const incluidas = new Set<string>(JSON.parse(empresas));
@@ -34,7 +38,7 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
       if (vigente) setErrorPeriodos('No se pudieron cargar las nóminas.');
     });
     return () => { vigente = false; };
-  }, [cargarPeriodos, empresas]);
+  }, [cargarPeriodos, empresas, hayActivos]);
 
   useEffect(() => {
     if (!periodoId) return;
@@ -50,7 +54,9 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
   const periodo = periodos?.find(item => item.id === periodoId);
   const ids = new Set(personas.map(persona => persona.id));
   const filas = renglones?.filter(renglon => renglon.personal_id && ids.has(renglon.personal_id));
-  const permiteSueldo = periodos?.length === 0 && sueldos100Bs && [...sueldos100Bs.values()].some(monto => monto > 0);
+  const permiteSueldo = periodos?.length === 0 && sueldos100Bs && personas.some(p => (sueldos100Bs.get(p.id) ?? 0) > 0);
+
+  if (!personas.length) return <Modal title="CSV bancario" onClose={onClose}><p role="status">No hay empleados activos para este filtro.</p></Modal>;
 
   return (
     <Modal title="CSV bancario · Vista previa" size="xl" onClose={onClose} footer={

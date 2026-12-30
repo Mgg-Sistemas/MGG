@@ -1,6 +1,6 @@
 import type { Personal } from '@/shared/lib/types';
 import { useState } from 'react';
-import { generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina, montoAbonoNominaBs, resolverTitularAbonoNomina, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
+import { activoParaAbono, generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina, montoAbonoNominaBs, resolverTitularAbonoNomina, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
 import { leerCuentas } from './datosBancarios';
 
 type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
@@ -40,8 +40,8 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   const sueldo = renglones.some(renglon => 'montoBsReporte' in renglon);
   const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set());
   const [errorArchivo, setErrorArchivo] = useState('');
-  const porId = new Map(personas.map(persona => [persona.id, persona]));
-  const filas = renglones.map(renglon => {
+  const porId = new Map(personas.filter(activoParaAbono).map(persona => [persona.id, persona]));
+  const filas = renglones.filter(r => porId.has(r.personal_id ?? "")).map(renglon => {
     const persona = porId.get(renglon.personal_id || '');
     return { renglon, ...prepararAbono(renglon, persona, persona ? cuentaNomina(persona) : null, tasa) };
   });
@@ -77,7 +77,8 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && ' · Sueldo 100%'}</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario{sueldo && ' · Sueldo 100%'}</button>
       </div>
-      <p className="muted">La cuenta, el nombre y el documento del beneficiario provienen de Transferencia · Bs.{!sueldo && ' El monto corresponde a la nómina del trabajador.'}</p>
+      {!filas.length && <p role="status">No hay empleados activos con pagos para este filtro.</p>}
+      <p className="muted">Solo empleados activos. La cuenta, el nombre y el documento del beneficiario provienen de Transferencia · Bs.{!sueldo && ' El monto corresponde a la nómina del trabajador.'}</p>
       {!!incompletos && <p className="muted">{incompletos} abono(s) requieren revisión y quedan fuera del archivo.</p>}
       {errorArchivo && <p role="alert">{errorArchivo}</p>}
       <div className="table-wrap" style={{ maxHeight: '14rem', overflow: 'auto' }}>
