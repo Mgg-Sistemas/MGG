@@ -1,4 +1,5 @@
 import { CargaModulo } from '@/shared/ui/CargaModulo';
+import { descargarActivoPrivado } from '@/shared/lib/activosPrivados';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -45,14 +46,20 @@ export function ManualPage() {
   const [hallazgos, setHallazgos] = useState<HallazgoLibro[]>([]);
   const [scrollObjetivoId, setScrollObjetivoId] = useState<string | null>(null);
 
-  const manualHtmlUrl = `${import.meta.env.BASE_URL}manual-sistema.html`;
+  const [manualHtmlUrl, setManualHtmlUrl] = useState(`${import.meta.env.BASE_URL}manual-sistema.html`);
 
   // Carga el libro oficial una sola vez para alimentar el buscador transversal y la pestaña 4.
   useEffect(() => {
     let vivo = true;
+    let objUrl: string | null = null;
     setLibroCargando(true);
-    fetch(manualHtmlUrl)
-      .then((res) => (res.ok ? res.text() : ''))
+    descargarActivoPrivado('manual-sistema.html')
+      .then((blob) => {
+        if (!vivo || !blob) return '';
+        objUrl = URL.createObjectURL(new Blob([blob], { type: 'text/html;charset=utf-8' }));
+        setManualHtmlUrl(objUrl);
+        return blob.text();
+      })
       .then((html) => {
         if (!vivo || !html) return;
         const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -93,8 +100,9 @@ export function ManualPage() {
 
     return () => {
       vivo = false;
+      if (objUrl) URL.revokeObjectURL(objUrl);
     };
-  }, [manualHtmlUrl]);
+  }, []);
 
   useEffect(() => {
     if (vista !== 'libro_completo' || !scrollObjetivoId) return;

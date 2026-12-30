@@ -18,6 +18,7 @@
    Todo se dibuja en un <canvas>: no depende de estilos ni fuentes web.
    ============================================================ */
 import qrcode from 'qrcode-generator';
+import { descargarActivoPrivado } from '@/shared/lib/activosPrivados';
 import { resolverUrlFotoCarnet } from './personal.repository';
 import type { Personal } from '@/shared/lib/types';
 import { cedulaConPuntos, nombreDeCarnet } from './fichaPersonal';
@@ -85,16 +86,31 @@ function loadImage(src: string, crossOrigin?: string): Promise<HTMLImageElement>
   });
 }
 
-/** Carga la primera imagen de /public que exista, probando varios nombres. */
+/** Carga la primera imagen de /public que exista, probando varios nombres (logos públicos). */
 async function cargarDePublic(candidatos: string[]): Promise<HTMLImageElement | null> {
   const base = import.meta.env.BASE_URL;
   for (const nombre of candidatos) {
     try {
       const img = await loadImage(`${base}${nombre.split('/').map(encodeURIComponent).join('/')}`);
-      if (img.width > 1) return img; // en dev un 404 devuelve el index.html: no decodifica
+      if (img.width > 1) return img;
     } catch { /* probamos el siguiente */ }
   }
   return null;
+}
+
+/** Carga un activo interno (firma/sello del carnet) desde el bucket privado con respaldo temporal a /public. */
+async function cargarActivoCarnet(candidatos: string[]): Promise<HTMLImageElement | null> {
+  const blob = await descargarActivoPrivado(candidatos);
+  if (!blob || !blob.type.startsWith('image/')) return null;
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadImage(objectUrl);
+    return img.width > 1 ? img : null;
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 /** Dibuja una imagen dentro de una caja, sin deformarla y centrada. */
@@ -395,8 +411,8 @@ export async function generarReversoBlob(tema: TemaCarnet = 'blanco'): Promise<B
   const cx = W / 2;
   const [empresa, firmaImg, selloImg] = await Promise.all([
     cargarLogoEmpresa(),
-    cargarDePublic(['firma-autorizado-carnet.jpeg', 'firma-autorizado-carnet.jpg', 'firma-autorizado-carnet.png']),
-    cargarDePublic(['sello-mgg.jpeg', 'sello-mgg.jpg', 'sello-mgg.png']),
+    cargarActivoCarnet(['firma-autorizado-carnet.jpeg', 'firma-autorizado-carnet.jpg', 'firma-autorizado-carnet.png']),
+    cargarActivoCarnet(['sello-mgg.jpeg', 'sello-mgg.jpg', 'sello-mgg.png']),
   ]);
 
   // Arriba, el logo de la empresa (el mismo del frente).

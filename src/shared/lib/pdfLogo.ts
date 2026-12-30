@@ -1,3 +1,5 @@
+import { descargarActivoPrivado } from './activosPrivados';
+
 let cachedDataUrl: string | null = null;
 let cachedFirma: string | null | undefined;
 let cachedFirmaSalidas: string | null | undefined;
@@ -11,11 +13,8 @@ let cachedFirmaAnalista: string | null | undefined;
 export async function loadFirmaAnalistaDataUrl(): Promise<string | null> {
   if (cachedFirmaAnalista !== undefined) return cachedFirmaAnalista;
   try {
-    const url = `${import.meta.env.BASE_URL}firma4.jpeg`;
-    const resp = await fetch(url, { cache: 'reload' });   // sin caché: si reemplazan el archivo, se toma la versión nueva
-    if (!resp.ok) { cachedFirmaAnalista = null; return null; }
-    const blob = await resp.blob();
-    if (!blob.type.startsWith('image/')) { cachedFirmaAnalista = null; return null; }
+    const blob = await descargarActivoPrivado('firma4.jpeg');
+    if (!blob || !blob.type.startsWith('image/')) { cachedFirmaAnalista = null; return null; }
     cachedFirmaAnalista = await new Promise<string>((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result));
@@ -37,11 +36,8 @@ export async function loadFirmaAnalistaDataUrl(): Promise<string | null> {
 export async function loadFirmaOperacionesDataUrl(): Promise<string | null> {
   if (cachedFirmaOperaciones !== undefined) return cachedFirmaOperaciones;
   try {
-    const url = `${import.meta.env.BASE_URL}firma3.png`;
-    const resp = await fetch(url, { cache: 'reload' });   // sin caché: si reemplazan el archivo, se toma la versión nueva
-    if (!resp.ok) { cachedFirmaOperaciones = null; return null; }
-    const blob = await resp.blob();
-    if (!blob.type.startsWith('image/')) { cachedFirmaOperaciones = null; return null; }
+    const blob = await descargarActivoPrivado('firma3.png');
+    if (!blob || !blob.type.startsWith('image/')) { cachedFirmaOperaciones = null; return null; }
     cachedFirmaOperaciones = await new Promise<string>((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result));
@@ -63,11 +59,8 @@ export async function loadFirmaOperacionesDataUrl(): Promise<string | null> {
 export async function loadFirmaSalidasDataUrl(): Promise<string | null> {
   if (cachedFirmaSalidas !== undefined) return cachedFirmaSalidas;
   try {
-    const url = `${import.meta.env.BASE_URL}firma2.jpeg`;
-    const resp = await fetch(url, { cache: 'reload' });   // sin caché: si reemplazan el archivo, se toma la versión nueva
-    if (!resp.ok) { cachedFirmaSalidas = null; return null; }
-    const blob = await resp.blob();
-    if (!blob.type.startsWith('image/')) { cachedFirmaSalidas = null; return null; }
+    const blob = await descargarActivoPrivado('firma2.jpeg');
+    if (!blob || !blob.type.startsWith('image/')) { cachedFirmaSalidas = null; return null; }
     cachedFirmaSalidas = await new Promise<string>((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result));
@@ -89,12 +82,8 @@ export async function loadFirmaSalidasDataUrl(): Promise<string | null> {
 export async function loadFirmaGerenteDataUrl(): Promise<string | null> {
   if (cachedFirma !== undefined) return cachedFirma;
   try {
-    const url = `${import.meta.env.BASE_URL}firma.png`;
-    const resp = await fetch(url, { cache: 'reload' });   // sin caché: si reemplazan el archivo, se toma la versión nueva
-    if (!resp.ok) { cachedFirma = null; return null; }
-    const blob = await resp.blob();
-    // En dev, un archivo inexistente devuelve el index.html (SPA fallback): filtramos por tipo.
-    if (!blob.type.startsWith('image/')) { cachedFirma = null; return null; }
+    const blob = await descargarActivoPrivado('firma.png');
+    if (!blob || !blob.type.startsWith('image/')) { cachedFirma = null; return null; }
     cachedFirma = await new Promise<string>((resolve, reject) => {
       const fr = new FileReader();
       fr.onload = () => resolve(String(fr.result));
