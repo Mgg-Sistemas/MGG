@@ -8,6 +8,11 @@ export interface AbonoNomina {
 
 const COLUMNAS = ['Tipo Documento', 'Nro Documento', 'Cuenta', 'Nombre Beneficiario', 'Monto'];
 
+function textoMonto(monto: number): string {
+  const [entero, decimales] = monto.toFixed(2).split('.');
+  return `${entero.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${decimales}`;
+}
+
 export function documentoAbonoNomina(documento: string) {
   const texto = documento.toUpperCase().replace(/[.\s-]/g, '');
   const partes = /^([VEJPG])?(\d{6,12})$/.exec(texto);
@@ -21,7 +26,7 @@ function filasAbonosNomina(abonos: readonly AbonoNomina[]) {
     const beneficiario = abono.beneficiario.trim().normalize('NFC').toUpperCase().replace(/\s+/g, ' ');
     if (!/^[VEJPG]$/.test(tipoDocumento) || !/^\d{6,12}$/.test(numeroDocumento) ||
         !/^\d{20}$/.test(cuenta) || !/^[A-ZÁÉÍÓÚÜÑ .'-]+$/.test(beneficiario) ||
-        !Number.isFinite(montoBs) || Math.round(montoBs * 100) <= 0) {
+        !Number.isSafeInteger(Math.round(montoBs * 100)) || Math.round(montoBs * 100) <= 0) {
       throw new Error(`Revisa el documento, la cuenta, el nombre y el monto del abono ${indice + 1}.`);
     }
     return [tipoDocumento, numeroDocumento, cuenta, beneficiario, Math.round(montoBs * 100) / 100] as const;
@@ -30,7 +35,7 @@ function filasAbonosNomina(abonos: readonly AbonoNomina[]) {
 
 export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
   const cuerpo = filasAbonosNomina(abonos).map(([tipo, documento, cuenta, nombre, monto]) =>
-    [tipo, documento, cuenta, nombre, monto.toFixed(2).replace('.', ',')].join(';'));
+    [tipo, documento, cuenta, nombre, textoMonto(monto)].join(';'));
   return [COLUMNAS.join(';'), ...cuerpo, ''].join('\r\n');
 }
 
@@ -47,19 +52,18 @@ export function generarCsvAbonosParaExcel(abonos: readonly AbonoNomina[]): Blob 
   // contienen solo literales construidos a partir de cuenta y monto validados.
   const textoExcel = (valor: string) => `"=""${valor}"""`;
   const cuerpo = filasAbonosNomina(abonos).map(([tipo, documento, cuenta, nombre, monto]) =>
-    [tipo, textoExcel(documento), textoExcel(cuenta), nombre, textoExcel(monto.toFixed(2).replace('.', ','))].join(';'));
+    [tipo, textoExcel(documento), textoExcel(cuenta), nombre, textoExcel(textoMonto(monto))].join(';'));
   return new Blob(['\uFEFF', [COLUMNAS.join(';'), ...cuerpo, ''].join('\r\n')], { type: 'text/csv;charset=utf-8' });
 }
 
 export async function generarExcelAbonosNomina(abonos: readonly AbonoNomina[]): Promise<Blob> {
   const filas = filasAbonosNomina(abonos);
   const { default: XLSX } = await import('xlsx-js-style');
-  const hoja = XLSX.utils.aoa_to_sheet([COLUMNAS, ...filas.map(fila => [...fila])]);
+  const hoja = XLSX.utils.aoa_to_sheet([COLUMNAS, ...filas.map(([tipo, documento, cuenta, nombre, monto]) =>
+    [tipo, documento, cuenta, nombre, textoMonto(monto)])]);
   hoja['!cols'] = [17, 17, 26, 38, 19].map(wch => ({ wch }));
   for (let index = 2; index <= filas.length + 1; index++) {
-    hoja[`B${index}`].z = '@';
-    hoja[`C${index}`].z = '@';
-    hoja[`E${index}`].z = '#,##0.00';
+    for (const columna of ['A', 'B', 'C', 'D', 'E']) hoja[`${columna}${index}`].z = '@';
   }
   const libro = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(libro, hoja, 'Abonos de nómina');
