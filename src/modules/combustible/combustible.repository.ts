@@ -19,7 +19,7 @@ import type {
 } from '@/shared/lib/types';
 import { createProducto, listProductos, siguienteSku } from '@/modules/inventario/inventario.repository';
 import { registrarMovimiento } from '@/modules/inventario/movimientos.repository';
-import { claveEquipo } from './equipoVinculo';
+import { claveEquipo, nombreEquipoConsumo } from './equipoVinculo';
 import { hiEncadenado, resolverHorometroVigente } from './horometro';
 import { errorSurtido } from './saldoTanque';
 
@@ -443,8 +443,8 @@ export async function consumoCombustiblePorEquipo(desde: Date, hasta: Date): Pro
   for (const row of (data ?? []) as Array<Record<string, unknown>>) {
     const litros = Math.abs(Number(row.litros) || 0);
     if (litros <= 0) continue;
-    const nombreEquipo = ((row.equipo as string) || '').trim() || '(Sin equipo)';
-    const equipo = claveEquipo(nombreEquipo) || '(Sin equipo)';
+    const nombreEquipo = nombreEquipoConsumo(row.equipo as string);
+    const equipo = claveEquipo(nombreEquipo);
     const comb = (row.combustible ?? {}) as { costo_litro?: number };
     const costo = Number(row.costo_litro) || Number(comb.costo_litro) || 0;
     const cur = acc.get(equipo) ?? { id: equipo, nombre: nombreEquipo, cantidad: 0, valor: 0 };
@@ -482,7 +482,7 @@ export async function movimientosDeEquipo(equipo: string, desde: Date, hasta: Da
   // filas guardadas como «Camion NHR» y la tarjeta se abria vacia. El filtro va en
   // memoria (la consulta ya esta acotada por fecha y la tabla es chica) porque Postgres
   // no puede comparar sin acentos sin una funcion que no existe en esta base.
-  const clave = claveEquipo(equipo) || '(Sin equipo)';
+  const clave = claveEquipo(nombreEquipoConsumo(equipo));
   const { data, error } = await supabase
     .from('combustible_tanque_movimientos')
     .select('id, fecha, tipo, litros, costo_litro, tanque_nombre, equipo, destino, autorizado_por, observacion, horometro_inicial, horometro_final')
@@ -491,7 +491,7 @@ export async function movimientosDeEquipo(equipo: string, desde: Date, hasta: Da
     .order('fecha', { ascending: false });
   if (error) throw error;
   return ((data ?? []) as Array<Record<string, unknown>>)
-    .filter((r) => (claveEquipo(r.equipo as string) || '(Sin equipo)') === clave)
+    .filter((r) => claveEquipo(nombreEquipoConsumo(r.equipo as string)) === clave)
     .map((r) => {
     const litros = Math.abs(Number(r.litros) || 0);
     const costo = Number(r.costo_litro) || 0;

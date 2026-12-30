@@ -1,7 +1,3 @@
--- =====================================================================
--- MGG · Seguridad (15/12/2026)
--- =====================================================================
-
 -- 1. Activar RLS en todas las tablas del esquema public sin RLS
 do $rls$
 declare
@@ -17,7 +13,7 @@ begin
     execute format('alter table public.%I enable row level security', r.tablename);
     cnt := cnt + 1;
   end loop;
-  raise notice 'RLS habilitado en % tabla(s) nueva(s) de public.', cnt;
+  raise notice 'RLS habilitado en % tabla(s) de public.', cnt;
 end
 $rls$;
 
@@ -27,21 +23,21 @@ returns event_trigger
 language plpgsql
 security definer
 set search_path = public, pg_temp
-as $trig$
+as '
 declare
   obj record;
 begin
   for obj in
     select * from pg_event_trigger_ddl_commands()
-    where command_tag = 'CREATE TABLE'
-      and object_type = 'table'
+    where command_tag = ''CREATE TABLE''
+      and object_type = ''table''
   loop
-    if obj.schema_name = 'public' then
-      execute format('alter table %s enable row level security', obj.object_identity);
+    if obj.schema_name = ''public'' then
+      execute format(''alter table %s enable row level security'', obj.object_identity);
     end if;
   end loop;
 end
-$trig$;
+';
 
 do $evt$
 begin
@@ -62,20 +58,21 @@ language sql
 stable
 security definer
 set search_path to 'public'
-as $fn$
+as '
   select exists (
     select 1
       from public.usuarios u
       join public.usuarios_autorizados a on a.email = lower(trim(u.email))
      where u.id = auth.uid()
-       and u.estado = 'activo'
+       and u.estado = ''activo''
        and case p_que
-         when 'oc' then a.aprobar_oc
-         when 'salidas' then a.aprobar_salidas
-         when 'despachos' then coalesce(a.aprobar_despachos, false)
+         when ''oc'' then a.aprobar_oc
+         when ''salidas'' then a.aprobar_salidas
+         when ''despachos'' then coalesce(a.aprobar_despachos, false)
          else false
        end
   )
-$fn$;
+';
 
-grant execute on function public.puede_aprobar(text) to authenticated, anon, service_role, public;
+revoke execute on function public.puede_aprobar(text) from anon, public;
+grant execute on function public.puede_aprobar(text) to authenticated, service_role;

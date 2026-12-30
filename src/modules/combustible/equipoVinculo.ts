@@ -30,6 +30,12 @@ export function claveEquipo(nombre: string | null | undefined): string {
     .toUpperCase().trim().replace(/\s+/g, ' ');
 }
 
+export function nombreEquipoConsumo(nombre: string | null | undefined): string {
+  const clave = claveEquipo(nombre);
+  if (/^(?:CAMIONETA ENCAVA EP-1000|(?:ENCAVA )?EP-?01)$/.test(clave)) return 'ENCAVA EP-01';
+  return nombre?.trim() || '(Sin equipo)';
+}
+
 /** Palabras que no distinguen a un equipo y solo ensucian la comparación. */
 const RUIDO = new Set(['DE', 'DEL', 'LA', 'EL', 'LOS', 'LAS', 'Y', 'MGG', 'GT', 'CAMION', 'CAMIÓN', 'GANDOLA', 'BUS']);
 

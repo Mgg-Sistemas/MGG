@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { claveEquipo, enAlertaServicio, estadoServicio, parecido, ultimoServicioHrs, vinculosRotos, UMBRAL_ALERTA_HRS } from './equipoVinculo';
+import { claveEquipo, enAlertaServicio, estadoServicio, nombreEquipoConsumo, parecido, ultimoServicioHrs, vinculosRotos, UMBRAL_ALERTA_HRS } from './equipoVinculo';
 
 // Nombres reales de producción: los vehículos se renombraron en Combustible (venían de
 // Golden Touch con prefijo «GT»/«MGG») y Maquinaria se quedó con el nombre viejo.
@@ -14,6 +14,15 @@ describe('claveEquipo', () => {
     expect(claveEquipo('  CAMION   NHR ')).toBe('CAMION NHR');
     expect(claveEquipo('camion nhr')).toBe(claveEquipo('CAMIÓN NHR'));
     expect(claveEquipo(null)).toBe('');
+  });
+});
+
+describe('nombreEquipoConsumo', () => {
+  it('agrupa los nombres de la EP01 y conserva las otras Encava', () => {
+    expect(nombreEquipoConsumo('CAMIONETA ENCAVA EP-1000')).toBe('ENCAVA EP-01');
+    expect(nombreEquipoConsumo('Encava EP01')).toBe('ENCAVA EP-01');
+    expect(nombreEquipoConsumo('ENCAVA EP-01')).toBe('ENCAVA EP-01');
+    expect(nombreEquipoConsumo('ENCAVA EP02')).toBe('ENCAVA EP02');
   });
 });
 
