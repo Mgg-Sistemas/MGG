@@ -85,21 +85,13 @@ export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
 }
 
 export function generarArchivoAbonosNomina(abonos: readonly AbonoNomina[], formato: 'csv' | 'txt') {
-  if (formato === 'csv') return csvBancario(abonos);
-  const texto = textoAbonosNomina(abonos);
+  const texto = textoAbonosNomina(formato === 'csv' ? abonos.map(abono => ({
+    ...abono, beneficiario: abono.beneficiario.replace(/[.,]+/g, ' '),
+  })) : abonos);
   // El modelo usa caracteres Windows-1252 sin BOM. Los caracteres admitidos
   // arriba comparten los mismos bytes con Latin-1, incluida la Ñ.
   const bytes = Uint8Array.from(texto, caracter => caracter.charCodeAt(0));
-  return new Blob([bytes], { type: 'text/plain;charset=windows-1252' });
-}
-
-function csvBancario(abonos: readonly AbonoNomina[]): Blob {
-  // Excel infiere tipos incluso con campos CSV entre comillas. Estas fórmulas
-  // contienen solo literales construidos a partir de cuenta y monto validados.
-  const textoExcel = (valor: string) => `"=""${valor}"""`;
-  const cuerpo = filasAbonosNomina(abonos).map(([tipo, documento, cuenta, nombre, monto]) =>
-    [tipo, textoExcel(documento), textoExcel(cuenta), nombre, textoExcel(textoMonto(monto))].join(';'));
-  return new Blob(['\uFEFF', [COLUMNAS.join(';'), ...cuerpo, ''].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  return new Blob([bytes], { type: formato === 'csv' ? 'text/csv;charset=windows-1252' : 'text/plain;charset=windows-1252' });
 }
 
 export async function generarExcelAbonosNomina(abonos: readonly AbonoNomina[]): Promise<Blob> {
