@@ -1,5 +1,5 @@
 import { DescartarFaltanteModal, type FaltanteDescartado } from './DescartarFaltanteModal';
-import { ReintegrosPendientesView } from '@/modules/retenciones/ReintegrosPendientesView';
+import { ReporteReintegrosCompras } from '@/modules/retenciones/ReporteReintegrosCompras';
 import { ReporteReintegrosDesdeCompras } from '@/modules/retenciones/ReporteReintegroProveedores';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { ExcedentesRecepcion } from './ExcedentesRecepcion';
@@ -289,8 +289,8 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Retenciones</button>}
     </nav>
     {vista === 'impuestos' && <>
-      <ReintegrosPendientesView desdeCompras canWrite={false} puedeRegistrarRecepcion={canWrite} />
-      <button type="button" className="btn btn-ghost" onClick={() => setReporteFiscal(true)}>Reporte de reintegros</button>
+      <ReporteReintegrosCompras puedeRegistrar={canWrite} />
+      <button type="button" className="btn btn-ghost" onClick={() => setReporteFiscal(true)}>Reporte de retenciones · PDF, Excel y CSV</button>
       {reporteFiscal && <ReporteReintegrosDesdeCompras onClose={() => setReporteFiscal(false)} />}
     </>}
     {vista !== 'nuevo' && vista !== 'impuestos' && <div className="compras-barra">
