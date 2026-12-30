@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { DescargarAbonosRrhh } from './DescargarAbonosRrhh';
 import { listRenglones } from './nomina.repository';
 
-type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv'>;
+type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv' | 'empresa'> & { total_renglones: number };
 
 export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina, sueldos100Bs, onClose }: {
   cargarPeriodos: () => Promise<Periodo[]>;
@@ -18,17 +18,23 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
   const [renglones, setRenglones] = useState<NominaRenglon[] | null>(null);
   const [errorPeriodos, setErrorPeriodos] = useState('');
   const [errorPago, setErrorPago] = useState('');
-  const [usarSueldo, setUsarSueldo] = useState(false);
 
+  const empresas = JSON.stringify([...new Set(personas.map(p => p.empresa).filter(Boolean))].sort());
   useEffect(() => {
     let vigente = true;
     cargarPeriodos().then(datos => {
-      if (vigente) setPeriodos(datos);
+      if (!vigente) return;
+      const incluidas = new Set<string>(JSON.parse(empresas));
+      const disponibles = datos.filter(p => p.total_renglones > 0 &&
+        (!incluidas.size || !p.empresa || incluidas.has(p.empresa)));
+      setPeriodos(disponibles);
+      // Ambos repositorios entregan las nóminas por fecha de creación descendente.
+      setPeriodoId(disponibles[0]?.id ?? '');
     }).catch(() => {
       if (vigente) setErrorPeriodos('No se pudieron cargar las nóminas.');
     });
     return () => { vigente = false; };
-  }, [cargarPeriodos]);
+  }, [cargarPeriodos, empresas]);
 
   useEffect(() => {
     if (!periodoId) return;
@@ -47,20 +53,17 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
   const permiteSueldo = periodos?.length === 0 && sueldos100Bs && [...sueldos100Bs.values()].some(monto => monto > 0);
 
   return (
-    <Modal title="Datos bancarios · Seleccionar nómina" size="xl" onClose={onClose} footer={
+    <Modal title="CSV bancario · Vista previa" size="xl" onClose={onClose} footer={
       <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
     }>
       {errorPeriodos && <p role="alert">{errorPeriodos}</p>}
       {!errorPeriodos && !periodos && <p role="status">Cargando nóminas…</p>}
-      {periodos?.length === 0 && !usarSueldo && <div style={{ display: 'grid', gap: '.6rem', justifyItems: 'start' }}>
-        <p>No hay nóminas cargadas para seleccionar.</p>
-        {permiteSueldo ? (
-          <button type="button" className="btn btn-primary" onClick={() => setUsarSueldo(true)}>
-            Usar Sueldo 100% en Bs para este archivo
-          </button>
-        ) : <p>Marca la columna Sueldo 100% en Bs en el reporte para habilitar esta alternativa.</p>}
-      </div>}
-      {permiteSueldo && usarSueldo && <DescargarAbonosRrhh codigo="sueldo-100-bs" personas={personas} cuentaNomina={cuentaNomina}
+      {periodos?.length === 0 && <p role="status">
+        {permiteSueldo
+          ? 'Sin nómina con pagos. Vista previa del sueldo al 100 % en Bs. Usa esta opción solo si corresponde pagar ese monto.'
+          : 'No hay nóminas con pagos ni sueldos positivos en Bs para este filtro.'}
+      </p>}
+      {permiteSueldo && <DescargarAbonosRrhh codigo="sueldo-100-bs" personas={personas} cuentaNomina={cuentaNomina}
         renglones={personas.map(persona => ({
           id: persona.id,
           personal_id: persona.id,
@@ -77,7 +80,7 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
           }}>
             <option value="">Seleccionar nómina</option>
             {periodos.map(item => <option key={item.id} value={item.id}>
-              {[item.codigo, item.nombre, item.periodo_desde, item.periodo_hasta].filter(Boolean).join(' · ')}
+              {[item.empresa, item.codigo, item.nombre, item.periodo_desde, item.periodo_hasta].filter(Boolean).join(' · ')}
             </option>)}
           </select>
         </label>

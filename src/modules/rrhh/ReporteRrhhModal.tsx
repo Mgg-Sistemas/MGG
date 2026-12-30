@@ -389,7 +389,6 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Disparadores de descarga
   const handleExportarExcel = async () => {
-    if (detalleBancario) { setVerAbonos(true); return; }
     setGenerando('excel');
     try {
       await descargarRrhhExcel(paramsExport);
@@ -412,7 +411,6 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   };
 
   const handleExportarCsv = () => {
-    if (detalleBancario) { setVerAbonos(true); return; }
     try {
       descargarRrhhCsv(paramsExport);
     } catch (e) {
@@ -421,7 +419,6 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   };
 
   const handleExportarTxt = () => {
-    if (detalleBancario) { setVerAbonos(true); return; }
     try {
       descargarRrhhTxt(paramsExport);
     } catch (e) {
@@ -467,8 +464,14 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
               📝 TXT
             </button>
             <button className="btn btn-ghost" onClick={handleExportarCsv} disabled={cargando || !filasProcesadas.length}>
-              {detalleBancario ? 'CSV bancario' : '📋 CSV'}
+              📋 CSV
             </button>
+            {ambito === 'personal' && (
+              <button type="button" className="btn btn-ghost" onClick={() => setVerAbonos(true)}
+                disabled={cargando || !!generando || !filasFiltradas.length}>
+                CSV bancario
+              </button>
+            )}
             <button className="btn btn-ghost" onClick={handleExportarExcel} disabled={cargando || !!generando || !filasProcesadas.length}>
               {generando === 'excel' ? 'Generando...' : '📊 Excel'}
             </button>
@@ -1043,8 +1046,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       cargarPeriodos={cargarPeriodosAbonos}
       personas={personal.filter(persona => filasFiltradas.some(fila => fila.id === persona.id))}
       cuentaNomina={persona => leerFichaBancaria(persona.datos_pago).cuenta_nomina}
-      sueldos100Bs={columnasSel.includes('sueldo_bs_100')
-        ? new Map(filasFiltradas.map(fila => [fila.id, fila.sueldoBs])) : undefined}
+      sueldos100Bs={new Map(filasFiltradas.map(fila => [fila.id, fila.sueldoBs]))}
       onClose={() => setVerAbonos(false)}
     />}
     </>

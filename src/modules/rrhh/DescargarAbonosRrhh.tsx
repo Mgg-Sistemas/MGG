@@ -37,6 +37,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   personas: Personal[];
   cuentaNomina: (persona: Personal) => string | null | undefined;
 }) {
+  const sueldo = renglones.some(renglon => 'montoBsReporte' in renglon);
   const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set());
   const [errorArchivo, setErrorArchivo] = useState('');
   const porId = new Map(personas.map(persona => [persona.id, persona]));
@@ -69,12 +70,12 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   return (
     <section aria-label="Datos bancarios de la nómina" className="card" style={{ marginBottom: '.75rem' }}>
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
-        <strong>Abonos de {codigo}</strong>
+        <strong>{sueldo ? 'Sueldo 100% en Bs' : 'Abonos de ' + codigo}</strong>
         <span>{abonos.length} seleccionados · Bs {bs(abonos.reduce((total, abono) => total + abono.montoBs, 0))}</span>
-        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv-excel')}>CSV para abrir en Excel</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV para cargar al banco</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv-excel')}>CSV para abrir en Excel{sueldo && ' · Sueldo 100%'}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('csv')}>{sueldo ? 'CSV bancario con Sueldo 100% en Bs' : 'CSV para cargar al banco'}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && ' · Sueldo 100%'}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario{sueldo && ' · Sueldo 100%'}</button>
       </div>
       {!!incompletos && <p className="muted">{incompletos} abono(s) requieren revisión y quedan fuera del archivo.</p>}
       {errorArchivo && <p role="alert">{errorArchivo}</p>}
