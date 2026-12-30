@@ -42,6 +42,15 @@ export function generarArchivoAbonosNomina(abonos: readonly AbonoNomina[], forma
   return new Blob([bytes], { type: formato === 'csv' ? 'text/csv;charset=windows-1252' : 'text/plain;charset=windows-1252' });
 }
 
+export function generarCsvAbonosParaExcel(abonos: readonly AbonoNomina[]): Blob {
+  // Excel infiere tipos incluso con campos CSV entre comillas. Estas fórmulas
+  // contienen solo literales construidos a partir de cuenta y monto validados.
+  const textoExcel = (valor: string) => `"=""${valor}"""`;
+  const cuerpo = filasAbonosNomina(abonos).map(([tipo, documento, cuenta, nombre, monto]) =>
+    [tipo, textoExcel(documento), textoExcel(cuenta), nombre, textoExcel(monto.toFixed(2).replace('.', ','))].join(';'));
+  return new Blob(['\uFEFF', [COLUMNAS.join(';'), ...cuerpo, ''].join('\r\n')], { type: 'text/csv;charset=utf-8' });
+}
+
 export async function generarExcelAbonosNomina(abonos: readonly AbonoNomina[]): Promise<Blob> {
   const filas = filasAbonosNomina(abonos);
   const { default: XLSX } = await import('xlsx-js-style');

@@ -1,6 +1,6 @@
 import type { Personal } from '@/shared/lib/types';
 import { useState } from 'react';
-import { documentoAbonoNomina, generarArchivoAbonosNomina, generarExcelAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
+import { documentoAbonoNomina, generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
 import { leerCuentas } from './datosBancarios';
 
 type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
@@ -61,15 +61,17 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   const incompletos = filas.length - filas.filter(fila => fila.abono).length;
   const bs = (monto: number) => monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-  async function descargar(formato: 'csv' | 'txt' | 'xlsx') {
+  async function descargar(formato: 'csv' | 'csv-excel' | 'txt' | 'xlsx') {
     setErrorArchivo('');
     try {
       const archivo = formato === 'xlsx'
-        ? await generarExcelAbonosNomina(abonos) : generarArchivoAbonosNomina(abonos, formato);
+        ? await generarExcelAbonosNomina(abonos)
+        : formato === 'csv-excel' ? generarCsvAbonosParaExcel(abonos) : generarArchivoAbonosNomina(abonos, formato);
       const url = URL.createObjectURL(archivo);
       const enlace = document.createElement('a');
       enlace.href = url;
-      enlace.download = `abonos-nomina-${codigo.replace(/[^\w-]/g, '-')}.${formato}`;
+      const nombre = `abonos-nomina-${codigo.replace(/[^\w-]/g, '-')}`;
+      enlace.download = formato === 'csv-excel' ? `${nombre}-excel.csv` : `${nombre}.${formato}`;
       enlace.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) {
@@ -82,7 +84,8 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
         <strong>Abonos de {codigo}</strong>
         <span>{abonos.length} seleccionados · Bs {bs(abonos.reduce((total, abono) => total + abono.montoBs, 0))}</span>
-        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV bancario</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv-excel')}>CSV para abrir en Excel</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV para cargar al banco</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario</button>
         <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel bancario</button>
       </div>
