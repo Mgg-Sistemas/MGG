@@ -26,7 +26,7 @@ import {
   sincronizarReintegrosRetenciones,
   TABLA_REINTEGROS_RETENCIONES,
 } from './reintegrosRetenciones.repository';
-import { esReintegroPendienteConSaldo, type EstadoReintegro, type ReintegroRetencion } from './reintegrosRetenciones';
+import { empresaReintegro, esReintegroPendienteConSaldo, type EstadoReintegro, type ReintegroRetencion } from './reintegrosRetenciones';
 export {
   esOrdenReintegroPostPago,
   cargarOrdenesEsperandoReintegro,
@@ -647,6 +647,7 @@ export function ReintegrosPendientesView({
       {cobroItem && <MensajeCobroReintegroModal
         cobro={{
           empresa: empresaNombre || 'MINERAL GROUP GUAYANA',
+          empresaIdFiscal: empresaReintegro(cobroItem.empresaId || empresaId),
           proveedor: cobroItem.proveedor,
           codigoOc: cobroItem.codigoOc,
           numeroComprobante: cobroItem.numeroComprobante,

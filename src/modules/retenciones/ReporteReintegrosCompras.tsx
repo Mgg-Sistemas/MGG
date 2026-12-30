@@ -1,3 +1,4 @@
+import { empresaReintegro } from './reintegrosRetenciones';
 import { EnlaceOrdenReintegro } from './EnlaceOrdenReintegro';
 import { useEffect, useState } from 'react';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
@@ -316,6 +317,8 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
       />}
       {cobro && <MensajeCobroReintegroModal onClose={() => setCobro(null)} cobro={{
         empresa: EMPRESA_NOMBRE,
+        empresaIdFiscal: cobro.origen === 'Retenciones' ? empresaReintegro() : null,
+        porProducto: cobro.origen === 'Compras',
         proveedor: cobro.proveedor ?? '',
         codigoOc: cobro.codigo,
         numeroComprobante: cobro.comprobante,

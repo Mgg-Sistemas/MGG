@@ -48,11 +48,12 @@ export function ReporteReintegrosDesdeCompras({ onClose }: { onClose: () => void
   );
 }
 
-export function ReporteReintegroProveedores({ empresaId, empresaNombre, config, desdeCompras = false }: {
+export function ReporteReintegroProveedores({ empresaId, empresaNombre, config, desdeCompras = false, cargarFiscales }: {
   empresaId?: string | null;
   empresaNombre?: string;
   config: ConfigRetencion | null;
   desdeCompras?: boolean;
+  cargarFiscales?: () => Promise<ReintegroRetencion[]>;
 }) {
   const hoy = new Date().toISOString().slice(0, 10);
   const inicioAnio = `${hoy.slice(0, 4)}-01-01`;
@@ -69,8 +70,8 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config, 
   const cargar = useCallback(async () => {
     try {
       const [guardados, pendientesOrd, retenciones] = await Promise.all([
-        desdeCompras ? listarReintegrosFiscalesDesdeCompras() : listarReintegrosRetenciones(empresaId),
-        desdeCompras ? [] : cargarOrdenesEsperandoReintegro().catch(() => []),
+        desdeCompras ? listarReintegrosFiscalesDesdeCompras() : cargarFiscales ? cargarFiscales() : listarReintegrosRetenciones(empresaId),
+        (desdeCompras || cargarFiscales) ? [] : cargarOrdenesEsperandoReintegro().catch(() => []),
         desdeCompras ? [] : listRetenciones({ direccion: 'practicada', empresaId }).catch(() => []),
       ]);
 
@@ -152,7 +153,7 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config, 
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de proveedores.');
     }
-  }, [empresaId, desdeCompras]);
+  }, [empresaId, desdeCompras, cargarFiscales]);
 
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime([TABLA_REINTEGROS_RETENCIONES, 'ordenes'], () => { void cargar(); });
