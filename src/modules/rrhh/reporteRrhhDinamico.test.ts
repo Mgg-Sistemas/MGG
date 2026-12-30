@@ -19,7 +19,7 @@ import {
   CAMPOS_DEFAULT_RRHH,
   textoInfoTasaRrhh,
 } from './reporteRrhhDinamico';
-import { descargarRrhhPdf, textoCeldaRrhh } from './exportarRrhhDinamico';
+import { descargarRrhhPdf, generarContenidoCsvRrhh, textoCeldaRrhh } from './exportarRrhhDinamico';
 import { previewPdfDoc } from '@/shared/lib/reportPreview';
 
 vi.mock('@/shared/lib/reportPreview', () => ({ previewPdfDoc: vi.fn() }));
@@ -43,10 +43,12 @@ describe('reporteRrhhDinamico - Utilidades', () => {
     const agrupacion = resolverAgrupacionRrhh('personal', 'departamento', columnas);
     expect(agrupacion).toBe('detallado');
     const filas = procesarFilasReporteRrhh([fila], agrupacion, 1);
-    await descargarRrhhPdf({
+    const opciones = {
       ambito: 'personal', agrupacion, columnasClaves: columnas,
       empresasTexto: 'MGG', resumen: calcularResumenRrhh(filas, 1, []), filas,
-    });
+    } as const;
+    expect(generarContenidoCsvRrhh(opciones)).toContain('"=""01630000000000000002"""');
+    await descargarRrhhPdf(opciones);
     const pdf = vi.mocked(previewPdfDoc).mock.calls.at(-1)?.[0];
     const contenido = pdf?.output('arraybuffer');
     expect(contenido).toBeInstanceOf(ArrayBuffer);

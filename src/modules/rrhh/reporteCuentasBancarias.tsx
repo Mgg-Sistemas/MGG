@@ -94,3 +94,8 @@ export function coincideBusquedaCuentas(cuentas: readonly CuentaReporte[], busqu
     return terminos.every(termino => valores.some(valor => valor.includes(termino)));
   });
 }
+
+/** Celda CSV para abrir en Excel: solo los 20 dígitos validados se convierten en texto literal. */
+export function celdaCuentaCsvExcel(cuenta: string): string | null {
+  return /^\d{20}$/.test(cuenta) ? `"=""${cuenta}"""` : null;
+}

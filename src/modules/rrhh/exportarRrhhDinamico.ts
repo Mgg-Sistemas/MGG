@@ -28,6 +28,7 @@ import {
   porcentajeSueldoBs,
 } from './reporteRrhhDinamico';
 import { GRADOS_INSTRUCCION, PARENTESCOS } from './fichaPersonal';
+import { celdaCuentaCsvExcel } from './reporteCuentasBancarias';
 import {
   construirResumenTxtHoja1,
   type CamposCargaMasivaFila,
@@ -283,7 +284,10 @@ export function generarContenidoCsvRrhh(op: OpcionesExportacionRrhh): string {
 
   const cabeceras = ['N°', ...columnas.map((c) => `"${c.etiqueta.replace(/"/g, '""')}"`)];
   const filas = op.filas.map((f, i) => {
-    const vals = columnas.map((c) => `"${textoCeldaRrhh(f, c.clave).replace(/"/g, '""')}"`);
+    const vals = columnas.map((c) => {
+      const texto = textoCeldaRrhh(f, c.clave);
+      return (c.clave === 'numero_cuenta' ? celdaCuentaCsvExcel(texto) : null) ?? `"${texto.replace(/"/g, '""')}"`;
+    });
     return [i + 1, ...vals].join(';');
   });
   return ['\uFEFF' + cabeceras.join(';'), ...filas].join('\r\n');
