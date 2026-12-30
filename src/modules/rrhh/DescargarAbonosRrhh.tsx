@@ -3,9 +3,10 @@ import { useState } from 'react';
 import { documentoAbonoNomina, generarArchivoAbonosNomina, generarExcelAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
 import { leerCuentas } from './datosBancarios';
 
-type Renglon = Parameters<typeof montoAbonoNominaBs>[0] & {
-  id: string; nombre: string; personal_id?: string | null; tasa_bs?: number | null;
-};
+type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
+  { montoBsReporte: number } |
+  (Parameters<typeof montoAbonoNominaBs>[0] & { tasa_bs?: number | null })
+);
 
 function prepararAbono(renglon: Renglon, persona: Personal | undefined, cuentaNomina: string | null | undefined, tasaPeriodo: number | null | undefined) {
   if (!persona) return { error: 'El pago no tiene una ficha disponible.' };
@@ -29,8 +30,9 @@ function prepararAbono(renglon: Renglon, persona: Personal | undefined, cuentaNo
   const identidad = documentoAbonoNomina(documento || '');
   if (!identidad) return { error: 'Falta un documento válido del titular de la cuenta.' };
 
-  const tasa = Number(renglon.tasa_bs) > 0 ? renglon.tasa_bs : tasaPeriodo;
-  const montoBs = montoAbonoNominaBs(renglon, tasa);
+  const montoBs = 'montoBsReporte' in renglon
+    ? renglon.montoBsReporte
+    : montoAbonoNominaBs(renglon, Number(renglon.tasa_bs) > 0 ? renglon.tasa_bs : tasaPeriodo);
   if (!(montoBs > 0)) return { error: 'El pago no tiene un monto positivo en Bs o una tasa registrada para convertirlo.' };
   const abono: AbonoNomina = { ...identidad, cuenta, beneficiario, montoBs };
   try {

@@ -411,16 +411,13 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
     }
   };
 
-  const exportarCsvDirectorio = () => {
+  const handleExportarCsv = () => {
+    if (detalleBancario) { setVerAbonos(true); return; }
     try {
       descargarRrhhCsv(paramsExport);
     } catch (e) {
       toast(mensajeError(e, 'No se pudo generar el CSV'), 'error');
     }
-  };
-  const handleExportarCsv = () => {
-    if (detalleBancario) setVerAbonos(true);
-    else exportarCsvDirectorio();
   };
 
   const handleExportarTxt = () => {
@@ -470,7 +467,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
               📝 TXT
             </button>
             <button className="btn btn-ghost" onClick={handleExportarCsv} disabled={cargando || !filasProcesadas.length}>
-              📋 CSV
+              {detalleBancario ? 'CSV bancario' : '📋 CSV'}
             </button>
             <button className="btn btn-ghost" onClick={handleExportarExcel} disabled={cargando || !!generando || !filasProcesadas.length}>
               {generando === 'excel' ? 'Generando...' : '📊 Excel'}
@@ -1046,8 +1043,9 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       cargarPeriodos={cargarPeriodosAbonos}
       personas={personal.filter(persona => filasFiltradas.some(fila => fila.id === persona.id))}
       cuentaNomina={persona => leerFichaBancaria(persona.datos_pago).cuenta_nomina}
+      sueldos100Bs={columnasSel.includes('sueldo_bs_100')
+        ? new Map(filasFiltradas.map(fila => [fila.id, fila.sueldoBs])) : undefined}
       onClose={() => setVerAbonos(false)}
-      descargarDirectorio={exportarCsvDirectorio}
     />}
     </>
   );

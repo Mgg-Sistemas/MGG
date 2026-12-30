@@ -1,11 +1,11 @@
 {
   "source": "Mgg-Sistemas/Golden-Touch-1127-CA",
-  "commit": "3fb197f4072ccae9f1831021336bf3b07fb4f3d9",
+  "commit": "e7befc2fb68792872ddf4315a45c1a85556ef98c",
   "assets": {
     "src/modules/rrhh/reporteCuentasBancarias.tsx": "11d4943aacdb6903ee8370620a2fe26362eddff2",
     "src/modules/rrhh/SelectorColumnasRrhh.tsx": "956c85970dcb33929de9103b4dad6e075ccf22eb",
     "src/modules/rrhh/archivoAbonosNomina.ts": "a69701e023ae527148c87a508aa333dc16a5abbc",
-    "src/modules/rrhh/DescargarAbonosRrhh.tsx": "9da17d5df0b12e8cada856c4c4d9aa82ad378a98",
-    "src/modules/rrhh/SeleccionarNominaAbonos.tsx": "ba4a75642e45879f81bc8d6287dfa014f007611b"
+    "src/modules/rrhh/DescargarAbonosRrhh.tsx": "fd1dc59480efdd6dbc5a4f8ffbf78c7a48108af4",
+    "src/modules/rrhh/SeleccionarNominaAbonos.tsx": "7422fdd01953dba9f08b894672781c5c85700b17"
   }
 }

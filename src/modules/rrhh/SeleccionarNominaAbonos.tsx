@@ -6,18 +6,19 @@ import { listRenglones } from './nomina.repository';
 
 type Periodo = Pick<NominaPeriodo, 'id' | 'codigo' | 'nombre' | 'periodo_desde' | 'periodo_hasta' | 'tasa_bcv'>;
 
-export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina, onClose, descargarDirectorio }: {
+export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina, sueldos100Bs, onClose }: {
   cargarPeriodos: () => Promise<Periodo[]>;
   personas: Personal[];
   cuentaNomina: (persona: Personal) => string | null | undefined;
+  sueldos100Bs?: ReadonlyMap<string, number>;
   onClose: () => void;
-  descargarDirectorio?: () => void;
 }) {
   const [periodos, setPeriodos] = useState<Periodo[] | null>(null);
   const [periodoId, setPeriodoId] = useState('');
   const [renglones, setRenglones] = useState<NominaRenglon[] | null>(null);
   const [errorPeriodos, setErrorPeriodos] = useState('');
   const [errorPago, setErrorPago] = useState('');
+  const [usarSueldo, setUsarSueldo] = useState(false);
 
   useEffect(() => {
     let vigente = true;
@@ -43,17 +44,29 @@ export function SeleccionarNominaAbonos({ cargarPeriodos, personas, cuentaNomina
   const periodo = periodos?.find(item => item.id === periodoId);
   const ids = new Set(personas.map(persona => persona.id));
   const filas = renglones?.filter(renglon => renglon.personal_id && ids.has(renglon.personal_id));
+  const permiteSueldo = periodos?.length === 0 && sueldos100Bs && [...sueldos100Bs.values()].some(monto => monto > 0);
 
   return (
     <Modal title="Datos bancarios · Seleccionar nómina" size="xl" onClose={onClose} footer={
-      <>
-        {descargarDirectorio && <button type="button" className="btn btn-ghost" onClick={descargarDirectorio}>CSV del directorio para Excel</button>}
-        <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
-      </>
+      <button type="button" className="btn btn-ghost" onClick={onClose}>Cerrar</button>
     }>
       {errorPeriodos && <p role="alert">{errorPeriodos}</p>}
       {!errorPeriodos && !periodos && <p role="status">Cargando nóminas…</p>}
-      {periodos?.length === 0 && <p>No hay nóminas cargadas para seleccionar.</p>}
+      {periodos?.length === 0 && !usarSueldo && <div style={{ display: 'grid', gap: '.6rem', justifyItems: 'start' }}>
+        <p>No hay nóminas cargadas para seleccionar.</p>
+        {permiteSueldo ? (
+          <button type="button" className="btn btn-primary" onClick={() => setUsarSueldo(true)}>
+            Usar Sueldo 100% en Bs para este archivo
+          </button>
+        ) : <p>Marca la columna Sueldo 100% en Bs en el reporte para habilitar esta alternativa.</p>}
+      </div>}
+      {permiteSueldo && usarSueldo && <DescargarAbonosRrhh codigo="sueldo-100-bs" personas={personas} cuentaNomina={cuentaNomina}
+        renglones={personas.map(persona => ({
+          id: persona.id,
+          personal_id: persona.id,
+          nombre: `${persona.nombre || ''} ${persona.apellido || ''}`.trim(),
+          montoBsReporte: sueldos100Bs.get(persona.id) ?? 0,
+        }))} />}
       {!!periodos?.length && (
         <label style={{ display: 'grid', gap: '.3rem', marginBottom: '.75rem' }}>
           Pago de nómina
