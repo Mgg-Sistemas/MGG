@@ -119,13 +119,26 @@ async function enviarAck(callbackBase: string, transfId: string, recurso: string
   } catch { /* el ACK no bloquea la recepción */ }
 }
 
+/** Comparación en tiempo constante (se comparan los SHA-256, de largo fijo). */
+async function secretoValido(recibido: string | null, esperado: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(recibido ?? '')),
+    crypto.subtle.digest('SHA-256', enc.encode(esperado)),
+  ]);
+  const x = new Uint8Array(a);
+  const y = new Uint8Array(b);
+  let diff = recibido == null ? 1 : 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
 
   const secret = Deno.env.get('INTER_SECRET');
   if (!secret) return json({ error: 'INTER_SECRET no configurado en este sistema.' }, 500);
-  if (req.headers.get('x-inter-secret') !== secret) return json({ error: 'No autorizado' }, 401);
+  if (!(await secretoValido(req.headers.get('x-inter-secret'), secret))) return json({ error: 'No autorizado' }, 401);
 
   let payload: Record<string, unknown>;
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

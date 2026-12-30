@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: enviar-reporte (Brevo Transactional Email API)
 // Envía un PDF genérico (reporte de movimientos / caja) por correo. Reusa el
 // mismo mecanismo que enviar-trazabilidad pero sin atarse a una orden.
@@ -24,6 +25,9 @@ function escapeHtml(s: string): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { pdf_base64?: string; nombre_archivo?: string; asunto?: string; mensaje?: string; to_email?: string; to_emails?: string[] };
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

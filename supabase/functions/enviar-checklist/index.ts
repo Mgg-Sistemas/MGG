@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: enviar-checklist (Brevo Transactional Email API)
 // Envía la checklist "OC por lote" (relación de compras pendientes por pagar)
 // en PDF a uno o varios correos. Recibe { pdf_base64, to_email, codigo, items, total }.
@@ -21,6 +22,9 @@ function escapeHtml(s: string): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { pdf_base64?: string; to_email?: string; codigo?: string; items?: number; total?: number };
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

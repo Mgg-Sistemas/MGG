@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: enviar-produccion (Brevo Transactional Email API)
 // Espejo de `enviar-trazabilidad` pero para reportes de producción.
 // Recibe { produccion_id, pdf_base64, to_email? }. Si no se pasa `to_email`,
@@ -29,6 +30,9 @@ function money(n: unknown): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { produccion_id?: string; pdf_base64?: string; to_email?: string };
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

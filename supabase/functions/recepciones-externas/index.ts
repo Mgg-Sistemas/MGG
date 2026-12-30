@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: recepciones-externas (PULL SOLO-LECTURA del puente inter-sistema)
 // Lee las RECEPCIONES de OTRO sistema (otro Supabase) y devuelve un RESUMEN por centro,
 // sin exponer credenciales del otro sistema al navegador. El front la invoca con su JWT:
@@ -78,6 +79,9 @@ const FUENTES: Record<string, {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { sistema?: string };
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

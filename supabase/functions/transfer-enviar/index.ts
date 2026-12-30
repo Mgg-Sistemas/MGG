@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: transfer-enviar (proxy SALIENTE del puente inter-sistema)
 // La invoca el cliente (con su JWT) para empujar al OTRO sistema:
 //   - tipo 'transferencia': una transferencia nueva → POST a {INTER_DESTINO_URL}/transfer-recibir
@@ -40,6 +41,9 @@ function callbackValido(u: string): boolean {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: Record<string, unknown>;
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

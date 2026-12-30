@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: enviar-salida (Brevo Transactional Email API)
 // Espejo de `enviar-produccion` pero para comprobantes de salida/traslado de material.
 // Recibe { movimiento_id, es_traslado?, pdf_base64, to_email? }. Si no se pasa
@@ -33,6 +34,9 @@ function fechaCorta(d: unknown): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { movimiento_id?: string; es_traslado?: boolean; pdf_base64?: string; to_email?: string };
   try { payload = await req.json(); } catch { return json({ error: 'Body JSON inválido' }, 400); }

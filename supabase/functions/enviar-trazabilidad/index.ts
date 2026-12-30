@@ -1,3 +1,4 @@
+import { exigirSesion } from '../_shared/auth.ts';
 // MGG · Edge Function: enviar-trazabilidad (Brevo Transactional Email API)
 // El puerto 587 (SMTP) no está disponible desde Supabase Edge Functions —
 // el runtime solo permite HTTP/HTTPS de salida. Usamos la API REST de Brevo,
@@ -38,6 +39,9 @@ function escapeHtml(s: string): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
+
+  const _sesion = await exigirSesion(req);
+  if (_sesion instanceof Response) return _sesion;
 
   let payload: { orden_id?: string; pdf_base64?: string; to_email?: string };
   try {
