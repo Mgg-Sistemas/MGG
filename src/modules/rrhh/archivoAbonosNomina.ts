@@ -85,14 +85,15 @@ export function textoAbonosNomina(abonos: readonly AbonoNomina[]): string {
 }
 
 export function generarArchivoAbonosNomina(abonos: readonly AbonoNomina[], formato: 'csv' | 'txt') {
+  if (formato === 'csv') return csvBancario(abonos);
   const texto = textoAbonosNomina(abonos);
   // El modelo usa caracteres Windows-1252 sin BOM. Los caracteres admitidos
   // arriba comparten los mismos bytes con Latin-1, incluida la Ñ.
   const bytes = Uint8Array.from(texto, caracter => caracter.charCodeAt(0));
-  return new Blob([bytes], { type: formato === 'csv' ? 'text/csv;charset=windows-1252' : 'text/plain;charset=windows-1252' });
+  return new Blob([bytes], { type: 'text/plain;charset=windows-1252' });
 }
 
-export function generarCsvAbonosParaExcel(abonos: readonly AbonoNomina[]): Blob {
+function csvBancario(abonos: readonly AbonoNomina[]): Blob {
   // Excel infiere tipos incluso con campos CSV entre comillas. Estas fórmulas
   // contienen solo literales construidos a partir de cuenta y monto validados.
   const textoExcel = (valor: string) => `"=""${valor}"""`;
