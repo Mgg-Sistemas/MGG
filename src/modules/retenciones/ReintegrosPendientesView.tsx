@@ -1,3 +1,4 @@
+import { Modal } from '@/shared/ui/Modal';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor } from './AvisoReintegroProveedor';
 import { MensajeCobroReintegroModal } from './MensajeCobroReintegroModal';
@@ -104,6 +105,8 @@ export function ReintegrosPendientesView({
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
 
+  const [detalleId, setDetalleId] = useState<string | null>(null);
+  const detalleItem = filas.find((r) => r.id === detalleId) ?? null;
   const [recepcionItem, setRecepcionItem] = useState<ReintegroItemFila | null>(null);
   const [modalItem, setModalItem] = useState<ReintegroItemFila | null>(null);
   const [cobroItem, setCobroItem] = useState<ReintegroItemFila | null>(null);
@@ -616,6 +619,8 @@ export function ReintegrosPendientesView({
                         >
                           💬 Cobro
                         </button>}
+                        <button type="button" className="btn btn-xs btn-ghost" aria-label="Ver detalle del reintegro"
+                          title="Ver detalle del reintegro" onClick={() => setDetalleId(item.id)}>ℹ</button>
                       </div>
                     </td>
                   </tr>
@@ -626,6 +631,21 @@ export function ReintegrosPendientesView({
         </div>
       )}
 
+      {detalleItem && <Modal title={`Reintegro · ${detalleItem.codigoOc || detalleItem.facturas.join(', ') || detalleItem.proveedor}`} onClose={() => setDetalleId(null)} footer={<button type="button" className="btn btn-ghost" onClick={() => setDetalleId(null)}>Cerrar</button>}>
+        <p><strong>{detalleItem.proveedor}</strong> {detalleItem.proveedorRif}</p>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 1fr) 2fr', gap: '.65rem' }}>
+          <dt>Estado</dt><dd>{detalleItem.estado === 'reintegrado' ? 'Ingreso confirmado por Tesorería' : detalleItem.estado === 'por_verificar' ? 'Histórico pendiente de cotejo en Tesorería' : 'Pendiente de recibir en Tesorería'}</dd>
+          <dt>Factura(s)</dt><dd>{detalleItem.facturas.join(', ') || 'Sin número'}</dd>
+          <dt>Comprobante fiscal</dt><dd>{detalleItem.numeroComprobante || 'Sin número'}</dd>
+          <dt>Emisión</dt><dd>{detalleItem.fechaEmision || '—'}</dd>
+          <dt>Importe por recuperar</dt><dd>{bs(detalleItem.montoBs)}</dd>
+          <dt>Fecha del ingreso</dt><dd>{detalleItem.fechaReintegro || 'Todavía sin ingreso confirmado'}</dd>
+          {tesoreria && <><dt>Cuenta</dt><dd>{detalleItem.cuenta || detalleItem.cuentaBanco || '—'}</dd>
+          <dt>Referencia</dt><dd>{detalleItem.referencia || '—'}</dd></>}
+          <dt>Nota</dt><dd style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{detalleItem.nota || '—'}</dd>
+        </dl>
+        <p className="muted">Tesorería confirma el ingreso.</p>
+      </Modal>}
       {cobroItem && <MensajeCobroReintegroModal
         cobro={{
           empresa: empresaNombre || 'MINERAL GROUP GUAYANA',

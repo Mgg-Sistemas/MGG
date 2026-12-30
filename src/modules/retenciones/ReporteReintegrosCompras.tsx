@@ -89,6 +89,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   const [estado, setEstado] = useState('Pendiente');
   const [registro, setRegistro] = useState<Fila | null>(null);
   const [resultadoFiscal, setResultadoFiscal] = useState<{ filas: Fila[]; datos?: Record<string, DatosFiscales>; error?: true }>();
+  const [detalle, setDetalle] = useState<Fila | null>(null);
   const [cobro, setCobro] = useState<Fila | null>(null);
   const [busqueda, setBusqueda] = useState('');
   const [resultado, setResultado] = useState<{ recarga: number; filas?: Fila[]; error?: true }>();
@@ -311,9 +312,11 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
                   <td style={celdaDerecha}>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.35rem', flexWrap: 'wrap', whiteSpace: 'nowrap' }}>
                       {dato?.aviso && <VerAvisoReintegroProveedor aviso={dato.aviso} />}
-                      {habilitaAcciones && fila.proveedor && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCobro(fila)}>💬 Cobro</button>}
+                      {(habilitaAcciones || (pendiente && fila.origen === 'Compras')) && fila.proveedor && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCobro(fila)}>💬 Cobro</button>}
                       {habilitaAcciones && puedeRegistrar && fila.moneda === 'Bs' &&
                         <button type="button" className="btn btn-xs btn-primary" onClick={() => setRegistro(fila)}>Registrar recepción</button>}
+                      <button type="button" className="btn btn-xs btn-ghost" aria-label="Ver detalle del reintegro"
+                        title="Ver detalle del reintegro" onClick={() => setDetalle(fila)}>ℹ</button>
                     </div>
                   </td>
                 </tr>
@@ -321,6 +324,18 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
             })}</tbody>
           </table>
         </div>}
+      {detalle && <Modal title={`Reintegro · ${detalle.codigo || detalle.factura || detalle.proveedor || 'Proveedor'}`}
+        onClose={() => setDetalle(null)}>
+        <p><strong>{detalle.proveedor || '—'}</strong> {detalle.rif}</p>
+        <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(100px, 1fr) 2fr', gap: '.65rem' }}>
+          <dt>Origen</dt><dd>{detalle.origen}</dd>
+          <dt>Factura</dt><dd>{detalle.factura || '—'}</dd>
+          <dt>Comprobante</dt><dd>{detalle.comprobante || '—'}</dd>
+          <dt>Importe</dt><dd>{monto(detalle)}</dd>
+          <dt>Estado</dt><dd>{estadoVisible(detalle, datos?.[detalle.id]?.aviso)}</dd>
+          <dt>Cruce</dt><dd>{detalle.cruce}</dd>
+        </dl>
+      </Modal>}
       {registro && <RegistrarAvisoReintegroProveedor
         id={registro.id} proveedor={registro.proveedor ?? registro.codigo ?? 'Proveedor'}
         monto={monto(registro)}

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '@/shared/lib/supabase';
 import { useRealtime } from '@/shared/lib/useRealtime';
+import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
+import { Modal } from '@/shared/ui/Modal';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { toast } from '@/shared/ui/Toast';
 import { listRetenciones } from '@/modules/libroFiscal/retencionesFiscal.repository';
 import type { ConfigRetencion } from '@/modules/libroFiscal/retencionesCalculo';
 import { cargarOrdenesEsperandoReintegro } from '@/modules/conciliacion/conciliacionEntradas';
-import { listarReintegrosRetenciones } from './reintegrosRetenciones.repository';
-import { TABLA_REINTEGROS_RETENCIONES } from './reintegrosRetenciones.repository';
+import { listarReintegrosFiscalesDesdeCompras, listarReintegrosRetenciones, TABLA_REINTEGROS_RETENCIONES } from './reintegrosRetenciones.repository';
 import { claveReintegro, type ReintegroRetencion } from './reintegrosRetenciones';
 import { formatoMonto, type TablaReporte } from './reportesRetenciones';
 import { descargarCsv, reporteExcel, type CabeceraReporte } from './reportesRetencionesArchivos';
@@ -17,6 +18,7 @@ type FiltroStatus = 'todos' | 'PENDIENTE' | 'REINTEGRADA';
 interface ReintegroFila {
   id: string;
   codigoOc: string;
+  ordenId: string | null;
   fechaPago: string;
   proveedor: string;
   rifCi: string;
@@ -38,7 +40,20 @@ function fechaIso(v?: string | null): string {
   return String(v).slice(0, 10);
 }
 
-export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }: { empresaId?: string | null; empresaNombre?: string; config: ConfigRetencion | null }) {
+export function ReporteReintegrosDesdeCompras({ onClose }: { onClose: () => void }) {
+  return (
+    <Modal title="Reporte de reintegros de retenciones" size="xl" onClose={onClose}>
+      <ReporteReintegroProveedores empresaNombre={EMPRESA_NOMBRE} config={null} desdeCompras />
+    </Modal>
+  );
+}
+
+export function ReporteReintegroProveedores({ empresaId, empresaNombre, config, desdeCompras = false }: {
+  empresaId?: string | null;
+  empresaNombre?: string;
+  config: ConfigRetencion | null;
+  desdeCompras?: boolean;
+}) {
   const hoy = new Date().toISOString().slice(0, 10);
   const inicioAnio = `${hoy.slice(0, 4)}-01-01`;
   const [desde, setDesde] = useState(inicioAnio);
@@ -54,9 +69,9 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
   const cargar = useCallback(async () => {
     try {
       const [guardados, pendientesOrd, retenciones] = await Promise.all([
-        listarReintegrosRetenciones(empresaId),
-        cargarOrdenesEsperandoReintegro().catch(() => []),
-        listRetenciones({ direccion: 'practicada', empresaId }).catch(() => []),
+        desdeCompras ? listarReintegrosFiscalesDesdeCompras() : listarReintegrosRetenciones(empresaId),
+        desdeCompras ? [] : cargarOrdenesEsperandoReintegro().catch(() => []),
+        desdeCompras ? [] : listRetenciones({ direccion: 'practicada', empresaId }).catch(() => []),
       ]);
 
       const combinados = new Map<string, ReintegroRetencion>();
@@ -103,7 +118,7 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
       const proveedorIds = [...new Set([...ordenMap.values()].map((o) => o.proveedor_id).filter((id): id is string => Boolean(id)))];
       const proveedores = new Map<string, { nombre: string; rif: string | null }>();
       for (let i = 0; i < proveedorIds.length; i += 100) {
-        const { data } = await supabase.from('proveedores').select('id, nombre, rif').in('id', proveedorIds.slice(i, i + 100));
+        const { data } = await supabase.from('proveedores').select('id, nombre:razon_social, rif').in('id', proveedorIds.slice(i, i + 100));
         for (const proveedor of data ?? []) proveedores.set(proveedor.id, proveedor);
       }
 
@@ -122,6 +137,7 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
           );
           return {
             id: r.id,
+            ordenId: ord?.id ?? null,
             codigoOc: ord?.oc_codigo || r.codigoOc || (codigosFiscales?.size ? [...codigosFiscales].sort().join(' / ') : '') || (ord?.codigo && /^(OC|CS|SV)-/i.test(ord.codigo) ? ord.codigo : '') || 'Sin OC/SV vinculada',
             fechaPago: fechaPago || '—',
             proveedor: r.proveedor || proveedor?.nombre || '—',
@@ -136,7 +152,7 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'No se pudieron leer los reintegros de proveedores.');
     }
-  }, [empresaId]);
+  }, [empresaId, desdeCompras]);
 
   useEffect(() => { void cargar(); }, [cargar]);
   useRealtime([TABLA_REINTEGROS_RETENCIONES, 'ordenes'], () => { void cargar(); });
@@ -188,6 +204,7 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
     [colsActivas],
   );
   const idxStatus = indicesActivos.indexOf(5);
+  const idxCodigo = indicesActivos.indexOf(0);
 
   const tabla: TablaReporte = useMemo(() => {
     const encabezados = indicesActivos.map((idx) => COLUMNAS_DEF[idx]);
@@ -339,6 +356,9 @@ export function ReporteReintegroProveedores({ empresaId, empresaNombre, config }
                         color: String(c) === 'REINTEGRADA' ? '#10b981' : '#f59e0b',
                         fontWeight: 700,
                       }}>{c}</span>
+                    ) : desdeCompras && j === idxCodigo && filas[inicioPag + i].ordenId && c !== 'Sin OC/SV vinculada' ? (
+                      <a href={'#/app/pedidos?detalle=' + encodeURIComponent(filas[inicioPag + i].ordenId!)}
+                        target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>{c}</a>
                     ) : typeof c === 'number' ? formatoMonto(c) : c}
                   </td>
                 ))}
