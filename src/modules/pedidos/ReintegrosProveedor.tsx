@@ -43,30 +43,45 @@ export function ReintegrosProveedor({ tesoreria = false, canWrite, verImpuestos 
   const [open, setOpen] = useState(false);
   const [pendientes, setPendientes] = useState<number | null>(null);
   const [errorContador, setErrorContador] = useState(false);
+  const [totalGestion, setTotalGestion] = useState<number | null>(null);
   const cargarPendientes = useCallback(async () => {
+    if (verImpuestos && !tesoreria) {
+      const { data, error } = await supabase.rpc('compras_contar_reintegros_gestion').single<{ reintegros: number; faltantes: number }>();
+      setErrorContador(!!error);
+      if (data && !error) {
+        setPendientes(data.reintegros);
+        setTotalGestion(data.reintegros + data.faltantes);
+      }
+      return;
+    }
     const { count, error } = await supabase.from('compras_reintegros').select('id', { count: 'exact', head: true }).eq('estado', 'pendiente');
     setErrorContador(!!error);
-    if (!error) setPendientes(count || 0);
-  }, []);
+    if (!error) setPendientes(count ?? 0);
+  }, [tesoreria, verImpuestos]);
+  const actualizarDesdePanel = useCallback((cantidad: number) => {
+    if (verImpuestos && !tesoreria) void cargarPendientes();
+    else setPendientes(cantidad);
+  }, [tesoreria, verImpuestos, cargarPendientes]);
   useEffect(() => {
     void cargarPendientes();
     const timer = setInterval(() => { if (!document.hidden) void cargarPendientes(); }, 30000);
     return () => clearInterval(timer);
   }, [cargarPendientes]);
-  useRealtime(['compras_reintegros'], () => { void cargarPendientes(); });
+  useRealtime(['compras_reintegros', 'retencion_reintegros', 'compras_faltantes_descartados', 'ordenes'], () => { void cargarPendientes(); });
   useEffect(() => { if (abrirTrigger) setOpen(true); }, [abrirTrigger]);
-  useEffect(() => { if (pendientes !== null) onCount?.(pendientes); }, [pendientes, onCount]);
+  const contador = verImpuestos && !tesoreria ? totalGestion : pendientes;
+  useEffect(() => { if (contador !== null) onCount?.(contador); }, [contador, onCount]);
   return <div className="compras-acceso-reintegros" style={{ gap: '.4rem', flexWrap: 'wrap' }}>
     {!tesoreria && !ocultarBoton && <ExcedentesRecepcion />}
-    {!ocultarBoton && <button className="btn btn-ghost" style={pendientes && pendientes > 0 ? { background: 'var(--warning, #ffb51b)', color: '#111', borderColor: 'transparent', fontWeight: 700 } : undefined}
+    {!ocultarBoton && <button className="btn btn-ghost" style={contador && contador > 0 ? { background: 'var(--warning, #ffb51b)', color: '#111', borderColor: 'transparent', fontWeight: 700 } : undefined}
       title={errorContador ? 'No se pudo actualizar el contador. Abre la vista para consultar los reintegros.' : 'Consultar reintegros de proveedores'} onClick={() => setOpen(true)}>
-      ↩ Reintegros de proveedores <span aria-live="polite">{pendientes !== null ? `(${pendientes})` : ''}</span>
+      ↩ Reintegros de proveedores <span aria-live="polite">{contador !== null ? `(${contador})` : ''}</span>
     </button>}
-    {open && <PanelReintegros verImpuestos={verImpuestos} tesoreria={tesoreria} canWrite={canWrite} onPendientes={setPendientes} onClose={() => { setOpen(false); void cargarPendientes(); }} />}
+    {open && <PanelReintegros verImpuestos={verImpuestos} tesoreria={tesoreria} canWrite={canWrite} onPendientes={actualizarDesdePanel} pendientesGestion={pendientes} onCambioFaltante={cargarPendientes} onClose={() => { setOpen(false); void cargarPendientes(); }} />}
   </div>;
 }
 
-export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, integrado = false, verImpuestos = false }: { tesoreria: boolean; canWrite: boolean; onClose: () => void; onPendientes: (n: number) => void; integrado?: boolean; verImpuestos?: boolean }) {
+export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, integrado = false, verImpuestos = false, pendientesGestion = null, onCambioFaltante }: { tesoreria: boolean; canWrite: boolean; onClose: () => void; onPendientes: (n: number) => void; integrado?: boolean; verImpuestos?: boolean; pendientesGestion?: number | null; onCambioFaltante?: () => void }) {
   const [avisoRecibido, setAvisoRecibido] = useState<{ texto: string; archivos: File[]; enlaces: string[] } | null>(null);
   const [lista, setLista] = useState<Reintegro[]>([]);
   const [vista, setVista] = useState<'faltantes' | 'reintegros' | 'nuevo' | 'impuestos'>(tesoreria ? 'reintegros' : 'faltantes');
@@ -279,6 +294,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       onClose={() => setFaltanteADescartar(null)} onSaved={(descarte) => {
         setDescartes((actual) => ({ ...actual, [descarte.orden_id]: descarte }));
         setFaltanteADescartar(null);
+        onCambioFaltante?.();
       }} />}
 
     <div className="compras-panel">
@@ -286,7 +302,7 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       {!tesoreria && <button className="btn btn-ghost" aria-pressed={vista === 'faltantes'} onClick={() => { setVista('faltantes'); setPagina(1); }}>Faltantes ({faltantesActivos})</button>}
       <button className="btn btn-ghost" aria-pressed={vista === 'reintegros'} onClick={() => { setVista('reintegros'); setPagina(1); }}>Reintegros ({lista.filter(r => r.estado === 'pendiente').length} pendientes)</button>
       {!tesoreria && canWrite && <button className="btn btn-ghost" aria-pressed={vista === 'nuevo'} onClick={() => setVista('nuevo')}>+ Solicitar reintegro</button>}
-      {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Retenciones</button>}
+      {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Retenciones{pendientesGestion !== null && ` (${pendientesGestion})`}</button>}
     </nav>
     {vista === 'impuestos' && <>
       <ReporteReintegrosCompras puedeRegistrar={canWrite} />
