@@ -1,3 +1,4 @@
+import { DescartarFaltanteModal, type FaltanteDescartado } from './DescartarFaltanteModal';
 import { ReintegrosPendientesView } from '@/modules/retenciones/ReintegrosPendientesView';
 import { ReporteReintegrosDesdeCompras } from '@/modules/retenciones/ReporteReintegroProveedores';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
@@ -75,6 +76,9 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   const [pagina, setPagina] = useState(1);
   const [orden, setOrden] = useState<Orden | null>(null);
   const [faltantes, setFaltantes] = useState<Orden[]>([]);
+  const [descartes, setDescartes] = useState<Record<string, FaltanteDescartado>>({});
+  const [verDescartados, setVerDescartados] = useState(false);
+  const [faltanteADescartar, setFaltanteADescartar] = useState<Orden | null>(null);
   const [reposiciones, setReposiciones] = useState<Record<string, { id: string; codigo: string }>>({});
   const [buscar, setBuscar] = useState('');
   const [opciones, setOpciones] = useState<Orden[]>([]);
@@ -102,14 +106,21 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
       setLista(reintegros);
       onPendientes(reintegros.filter(r => r.estado === 'pendiente').length);
       if (!tesoreria) {
-        const recibidas = await todasLasFilas<Orden>((desde, hasta) => supabase.from('ordenes')
-          .select('*,proveedores(razon_social)').not('recibida_en', 'is', null).or('clase.eq.producto,clase.is.null')
-          .order('recibida_en', { ascending: false }).order('id').range(desde, hasta));
-        const solicitudes = await todasLasFilas<{ id: string; codigo: string; reposicion_origen_id: string }>((desde, hasta) =>
-          supabase.from('ordenes').select('id,codigo,reposicion_origen_id')
-            .not('reposicion_origen_id', 'is', null).order('id').range(desde, hasta));
+        const [recibidas, solicitudes, registrosDescartados] = await Promise.all([
+          todasLasFilas<Orden>((desde, hasta) => supabase.from('ordenes')
+            .select('*,proveedores(razon_social)').not('recibida_en', 'is', null).or('clase.eq.producto,clase.is.null')
+            .order('recibida_en', { ascending: false }).order('id').range(desde, hasta)),
+          todasLasFilas<{ id: string; codigo: string; reposicion_origen_id: string }>((desde, hasta) =>
+            supabase.from('ordenes').select('id,codigo,reposicion_origen_id')
+              .not('reposicion_origen_id', 'is', null).order('id').range(desde, hasta)),
+          todasLasFilas<FaltanteDescartado>((desde, hasta) =>
+            supabase.from('compras_faltantes_descartados').select('orden_id,motivo,descartado_en')
+              .order('orden_id').range(desde, hasta)),
+        ]);
+        const porOrden = Object.fromEntries(registrosDescartados.map((registro) => [registro.orden_id, registro]));
+        setDescartes(porOrden);
         setReposiciones(Object.fromEntries(solicitudes.map(s => [s.reposicion_origen_id, { id: s.id, codigo: s.codigo }])));
-        setFaltantes(recibidas.filter(o =>
+        setFaltantes(recibidas.filter(o => porOrden[o.id] ||
           o.items.some(i => i.cantidad_recibida != null && Number(i.cantidad_recibida) < Number(i.cantidad))));
       }
       setError('');
@@ -140,8 +151,10 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   }, [caja, recibir]);
 
   const texto = filtro.trim().toLocaleLowerCase();
+  const faltantesActivos = faltantes.filter((o) => !descartes[o.id]).length;
   const faltantesVisibles = useMemo(() => faltantes.filter(o =>
-    [o.oc_codigo, o.codigo, o.nota_recepcion, ...o.items.map(i => i.sku + ' ' + i.nombre)].join(' ').toLocaleLowerCase().includes(texto)), [faltantes, texto]);
+    Boolean(descartes[o.id]) === verDescartados &&
+    [o.oc_codigo, o.codigo, o.nota_recepcion, descartes[o.id]?.motivo, ...o.items.map(i => i.sku + ' ' + i.nombre)].join(' ').toLocaleLowerCase().includes(texto)), [faltantes, descartes, verDescartados, texto]);
   const reintegrosVisibles = useMemo(() => lista.filter(r =>
     (!estadoFiltro || r.estado === estadoFiltro) &&
     [r.ordenes.oc_codigo, r.ordenes.codigo, r.motivo, r.referencia, ...r.detalle.map(i => i.sku + ' ' + i.nombre)].join(' ').toLocaleLowerCase().includes(texto)), [lista, texto, estadoFiltro]);
@@ -261,9 +274,16 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   }
 
   const contenido = <>
+    {faltanteADescartar && <DescartarFaltanteModal ordenId={faltanteADescartar.id}
+      codigo={faltanteADescartar.oc_codigo || faltanteADescartar.codigo}
+      onClose={() => setFaltanteADescartar(null)} onSaved={(descarte) => {
+        setDescartes((actual) => ({ ...actual, [descarte.orden_id]: descarte }));
+        setFaltanteADescartar(null);
+      }} />}
+
     <div className="compras-panel">
     <nav className="compras-tabs" aria-label="Secciones de reintegros">
-      {!tesoreria && <button className="btn btn-ghost" aria-pressed={vista === 'faltantes'} onClick={() => { setVista('faltantes'); setPagina(1); }}>Faltantes ({faltantes.length})</button>}
+      {!tesoreria && <button className="btn btn-ghost" aria-pressed={vista === 'faltantes'} onClick={() => { setVista('faltantes'); setPagina(1); }}>Faltantes ({faltantesActivos})</button>}
       <button className="btn btn-ghost" aria-pressed={vista === 'reintegros'} onClick={() => { setVista('reintegros'); setPagina(1); }}>Reintegros ({lista.filter(r => r.estado === 'pendiente').length} pendientes)</button>
       {!tesoreria && canWrite && <button className="btn btn-ghost" aria-pressed={vista === 'nuevo'} onClick={() => setVista('nuevo')}>+ Solicitar reintegro</button>}
       {!tesoreria && verImpuestos && <button className="btn btn-ghost" aria-pressed={vista === 'impuestos'} onClick={() => setVista('impuestos')}>Retenciones</button>}
@@ -283,23 +303,30 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
     {vista !== 'impuestos' && error && <p role="alert" style={{ color: 'var(--danger)' }}>{error}</p>}
     {!tesoreria && vista === 'faltantes' && <section>
       <p className="muted">Órdenes con diferencias de recepción. Revisa los datos de la compra, la observación de Almacén y los faltantes.</p>
+      <button type="button" className="btn btn-ghost" aria-pressed={verDescartados}
+        onClick={() => { setVerDescartados((actual) => !actual); setPagina(1); }}>
+        {verDescartados ? 'Ver faltantes activos' : 'Ver descartados'}
+      </button>
       <div className="compras-tarjetas">{faltantesVisibles.slice(inicio, inicio + POR_PAGINA_COMPRAS).map(o => <article className="card compras-tarjeta" key={o.id}>
-        <header><strong>{o.oc_codigo || o.codigo}</strong><span className="badge warning">{o.items.filter(i => i.cantidad_recibida != null && Number(i.cantidad_recibida) < Number(i.cantidad)).length} productos faltantes</span><span className="muted">{reposiciones[o.id] ? 'En cotización' : 'Por gestionar'}</span></header>
+        <header><strong>{o.oc_codigo || o.codigo}</strong>{descartes[o.id] && <span className="badge">Descartado</span>}<span className="badge warning">{o.items.filter(i => i.cantidad_recibida != null && Number(i.cantidad_recibida) < Number(i.cantidad)).length} productos faltantes</span><span className="muted">{reposiciones[o.id] ? 'En cotización' : 'Por gestionar'}</span></header>
         <DetalleCompraTarjeta orden={o} titulo={"Faltantes · " + (o.oc_codigo || o.codigo)}>
         <ContextoCompraTarjeta orden={o} titulo="Faltantes de recepción" estado={reposiciones[o.id] ? 'En cotización · ' + reposiciones[o.id].codigo : 'Por gestionar'} detalle={[...o.items.filter(i => i.cantidad_recibida != null && Number(i.cantidad_recibida) < Number(i.cantidad)).map(i => `${i.sku} · ${i.nombre} · Pedido ${i.cantidad} · Recibido ${i.cantidad_recibida} · Faltan ${Number(i.cantidad) - Number(i.cantidad_recibida)}`), 'Motivo del almacenista: ' + (o.nota_recepcion || 'Sin observación registrada')]} />
-        <p className="compras-motivo"><strong>👷 Motivo del almacenista:</strong> {o.nota_recepcion || 'Sin observación registrada'}</p>
+        {descartes[o.id] && <p className="compras-motivo"><strong>Motivo del descarte:</strong> {descartes[o.id].motivo}</p>}
+      <p className="compras-motivo"><strong>👷 Motivo del almacenista:</strong> {o.nota_recepcion || 'Sin observación registrada'}</p>
         <details className="compras-fila" open><summary>📦 Productos faltantes</summary>
         <div className="compras-detalle">
         <table className="compras-productos"><thead><tr><th>Producto</th><th>Pedido</th><th>Recibido</th><th>Falta</th></tr></thead><tbody>{o.items.filter(i => i.cantidad_recibida != null && Number(i.cantidad_recibida) < Number(i.cantidad)).map((i, n) =>
           <tr key={n}><td>{i.nombre}<small>{i.sku}</small></td><td>{i.cantidad}</td><td>{i.cantidad_recibida ?? 0}</td><td><strong>{Number(i.cantidad) - Number(i.cantidad_recibida ?? 0)}</strong></td></tr>)}</tbody></table>
 
         {reposiciones[o.id] && <p>Solicitud para cotizar <Link to={"/app/pedidos?tab=oc&detalle=" + reposiciones[o.id].id} onClick={onClose}>{reposiciones[o.id].codigo}</Link> · Reposición vinculada a esta OC.</p>}
-        {canWrite && !reposiciones[o.id] && <button className="btn" disabled={saving} onClick={() => void recotizar(o)}>Cotizar faltantes</button>}
-        {canWrite && o.items.some((_, indice) => cantidadSinReintegro(o, indice) > 0) && <button className="btn btn-ghost" disabled={saving} onClick={() => {
+        {canWrite && !descartes[o.id] && !reposiciones[o.id] && <button className="btn" disabled={saving} onClick={() => void recotizar(o)}>Cotizar faltantes</button>}
+        {canWrite && !descartes[o.id] && o.items.some((_, indice) => cantidadSinReintegro(o, indice) > 0) && <button className="btn btn-ghost" disabled={saving} onClick={() => {
           setVista('nuevo'); setOrden(o); setOpciones([]); setMonto(''); setMoneda(o.moneda || 'USD');
           setCantidades(Object.fromEntries(o.items.map((_, n) => [n, String(cantidadSinReintegro(o, n))])));
         }}>Solicitar reintegro</button>}
       </div></details>
+      {canWrite && !descartes[o.id] && <button type="button" className="btn btn-ghost"
+        onClick={() => setFaltanteADescartar(o)}>Descartar faltante</button>}
       <Link className="btn btn-ghost" to={"/app/pedidos?tab=oc&detalle=" + o.id} onClick={onClose}>Abrir OC</Link>
       </DetalleCompraTarjeta></article>)}</div>
     </section>}
