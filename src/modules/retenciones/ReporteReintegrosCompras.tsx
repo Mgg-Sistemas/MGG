@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { EMPRESA_NOMBRE } from '@/shared/lib/empresa';
 import { supabase } from '@/shared/lib/supabase';
 import { todasLasFilas } from '@/shared/lib/todasLasFilas';
+import { useRealtime } from '@/shared/lib/useRealtime';
 import { CargaModulo } from '@/shared/ui/CargaModulo';
 import { Modal } from '@/shared/ui/Modal';
 import { estadoAvisoReintegro, RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from './AvisoReintegroProveedor';
@@ -23,10 +24,6 @@ interface Fila {
   fecha_ingreso: string | null;
   referencia: string | null;
   cruce: string;
-}
-
-interface DatosFiscales {
-  id: string;
   aviso: AvisoReintegroProveedor | null;
   fecha_emision: string | null;
 }
@@ -40,7 +37,7 @@ const estados = [
 const cruces = ['Verificado', 'Sin ingreso', 'Por verificar'];
 const formato = new Intl.NumberFormat('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fechaLocal = () => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Caracas' }).format(new Date());
-const fechaDeOrigen = (fila: Fila, fiscal?: DatosFiscales) => fila.origen === 'Compras' ? fila.fecha : fiscal?.fecha_emision ?? null;
+const fechaDeOrigen = (fila: Fila) => fila.origen === 'Compras' ? fila.fecha : fila.fecha_emision;
 const monto = (fila: Fila) => fila.moneda + ' ' + formato.format(fila.monto);
 const diasDesde = (hoy: string, fecha: string) => Math.max(0, Math.round((Date.parse(hoy) - Date.parse(fecha)) / 86400000));
 const estadoVisible = (fila: Fila, aviso?: AvisoReintegroProveedor | null) =>
@@ -77,7 +74,7 @@ function Espera({ dias }: { dias: number | null }) {
   );
 }
 
-export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puedeRegistrar = false }: { onClose?: () => void; soloImpuestos?: boolean; puedeRegistrar?: boolean }) {
+export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puedeRegistrar = false, desdeRetenciones = false }: { onClose?: () => void; soloImpuestos?: boolean; puedeRegistrar?: boolean; desdeRetenciones?: boolean }) {
   const [hoy] = useState(fechaLocal);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
@@ -88,7 +85,6 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   const [cruce, setCruce] = useState('');
   const [estado, setEstado] = useState('Pendiente');
   const [registro, setRegistro] = useState<Fila | null>(null);
-  const [resultadoFiscal, setResultadoFiscal] = useState<{ filas: Fila[]; datos?: Record<string, DatosFiscales>; error?: true }>();
   const [detalle, setDetalle] = useState<Fila | null>(null);
   const [cobro, setCobro] = useState<Fila | null>(null);
   const [busqueda, setBusqueda] = useState('');
@@ -100,63 +96,40 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
     let vigente = true;
     const abort = new AbortController();
     const timeout = setTimeout(() => abort.abort(), 25000);
-    void todasLasFilas<Fila>((inicio, fin) => supabase.rpc('reporte_reintegros_proveedores_compras', {
+    void todasLasFilas<Fila>((inicio, fin) => supabase.rpc('reporte_reintegros_gestion', {
       p_desde: '1900-01-01',
       p_hasta: hoy,
+      p_retenciones: desdeRetenciones,
     }).order('fecha', { ascending: false }).order('origen').order('id').range(inicio, fin).abortSignal(abort.signal))
       .then((filas) => { if (vigente) setResultado({ recarga, filas }); })
       .catch(() => { if (vigente) setResultado({ recarga, error: true }); })
       .finally(() => clearTimeout(timeout));
     return () => { vigente = false; clearTimeout(timeout); abort.abort(); };
-  }, [hoy, recarga]);
+  }, [hoy, recarga, desdeRetenciones]);
+  useRealtime(['compras_reintegros', 'retencion_reintegros'], () => setRecarga((valor) => valor + 1));
 
   const actual = resultado?.recarga === recarga ? resultado : undefined;
   const filasCargadas = actual?.filas;
-  useEffect(() => {
-    if (!filasCargadas) return;
-    let vigente = true;
-    const abort = new AbortController();
-    const timeout = setTimeout(() => abort.abort(), 25000);
-    const ids = filasCargadas.filter((fila) => fila.origen === 'Retenciones').map((fila) => fila.id);
-    const cargar = async () => {
-      const datos: Record<string, DatosFiscales> = {};
-      for (let desde = 0; desde < ids.length && vigente; desde += 200) {
-        const { data, error } = await supabase.rpc('compras_datos_fiscales_reintegros', {
-          p_ids: ids.slice(desde, desde + 200),
-        }).abortSignal(abort.signal);
-        if (error) throw error;
-        for (const fila of (data ?? []) as DatosFiscales[]) datos[fila.id] = fila;
-      }
-      if (vigente) setResultadoFiscal({ filas: filasCargadas, datos });
-    };
-    void cargar()
-      .catch(() => { if (vigente) setResultadoFiscal({ filas: filasCargadas, error: true }); })
-      .finally(() => clearTimeout(timeout));
-    return () => { vigente = false; clearTimeout(timeout); abort.abort(); };
-  }, [filasCargadas]);
-
-  const fiscal = resultadoFiscal?.filas === filasCargadas ? resultadoFiscal : undefined;
-  const datos = fiscal?.datos;
   const rangoValido = !desde || !hasta || desde <= hasta;
   const criterio = busqueda.trim().toLocaleLowerCase('es');
   const filtradas = (filasCargadas ?? []).filter((fila) => {
     if ((origen && fila.origen !== origen) || (cruce && fila.cruce !== cruce)) return false;
-    const fecha = fechaDeOrigen(fila, datos?.[fila.id]);
+    const fecha = fechaDeOrigen(fila);
     if ((desde && (!fecha || fecha < desde)) || (hasta && (!fecha || fecha > hasta))) return false;
-    return [fila.codigo, fila.proveedor, fila.rif, fila.factura, fila.comprobante, fila.referencia, datos?.[fila.id]?.aviso?.referencia]
+    return [fila.codigo, fila.proveedor, fila.rif, fila.factura, fila.comprobante, fila.referencia, fila.aviso?.referencia]
       .some((valor) => (valor ?? '').toLocaleLowerCase('es').includes(criterio));
   });
   const pendientes = filtradas.filter((fila) => fila.estado === 'Pendiente');
   const reintegrados = filtradas.filter((fila) => fila.estado === 'Reintegrado');
   const diasPendientes = pendientes.flatMap((fila) => {
-    const fecha = fechaDeOrigen(fila, datos?.[fila.id]);
+    const fecha = fechaDeOrigen(fila);
     return fecha ? [diasDesde(hoy, fecha)] : [];
   });
   const promedio = diasPendientes.length
     ? Math.round(diasPendientes.reduce((total, dias) => total + dias, 0) / diasPendientes.length)
     : pendientes.length ? null : 0;
   const filas = estado ? filtradas.filter((fila) => fila.estado === estado) : filtradas;
-  const preparando = !actual || (!!filasCargadas && !fiscal);
+  const preparando = !actual;
   const reintentar = () => setRecarga((valor) => valor + 1);
 
   async function exportar() {
@@ -165,16 +138,15 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
     try {
       const { abrirPdfReintegros } = await import('./reintegrosProveedoresPdf');
       const fechas = filas.flatMap((fila) => {
-        const fecha = fechaDeOrigen(fila, datos?.[fila.id]);
+        const fecha = fechaDeOrigen(fila);
         return fecha ? [fecha] : [];
       }).sort();
       const celdas = filas.map((fila) => {
-        const dato = datos?.[fila.id];
-        const fecha = fechaDeOrigen(fila, dato);
+        const fecha = fechaDeOrigen(fila);
         return [fecha, fila.fecha, fila.origen, fila.codigo, fila.proveedor, fila.rif,
-          fila.factura, fila.comprobante, monto(fila), estadoVisible(fila, dato?.aviso),
+          fila.factura, fila.comprobante, monto(fila), estadoVisible(fila, fila.aviso),
           fila.estado === 'Pendiente' && fecha ? diasDesde(hoy, fecha) + ' d' : null,
-          fila.fecha_ingreso, fila.referencia ?? dato?.aviso?.referencia, fila.cruce].map((valor) => valor || '—');
+          fila.fecha_ingreso, fila.referencia ?? fila.aviso?.referencia, fila.cruce].map((valor) => valor || '—');
       });
       const pendientesPdf = filas.filter((fila) => fila.estado === 'Pendiente');
       const reintegradosPdf = filas.filter((fila) => fila.estado === 'Reintegrado');
@@ -209,7 +181,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
   }
 
   const botonPdf = (
-    <button type="button" className="btn btn-primary" onClick={exportar} disabled={!rangoValido || preparando || !actual?.filas || exportando || Boolean(fiscal?.error && (desde || hasta))}>
+    <button type="button" className="btn btn-primary" onClick={exportar} disabled={!rangoValido || preparando || !actual?.filas || exportando}>
       {exportando ? 'Generando PDF…' : estado === 'Reintegrado' ? 'PDF del histórico' : 'PDF'}
     </button>
   );
@@ -251,10 +223,6 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
         </select></label>
       </div>
       {errorPdf && <p className="aviso error" role="alert">{errorPdf}</p>}
-      {fiscal?.error && <p className="aviso error" role="alert">
-        No se pudieron consultar las fechas de emisión ni los avisos fiscales.{' '}
-        <button type="button" className="btn btn-ghost" onClick={reintentar}>Reintentar</button>
-      </p>}
       {!rangoValido ? <p>Selecciona un rango de fechas válido.</p>
         : preparando ? <CargaModulo tipo="tabla" etiqueta="Cargando reintegros…" />
         : actual?.error ? <p className="aviso error" role="alert">No se pudo cargar el reporte de reintegros. <button type="button" className="btn btn-ghost" onClick={reintentar}>Reintentar</button></p>
@@ -278,10 +246,9 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
               </tr>
             </thead>
             <tbody>{filas.map((fila) => {
-              const dato = fila.origen === 'Retenciones' ? datos?.[fila.id] : undefined;
-              const fecha = fechaDeOrigen(fila, dato);
+              const fecha = fechaDeOrigen(fila);
               const pendiente = fila.estado === 'Pendiente';
-              const habilitaAcciones = pendiente && !!dato && !fila.fecha_ingreso && (!dato.aviso || dato.aviso.recibido === false);
+              const habilitaAcciones = pendiente && !fila.fecha_ingreso && (!fila.aviso || fila.aviso.recibido === false);
               return (
                 <tr key={fila.origen + fila.id}>
                   <td style={celda}>
@@ -304,16 +271,16 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
                   </td>
                   <td style={celdaCentro}><Espera dias={pendiente && fecha ? diasDesde(hoy, fecha) : null} /></td>
                   <td style={celdaCentro}>
-                    <span className={fila.estado === 'Reintegrado' ? 'badge success' : 'badge warning'}>{estadoVisible(fila, dato?.aviso)}</span>
+                    <span className={fila.estado === 'Reintegrado' ? 'badge success' : 'badge warning'}>{estadoVisible(fila, fila.aviso)}</span>
                     <small className="muted" style={nota}>{fila.cruce}</small>
                     {fila.referencia && <small className="muted mono" style={nota}>Ref. {fila.referencia}</small>}
                     {fila.fecha_ingreso && <small className="muted" style={nota}>Ingreso {fila.fecha_ingreso}</small>}
                   </td>
                   <td style={celdaDerecha}>
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.35rem', flexWrap: 'wrap', whiteSpace: 'nowrap' }}>
-                      {dato?.aviso && <VerAvisoReintegroProveedor aviso={dato.aviso} />}
-                      {(habilitaAcciones || (pendiente && fila.origen === 'Compras')) && fila.proveedor && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCobro(fila)}>💬 Cobro</button>}
-                      {habilitaAcciones && puedeRegistrar && fila.moneda === 'Bs' &&
+                      {fila.aviso && <VerAvisoReintegroProveedor aviso={fila.aviso} />}
+                      {habilitaAcciones && fila.proveedor && <button type="button" className="btn btn-xs btn-ghost" onClick={() => setCobro(fila)}>💬 Cobro</button>}
+                      {habilitaAcciones && puedeRegistrar && (fila.origen === 'Compras' || fila.moneda === 'Bs') &&
                         <button type="button" className="btn btn-xs btn-primary" onClick={() => setRegistro(fila)}>Registrar recepción</button>}
                       <button type="button" className="btn btn-xs btn-ghost" aria-label="Ver detalle del reintegro"
                         title="Ver detalle del reintegro" onClick={() => setDetalle(fila)}>ℹ</button>
@@ -332,18 +299,18 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
           <dt>Factura</dt><dd>{detalle.factura || '—'}</dd>
           <dt>Comprobante</dt><dd>{detalle.comprobante || '—'}</dd>
           <dt>Importe</dt><dd>{monto(detalle)}</dd>
-          <dt>Estado</dt><dd>{estadoVisible(detalle, datos?.[detalle.id]?.aviso)}</dd>
+          <dt>Estado</dt><dd>{estadoVisible(detalle, detalle.aviso)}</dd>
           <dt>Cruce</dt><dd>{detalle.cruce}</dd>
         </dl>
       </Modal>}
       {registro && <RegistrarAvisoReintegroProveedor
         id={registro.id} proveedor={registro.proveedor ?? registro.codigo ?? 'Proveedor'}
-        monto={monto(registro)}
+        monto={monto(registro)} deCompras={registro.origen === 'Compras'}
         onClose={() => setRegistro(null)}
         onSaved={(aviso) => {
-          setResultadoFiscal((previo) => {
-            if (!previo?.datos || !previo.datos[registro.id]) return previo;
-            return { ...previo, datos: { ...previo.datos, [registro.id]: { ...previo.datos[registro.id], aviso } } };
+          setResultado((previo) => previo && {
+            ...previo,
+            filas: previo.filas?.map((fila) => fila.id === registro.id && fila.origen === registro.origen ? { ...fila, aviso } : fila),
           });
           setRegistro(null);
         }}
@@ -355,7 +322,7 @@ export function ReporteReintegrosCompras({ onClose, soloImpuestos = false, puede
         numeroComprobante: cobro.comprobante,
         facturas: cobro.factura?.split(', ') ?? [],
         monto: monto(cobro),
-        diasEspera: diasDesde(hoy, datos?.[cobro.id]?.fecha_emision ?? cobro.fecha),
+        diasEspera: diasDesde(hoy, fechaDeOrigen(cobro) ?? cobro.fecha),
       }} />}
     </div>
   );

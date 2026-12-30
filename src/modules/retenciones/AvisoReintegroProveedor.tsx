@@ -61,9 +61,9 @@ export function VerAvisoReintegroProveedor({ aviso }: { aviso: AvisoReintegroPro
 }
 
 export function RegistrarAvisoReintegroProveedor({
-  id, proveedor, monto, onClose, onSaved,
+  id, proveedor, monto, onClose, onSaved, deCompras = false,
 }: {
-  id: string; proveedor: string; monto: string; onClose: () => void;
+  id: string; proveedor: string; monto: string; onClose: () => void; deCompras?: boolean;
   onSaved: (aviso: AvisoReintegroProveedor) => void;
 }) {
   const [fecha, setFecha] = useState(fechaLocal);
@@ -92,7 +92,7 @@ export function RegistrarAvisoReintegroProveedor({
         if (errorCarga) throw new Error(errorCarga.message);
         soportes.push({ path, nombre: archivo.name.slice(0, 240), tipo: archivo.type });
       }
-      const { data, error: errorGuardado } = await supabase.rpc('registrar_seguimiento_reintegro_proveedor', {
+      const { data, error: errorGuardado } = await supabase.rpc(deCompras ? 'registrar_seguimiento_reintegro_compra' : 'registrar_seguimiento_reintegro_proveedor', {
         p_id: id, p_recibido: recibido, p_fecha: recibido ? fecha : null, p_soportes: soportes,
       });
       if (errorGuardado || !data) throw new Error(errorGuardado?.message ?? 'No se confirmó el aviso.');

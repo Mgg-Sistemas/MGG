@@ -1,3 +1,4 @@
+import { RegistrarAvisoReintegroProveedor, VerAvisoReintegroProveedor, type AvisoReintegroProveedor } from '@/modules/retenciones/AvisoReintegroProveedor';
 import { DescartarFaltanteModal, type FaltanteDescartado } from './DescartarFaltanteModal';
 import { ReporteReintegrosCompras } from '@/modules/retenciones/ReporteReintegrosCompras';
 import { ReporteReintegrosDesdeCompras } from '@/modules/retenciones/ReporteReintegroProveedores';
@@ -36,6 +37,7 @@ interface Reintegro {
   comprobante_url: string | null;
   generado_por_recepcion: boolean;
   comprobantes_compras: ComprobanteReintegro[];
+  aviso_compras?: AvisoReintegroProveedor | null;
   ordenes: OrdenTarjeta;
 }
 
@@ -82,6 +84,7 @@ export function ReintegrosProveedor({ tesoreria = false, canWrite, verImpuestos 
 }
 
 export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, integrado = false, verImpuestos = false, pendientesGestion = null, onCambioFaltante }: { tesoreria: boolean; canWrite: boolean; onClose: () => void; onPendientes: (n: number) => void; integrado?: boolean; verImpuestos?: boolean; pendientesGestion?: number | null; onCambioFaltante?: () => void }) {
+  const [registrarRecepcion, setRegistrarRecepcion] = useState<Reintegro | null>(null);
   const [avisoRecibido, setAvisoRecibido] = useState<{ texto: string; archivos: File[]; enlaces: string[] } | null>(null);
   const [lista, setLista] = useState<Reintegro[]>([]);
   const [vista, setVista] = useState<'faltantes' | 'reintegros' | 'nuevo' | 'impuestos'>(tesoreria ? 'reintegros' : 'faltantes');
@@ -289,6 +292,11 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
   }
 
   const contenido = <>
+    {registrarRecepcion && <RegistrarAvisoReintegroProveedor deCompras id={registrarRecepcion.id}
+      proveedor={registrarRecepcion.ordenes.proveedores?.razon_social || registrarRecepcion.ordenes.oc_codigo || registrarRecepcion.ordenes.codigo}
+      monto={`${registrarRecepcion.moneda} ${Number(registrarRecepcion.monto).toFixed(2)}`}
+      onClose={() => setRegistrarRecepcion(null)} onSaved={() => { setRegistrarRecepcion(null); void cargar(); }} />}
+
     {faltanteADescartar && <DescartarFaltanteModal ordenId={faltanteADescartar.id}
       codigo={faltanteADescartar.oc_codigo || faltanteADescartar.codigo}
       onClose={() => setFaltanteADescartar(null)} onSaved={(descarte) => {
@@ -379,6 +387,9 @@ export function PanelReintegros({ tesoreria, canWrite, onClose, onPendientes, in
     {!loading && vista !== 'nuevo' && vista !== 'impuestos' && !totalVisible && <p className="compras-vacio">No hay órdenes que coincidan con estos filtros.</p>}
     {vista === 'reintegros' && <div className="compras-tarjetas">{reintegrosVisibles.slice(inicio, inicio + POR_PAGINA_COMPRAS).map(r => <article key={r.id} className="card compras-tarjeta">
       <header><strong>{r.ordenes.oc_codigo || r.ordenes.codigo}</strong><span>{Number(r.monto).toFixed(2)} {r.moneda}</span><span className={'badge ' + (r.estado === 'recibido' ? 'success' : 'warning')}>{r.estado === 'recibido' ? 'Recibido' : 'Pendiente'}</span></header>
+      {r.aviso_compras && <VerAvisoReintegroProveedor aviso={r.aviso_compras} />}
+      {!tesoreria && canWrite && r.estado === 'pendiente' && (!r.aviso_compras || r.aviso_compras.recibido === false) &&
+        <button type="button" className="btn btn-primary" onClick={() => setRegistrarRecepcion(r)}>Registrar recepción</button>}
       {tesoreria && <ComprobantesReintegro id={r.id} ordenId={r.orden_id} archivos={r.comprobantes_compras ?? []} canUpload={false} onSaved={cargar} />}
       <DetalleCompraTarjeta orden={r.ordenes} titulo={"Reintegro · " + (r.ordenes.oc_codigo || r.ordenes.codigo)}>
       <h3>↩️ Importe del reintegro: {Number(r.monto).toFixed(2)} {r.moneda} · {r.estado === 'recibido' ? 'Recibido' : 'Pendiente'}</h3>
