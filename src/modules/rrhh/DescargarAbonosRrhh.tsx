@@ -1,6 +1,6 @@
 import type { Personal } from '@/shared/lib/types';
 import { useState } from 'react';
-import { documentoAbonoNomina, generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina, montoAbonoNominaBs, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
+import { generarArchivoAbonosNomina, generarCsvAbonosParaExcel, generarExcelAbonosNomina, montoAbonoNominaBs, resolverTitularAbonoNomina, textoAbonosNomina, type AbonoNomina } from './archivoAbonosNomina';
 import { leerCuentas } from './datosBancarios';
 
 type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
@@ -10,31 +10,18 @@ type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
 
 function prepararAbono(renglon: Renglon, persona: Personal | undefined, cuentaNomina: string | null | undefined, tasaPeriodo: number | null | undefined) {
   if (!persona) return { error: 'El pago no tiene una ficha disponible.' };
-  const ficha = cuentaNomina?.replace(/\D/g, '') || '';
   let datos: unknown = persona.datos_pago;
   if (typeof datos === 'string') {
     try { datos = JSON.parse(datos); } catch { datos = null; }
   }
-  const numero = (valor?: string | null) => typeof valor === 'string' ? valor.replace(/\D/g, '') : '';
-  const cuentas = leerCuentas(datos).filter(cuenta => cuenta.tipo === 'transferencia' && /^\d{20}$/.test(numero(cuenta.cuenta)));
-  const principal = ficha.length === 20
-    ? cuentas.find(cuenta => numero(cuenta.cuenta) === ficha)
-    : cuentas.find(cuenta => cuenta.principal) ?? (cuentas.length === 1 ? cuentas[0] : undefined);
-  const cuenta = ficha.length === 20 ? ficha : numero(principal?.cuenta);
-  if (!cuenta) return { error: 'Falta una cuenta de nómina o una cuenta de transferencia principal de 20 dígitos.' };
-
-  const beneficiario = principal?.titular?.trim() || renglon.nombre;
-  const normalizar = (texto: string) => texto.toUpperCase().normalize('NFD').replace(/\p{Diacritic}/gu, '').replace(/[^A-Z]/g, '');
-  const documento = principal?.cedula?.trim() ||
-    (normalizar(beneficiario) === normalizar(renglon.nombre) ? persona.cedula : '');
-  const identidad = documentoAbonoNomina(documento || '');
-  if (!identidad) return { error: 'Falta un documento válido del titular de la cuenta.' };
+  const { titular, error } = resolverTitularAbonoNomina(cuentaNomina, leerCuentas(datos));
+  if (!titular) return { error };
 
   const montoBs = 'montoBsReporte' in renglon
     ? renglon.montoBsReporte
     : montoAbonoNominaBs(renglon, Number(renglon.tasa_bs) > 0 ? renglon.tasa_bs : tasaPeriodo);
   if (!(montoBs > 0)) return { error: 'El pago no tiene un monto positivo en Bs o una tasa registrada para convertirlo.' };
-  const abono: AbonoNomina = { ...identidad, cuenta, beneficiario, montoBs };
+  const abono: AbonoNomina = { ...titular, montoBs };
   try {
     textoAbonosNomina([abono]);
     return { abono };
@@ -93,7 +80,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
       {errorArchivo && <p role="alert">{errorArchivo}</p>}
       <div className="table-wrap" style={{ maxHeight: '14rem', overflow: 'auto' }}>
         <table className="table">
-          <thead><tr><th>Incluir</th><th>Trabajador</th><th>Cuenta</th><th>Monto (Bs)</th></tr></thead>
+          <thead><tr><th>Incluir</th><th>Trabajador</th><th>Titular de la cuenta</th><th>Cuenta</th><th>Monto (Bs)</th></tr></thead>
           <tbody>
             {filas.map(({ renglon, abono, error }) => (
               <tr key={renglon.id}>
@@ -109,7 +96,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
                     });
                   }} /></td>
                 <td>{renglon.nombre}</td>
-                {abono ? <><td>{abono.cuenta}</td><td>{bs(abono.montoBs)}</td></> : <td colSpan={2}>{error}</td>}
+                {abono ? <><td>{abono.beneficiario}<br /><small>{abono.tipoDocumento}-{abono.numeroDocumento}</small></td><td>{abono.cuenta}</td><td>{bs(abono.montoBs)}</td></> : <td colSpan={3}>{error}</td>}
               </tr>
             ))}
           </tbody>

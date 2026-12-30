@@ -19,6 +19,43 @@ export function documentoAbonoNomina(documento: string) {
   return partes ? { tipoDocumento: partes[1] || 'V', numeroDocumento: partes[2] } : null;
 }
 
+type CuentaParaAbono = {
+  tipo: string;
+  cuenta?: string | null;
+  titular?: string | null;
+  cedula?: string | null;
+  principal?: boolean;
+};
+
+export function resolverTitularAbonoNomina(
+  cuentaNomina: string | null | undefined,
+  cuentas: readonly CuentaParaAbono[],
+): { titular: Omit<AbonoNomina, 'montoBs'>; error?: never } | { titular?: never; error: string } {
+  const digitos = (valor: unknown) => typeof valor === 'string' ? valor.replace(/\D/g, '') : '';
+  const preferida = digitos(cuentaNomina);
+  const transferencias = cuentas.filter(cuenta => cuenta.tipo === 'transferencia' && digitos(cuenta.cuenta).length === 20);
+  const principales = transferencias.filter(cuenta => cuenta.principal);
+  const candidatos = preferida.length === 20 ? [preferida]
+    : [...new Set((principales.length ? principales : transferencias).map(cuenta => digitos(cuenta.cuenta)))];
+  if (!candidatos.length) return { error: 'Falta una cuenta de nómina o de transferencia de 20 dígitos.' };
+  if (candidatos.length > 1) return { error: 'Selecciona la cuenta principal para este abono.' };
+
+  const [cuenta] = candidatos;
+  const registrados = new Map<string, Omit<AbonoNomina, 'montoBs'>>();
+  for (const registro of transferencias) {
+    if (digitos(registro.cuenta) !== cuenta) continue;
+    const beneficiario = typeof registro.titular === 'string' ? registro.titular.trim().replace(/\s+/g, ' ') : '';
+    const documento = documentoAbonoNomina(typeof registro.cedula === 'string' ? registro.cedula : '');
+    if (documento && beneficiario) {
+      registrados.set(`${documento.tipoDocumento}${documento.numeroDocumento}:${beneficiario.normalize('NFC').toUpperCase()}`,
+        { ...documento, cuenta, beneficiario });
+    }
+  }
+  if (registrados.size > 1) return { error: 'La cuenta tiene datos de titular distintos. Revisa la ficha bancaria.' };
+  const titular = registrados.values().next().value;
+  return titular ? { titular } : { error: 'Registra el nombre y la cédula o RIF del titular en la transferencia de esta cuenta.' };
+}
+
 function filasAbonosNomina(abonos: readonly AbonoNomina[]) {
   if (!abonos.length) throw new Error('Selecciona al menos un abono de nómina.');
   return abonos.map((abono, indice) => {
