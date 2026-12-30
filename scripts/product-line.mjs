@@ -10,7 +10,8 @@ const binance = ['--check-binance', '--sync-binance'].includes(process.argv[2]);
 const pdf = ['--check-pdf', '--sync-pdf'].includes(process.argv[2]);
 const facturas = ['--check-facturas', '--sync-facturas'].includes(process.argv[2]);
 const vacaciones = ['--check-vacaciones', '--sync-vacaciones'].includes(process.argv[2]);
-const lockName = vacaciones ? 'product-line.vacaciones.lock.json' : facturas ? 'product-line.facturas.lock.json' : pdf ? 'product-line.pdf.lock.json' : binance ? 'product-line.binance.lock.json' : carga ? 'product-line.carga.lock.json' : inventario ? 'product-line.inventario.lock.json' : rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json';
+const cuentasRrhh = ['--check-cuentas-rrhh', '--sync-cuentas-rrhh'].includes(process.argv[2]);
+const lockName = cuentasRrhh ? 'product-line.cuentas-rrhh.lock.json' : vacaciones ? 'product-line.vacaciones.lock.json' : facturas ? 'product-line.facturas.lock.json' : pdf ? 'product-line.pdf.lock.json' : binance ? 'product-line.binance.lock.json' : carga ? 'product-line.carga.lock.json' : inventario ? 'product-line.inventario.lock.json' : rrhh ? 'product-line.rrhh.lock.json' : 'product-line.lock.json';
 const lockFile = new URL(lockName, root);
 const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
 
@@ -21,7 +22,7 @@ function gitBlob(text) {
 
 function check() {
   for (const [path, hash] of Object.entries(lock.assets)) {
-    if (!(vacaciones ? /^src\/modules\/rrhh\/vacacionesPlan(?:\.repository)?\.ts$/ : facturas ? /^src\/modules\/retenciones\/(?:ReporteFacturasSistema\.tsx|navegacionRetenciones\.ts|MensajeCobroReintegroModal\.tsx|SoportesReintegro\.tsx|ReintegrosRetencionesAcceso\.tsx|ReporteReintegroProveedores\.tsx|ReporteReintegrosCompras\.tsx|EnlaceOrdenReintegro\.tsx|reintegrosProveedoresPdf\.ts|AvisoReintegroProveedor\.tsx|TablaIslrModal\.tsx|baseIslrServicios(?:\.test)?\.ts|islrFiscalParaPago\.ts|tablaIslrDecreto1808\.json)$/ : pdf ? /^src\/shared\/lib\/descargaPdf\.ts$/ : binance ? /^src\/shared\/lib\/binanceWhatsapp\.ts$/ : carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
+    if (!(cuentasRrhh ? /^src\/modules\/rrhh\/reporteCuentasBancarias\.tsx$/ : vacaciones ? /^src\/modules\/rrhh\/vacacionesPlan(?:\.repository)?\.ts$/ : facturas ? /^src\/modules\/retenciones\/(?:ReporteFacturasSistema\.tsx|navegacionRetenciones\.ts|MensajeCobroReintegroModal\.tsx|SoportesReintegro\.tsx|ReintegrosRetencionesAcceso\.tsx|ReporteReintegroProveedores\.tsx|ReporteReintegrosCompras\.tsx|EnlaceOrdenReintegro\.tsx|reintegrosProveedoresPdf\.ts|AvisoReintegroProveedor\.tsx|TablaIslrModal\.tsx|baseIslrServicios(?:\.test)?\.ts|islrFiscalParaPago\.ts|tablaIslrDecreto1808\.json)$/ : pdf ? /^src\/shared\/lib\/descargaPdf\.ts$/ : binance ? /^src\/shared\/lib\/binanceWhatsapp\.ts$/ : carga ? /^src\/(?:shared\/ui\/CargaModulo\.(?:css|tsx)|modules\/delivery\/VehiculosPanel\.tsx)$/ : rrhh ? /^src\/modules\/rrhh\/(?:(?:ControlPermisos|ReportePermisosModal)\.tsx|(?:controlPermisosPdf|permisosLottt)\.ts)$/ : /^src\/modules\/(?:recepciones|pedidos|maquinaria|inventario)\/[A-Za-z0-9.]+\.tsx?$/).test(path)) {
       throw new Error(`Ruta de activo inválida: ${path}`);
     }
     if (gitBlob(readFileSync(new URL(path, root), 'utf8')) !== hash) {
@@ -32,10 +33,10 @@ function check() {
 
 const [action, sourceDirectory, commit, extra] = process.argv.slice(2);
 try {
-  if ((action === '--check' || action === '--check-rrhh' || action === '--check-inventario' || action === '--check-carga' || action === '--check-binance' || action === '--check-pdf' || action === '--check-facturas' || action === '--check-vacaciones') && !sourceDirectory) {
+  if ((action === '--check' || action === '--check-rrhh' || action === '--check-inventario' || action === '--check-carga' || action === '--check-binance' || action === '--check-pdf' || action === '--check-facturas' || action === '--check-vacaciones' || action === '--check-cuentas-rrhh') && !sourceDirectory) {
     check();
     console.log(`Los activos coinciden con ${lock.source}@${lock.commit}`);
-  } else if ((action === '--sync' || action === '--sync-rrhh' || action === '--sync-inventario' || action === '--sync-carga' || action === '--sync-binance' || action === '--sync-pdf' || action === '--sync-facturas' || action === '--sync-vacaciones') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
+  } else if ((action === '--sync' || action === '--sync-rrhh' || action === '--sync-inventario' || action === '--sync-carga' || action === '--sync-binance' || action === '--sync-pdf' || action === '--sync-facturas' || action === '--sync-vacaciones' || action === '--sync-cuentas-rrhh') && sourceDirectory && /^[a-f0-9]{40}$/.test(commit ?? '') && !extra) {
     check();
     // Lee todos los activos antes de escribir para detectar revisiones incompletas.
     const contents = Object.keys(lock.assets).map((path) => [

@@ -24,6 +24,7 @@ import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
 import type { HistorialTabulador } from './tabulador';
 import { cargarDatosReporteRrhh } from './reporteRrhh.repository';
+import { FILTRO_CUENTAS_VACIO, FiltrosCuentasBancarias } from './reporteCuentasBancarias';
 import {
   AMBITOS_RRHH,
   CAMPOS_DEFAULT_RRHH,
@@ -126,6 +127,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Filtros generales
   const [textoBusqueda, setTextoBusqueda] = useState('');
+  const [filtroCuentas, setFiltroCuentas] = useState(FILTRO_CUENTAS_VACIO);
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [estadoSel, setEstadoSel] = useState<'todos' | 'activo' | 'inactivo'>(
@@ -299,8 +301,9 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       desde: desde || undefined,
       hasta: hasta || undefined,
       soloConBinance: ambito === 'datos_binance' ? soloConBinance : undefined,
+      filtroCuentas: ambito === 'personal' ? filtroCuentas : undefined,
     }),
-    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta, ambito, soloConBinance],
+    [empresasSel, filtroHijos, estadoSel, textoBusqueda, desde, hasta, ambito, soloConBinance, filtroCuentas],
   );
 
   const filasFiltradas = useMemo(() => filtrarFilasRrhh(filasDetalle, filtros), [filasDetalle, filtros]);
@@ -638,6 +641,8 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
           />
         </div>
       </div>
+
+      {ambito === 'personal' && <FiltrosCuentasBancarias value={filtroCuentas} onChange={setFiltroCuentas} />}
 
       {/* Filtro exclusivo de Datos Binance */}
       {ambito === 'datos_binance' && (

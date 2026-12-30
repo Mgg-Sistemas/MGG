@@ -21,6 +21,21 @@ import {
 import { textoCeldaRrhh } from './exportarRrhhDinamico';
 
 describe('reporteRrhhDinamico - Utilidades', () => {
+  it('filtra por los datos bancarios de MGG y conserva los ceros en la celda de exportación', () => {
+    const persona = {
+      id: 'prueba', nombre: 'Persona', apellido: 'de prueba', empresa: 'MGG', activo: true,
+      datos_pago: {
+        ficha_bancaria: { cuenta_nomina: '0163-0000-0000-00000002', tipo_cuenta: 'VI01' },
+        cuentas: [{ tipo: 'pago_movil', banco: '0105' }],
+      },
+    } as Personal;
+    const [fila] = normalizarPersonalRrhh([persona], new Map(), 1);
+    expect(textoCeldaRrhh(fila, 'numero_cuenta')).toBe('01630000000000000002');
+    expect(textoCeldaRrhh(fila, 'tipo_cuenta')).toBe('Personal (VI01)');
+    expect(filtrarFilasRrhh([fila], { filtroCuentas: { banco_cuenta: 'tesoro', numero_cuenta: '0163-0000', tipo_cuenta: 'personal' } })).toEqual([fila]);
+    expect(filtrarFilasRrhh([fila], { filtroCuentas: { banco_cuenta: '0105', numero_cuenta: '', tipo_cuenta: '' } })).toEqual([]);
+  });
+
   it('calcula rangos salariales correctamente', () => {
     expect(rangoSalarialDe(0)).toBe('Sin sueldo cargado');
     expect(rangoSalarialDe(150)).toBe('Menor a $ 200');

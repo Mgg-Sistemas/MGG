@@ -135,6 +135,11 @@ export function textoCeldaRrhh(f: FilaReporteRrhh, clave: string): string {
       return f.detalleFamiliares || '—';
     case 'datos_pago':
       return f.datosPago || '—';
+    case 'banco_cuenta':
+    case 'numero_cuenta':
+    case 'tipo_cuenta':
+    case 'titular_cuenta':
+      return f.datosBancarios?.[clave] || '—';
     case 'binance_nombre':
       return f.binanceNombre || '—';
     case 'binance_correo':

@@ -18,6 +18,7 @@ import type { DefinicionEmpresa } from './empresa';
 import type { CambioSueldoRegistro, FamiliarPersonal } from './personal.repository';
 import type { HistorialTabulador } from './tabulador';
 import { datosDeCuenta, extraerDatosBinance, infoTipo, leerCuentas, tieneDatosBinance } from './datosBancarios';
+import { COLUMNAS_CUENTAS_BANCARIAS, columnasDeCuentas, cuentasParaReporte, filtrarCuentasReporte, type CuentaReporte, type FiltroCuentas } from './reporteCuentasBancarias';
 import { edadEn, gradoMasAlto, labelParentesco, ordenarPorFicha } from './fichaPersonal';
 import {
   CLAVES_COLUMNAS_CARGA_MASIVA,
@@ -25,6 +26,7 @@ import {
   PARAMETROS_CARGA_MASIVA_DEFAULT,
   construirCamposCargaMasivaPersona,
   construirResumenTxtHoja1,
+  leerFichaBancaria,
   type CamposCargaMasivaFila,
   type ParametrosCargaMasivaNomina,
   type ResumenTxtHoja1,
@@ -147,6 +149,9 @@ export const CAMPOS_REPORTE_RRHH: CampoColumnaRrhh[] = [
   { clave: 'detalle_familiares', etiqueta: 'Detalle Carga Familiar', anchoExcel: 32, alineacion: 'left', formato: 'texto', ambitos: ['personal'] },
 
   { clave: 'datos_pago', etiqueta: 'Método / Datos de Pago', anchoExcel: 32, alineacion: 'left', formato: 'texto', ambitos: ['personal'] },
+  ...COLUMNAS_CUENTAS_BANCARIAS.map((columna): CampoColumnaRrhh => ({
+    ...columna, alineacion: 'left', formato: 'texto', ambitos: ['personal'],
+  })),
 
   // Datos Binance (exclusivos para impresión de Datos Binance y opcionales en Directorio)
   { clave: 'binance_nombre', etiqueta: 'Nombre (Binance)', anchoExcel: 24, alineacion: 'left', formato: 'texto', ambitos: ['datos_binance', 'personal'] },
@@ -302,6 +307,8 @@ export interface FilaReporteRrhh {
   detalleFamiliares?: string;
 
   datosPago?: string;
+  cuentasBancarias?: CuentaReporte[];
+  datosBancarios?: CuentaReporte;
   binanceNombre?: string;
   binanceCorreo?: string;
   binanceAlias?: string;
@@ -361,6 +368,7 @@ export interface FiltrosRrhh {
   sueldoMin?: number;
   sueldoMax?: number;
   soloConBinance?: boolean;
+  filtroCuentas?: FiltroCuentas;
 }
 
 /* ───────────── KPIs / Resumen Ejecutivo ───────────── */
@@ -526,6 +534,10 @@ export function normalizarPersonalRrhh(
     const sBase = Number(p.sueldo_base) || 0;
     const ant = calcularAntiguedad(p.fecha_ingreso);
     const nombre = `${p.nombre || ''} ${p.apellido || ''}`.trim() || 'Sin nombre';
+    const cuentasBancarias = cuentasParaReporte(p.datos_pago, datos => {
+      const ficha = leerFichaBancaria(datos);
+      return { numero: ficha.cuenta_nomina, tipo: ficha.tipo_cuenta };
+    });
 
     const familiares = mapaFamilia?.get(p.id) ?? [];
     const hijos = familiares.filter((f) => f.parentesco === 'hijo');
@@ -626,6 +638,8 @@ export function normalizarPersonalRrhh(
       detalleFamiliares,
 
       datosPago: formatearDatosPagoRrhh(p.datos_pago),
+      cuentasBancarias,
+      datosBancarios: columnasDeCuentas(cuentasBancarias),
       ...(() => {
         const b = extraerDatosBinance(p.datos_pago);
         return {
@@ -859,6 +873,8 @@ export function filtrarFilasRrhh(filas: FilaReporteRrhh[], f: FiltrosRrhh): Fila
 
     // Filtro exclusivo de Datos Binance
     if (f.soloConBinance && !r.tieneBinance) return false;
+    if (f.filtroCuentas && Object.values(f.filtroCuentas).some(valor => valor.trim()) &&
+        !filtrarCuentasReporte(r.cuentasBancarias ?? [], f.filtroCuentas).length) return false;
 
     // Búsqueda de texto libre
     if (txt) {
