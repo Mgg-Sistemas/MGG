@@ -80,7 +80,7 @@ export async function cargarDatosReporteRrhh(opts: {
   const [empresas, tasaHoy, personal, cargaFamiliar, cambiosSueldo, historialTabulador] = await Promise.all([
     listEmpresas().catch(() => []),
     getTasaHoy().catch(() => null),
-    listPersonalMultiEmpresa(opts.empresasSel, false).catch(() => []),
+    listPersonalMultiEmpresa(opts.empresasSel, false),
     listCargaFamiliarDeTodos().catch(() => []),
     opts.ambito === 'historico_salarial'
       ? listCambiosSueldo(opts.desde, opts.hasta).catch(() => [])

@@ -835,6 +835,7 @@ export function PersonalTab({ canWrite, actor, actorName, empresa = EMPRESA_POR_
       </div>
       {reporteDinamico.abierto && (
         <ReporteRrhhModal
+          actor={actor}
           empresaInicial={empresa}
           ambitoInicial={reporteDinamico.ambito}
           personalInicial={lista}

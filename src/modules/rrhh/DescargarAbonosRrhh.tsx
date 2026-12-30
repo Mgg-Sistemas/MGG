@@ -5,7 +5,7 @@ import { leerCuentas } from './datosBancarios';
 
 type Renglon = { id: string; nombre: string; personal_id?: string | null } & (
   { montoBsReporte: number } |
-  (Parameters<typeof montoAbonoNominaBs>[0] & { tasa_bs?: number | null })
+  (Parameters<typeof montoAbonoNominaBs>[0] & { tasa_bs?: number | null; tasaPeriodo?: number | null })
 );
 
 function prepararAbono(renglon: Renglon, persona: Personal | undefined, cuentaNomina: string | null | undefined, tasaPeriodo: number | null | undefined) {
@@ -19,7 +19,7 @@ function prepararAbono(renglon: Renglon, persona: Personal | undefined, cuentaNo
 
   const montoBs = 'montoBsReporte' in renglon
     ? renglon.montoBsReporte
-    : montoAbonoNominaBs(renglon, Number(renglon.tasa_bs) > 0 ? renglon.tasa_bs : tasaPeriodo);
+    : montoAbonoNominaBs(renglon, Number(renglon.tasa_bs) > 0 ? renglon.tasa_bs : renglon.tasaPeriodo ?? tasaPeriodo);
   if (!(montoBs > 0)) return { error: 'El pago no tiene un monto positivo en Bs o una tasa registrada para convertirlo.' };
   const abono: AbonoNomina = { ...titular, montoBs };
   try {
@@ -38,6 +38,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   cuentaNomina: (persona: Personal) => string | null | undefined;
 }) {
   const sueldo = renglones.some(renglon => 'montoBsReporte' in renglon);
+  const mixto = sueldo && renglones.some(r => !('montoBsReporte' in r));
   const [excluidos, setExcluidos] = useState<Set<string>>(() => new Set());
   const [errorArchivo, setErrorArchivo] = useState('');
   const porId = new Map(personas.filter(activoParaAbono).map(persona => [persona.id, persona]));
@@ -46,6 +47,14 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
     return { renglon, ...prepararAbono(renglon, persona, persona ? cuentaNomina(persona) : null, tasa) };
   });
   const abonos = filas.flatMap(fila => fila.abono && !excluidos.has(fila.renglon.id) ? [fila.abono] : []);
+  const resumen = new Map<string, { incluidos: number; revisar: number }>();
+  for (const fila of filas) {
+    const empresa = porId.get(fila.renglon.personal_id ?? '')?.empresa || 'Sin empresa';
+    const grupo = resumen.get(empresa) ?? { incluidos: 0, revisar: 0 };
+    if (!fila.abono) grupo.revisar++;
+    else if (!excluidos.has(fila.renglon.id)) grupo.incluidos++;
+    resumen.set(empresa, grupo);
+  }
   const incompletos = filas.length - filas.filter(fila => fila.abono).length;
   const bs = (monto: number) => monto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -70,11 +79,16 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
   return (
     <section aria-label="Datos bancarios de la nómina" className="card" style={{ marginBottom: '.75rem' }}>
       <div style={{ display: 'flex', gap: '.6rem', flexWrap: 'wrap', alignItems: 'center', marginBottom: '.5rem' }}>
-        <strong>{sueldo ? 'Sueldo 100% en Bs' : 'Abonos de ' + codigo}</strong>
+        <strong>{mixto ? 'Nómina y sueldo 100% en Bs' : sueldo ? 'Sueldo 100% en Bs' : 'Abonos de ' + codigo}</strong>
         <span>{abonos.length} seleccionados · Bs {bs(abonos.reduce((total, abono) => total + abono.montoBs, 0))}</span>
-        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV bancario para cargar al banco{sueldo && ' · Sueldo 100%'}</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && ' · Sueldo 100%'}</button>
-        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel (.xlsx){sueldo && ' · Sueldo 100%'}</button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={!abonos.length} onClick={() => void descargar('csv')}>CSV bancario para cargar al banco{sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('txt')}>TXT bancario{sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
+        <button type="button" className="btn btn-sm btn-ghost" disabled={!abonos.length} onClick={() => void descargar('xlsx')}>Excel (.xlsx){sueldo && (mixto ? ' · Mixto' : ' · Sueldo 100%')}</button>
+      </div>
+      <div style={{display:'flex', gap:'.6rem', flexWrap:'wrap'}}>
+        {[...resumen].map(([empresa, grupo]) => <span className="badge" key={empresa}>
+          {empresa} · {grupo.incluidos} incluidos · {grupo.revisar} por revisar
+        </span>)}
       </div>
       {!filas.length && <p role="status">No hay empleados activos con pagos para este filtro.</p>}
       <p className="muted">Solo empleados activos. La cuenta, el nombre y el documento del beneficiario provienen de Transferencia · Bs.{!sueldo && ' El monto corresponde a la nómina del trabajador.'}</p>
@@ -97,7 +111,7 @@ export function DescargarAbonosRrhh({ codigo, tasa, renglones, personas, cuentaN
                       return siguientes;
                     });
                   }} /></td>
-                <td>{renglon.nombre}</td>
+                <td>{renglon.nombre}<br /><small>{porId.get(renglon.personal_id ?? '')?.empresa}{mixto && ('montoBsReporte' in renglon ? ' · Sueldo 100%' : ' · Nómina')}</small></td>
                 {abono ? <><td>{abono.beneficiario}<br /><small>{abono.tipoDocumento}-{abono.numeroDocumento}</small></td><td>{abono.cuenta}</td><td>{bs(abono.montoBs)}</td></> : <td colSpan={3}>{error}</td>}
               </tr>
             ))}

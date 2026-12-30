@@ -105,13 +105,14 @@ function guardarPrefs(p: PrefsUsuario): void {
 }
 
 interface Props {
+  actor?: string;
   empresaInicial?: string;
   ambitoInicial?: AmbitoRrhh;
   personalInicial?: Personal[];
   onClose: () => void;
 }
 
-export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', personalInicial, onClose }: Props) {
+export function ReporteRrhhModal({ actor, empresaInicial, ambitoInicial = 'personal', personalInicial, onClose }: Props) {
   const prefs = useMemo(() => leerPrefs(), []);
 
   // Estados de control
@@ -121,9 +122,23 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
 
   // Multi-empresa (checks)
   const [empresas, setEmpresas] = useState<DefinicionEmpresa[]>([]);
-  const [empresasSel, setEmpresasSel] = useState<string[]>(() =>
-    empresaInicial ? [empresaInicial] : ['MGG'],
-  );
+  const claveSeleccion = actor ? JSON.stringify(['rrhh-empresas', actor, empresaInicial, ambitoInicial]) : '';
+  const [empresasSel, setEmpresasSel] = useState<string[]>(() => {
+    try {
+      const previa = claveSeleccion && JSON.parse(sessionStorage.getItem(claveSeleccion) || 'null');
+      if (Array.isArray(previa) && previa.length && previa.every(x => typeof x === 'string')) return previa;
+    } catch { /* Puede estar deshabilitado el almacenamiento de la pestaña. */ }
+    return [empresaInicial || 'MGG'];
+  });
+  useEffect(() => {
+    if (!claveSeleccion || !empresas.length) return;
+    const validas = empresasSel.filter(k => empresas.some(e => e.key === k));
+    if (validas.length !== empresasSel.length) {
+      setEmpresasSel(validas.length ? validas : [empresas[0].key]);
+      return;
+    }
+    try { sessionStorage.setItem(claveSeleccion, JSON.stringify(validas)); } catch { /* Solo en memoria. */ }
+  }, [empresasSel, empresas, claveSeleccion]);
 
   // Filtro de Hijos / Carga Familiar
   const [filtroHijos, setFiltroHijos] = useState<'todos' | 'con_hijos' | 'sin_hijos'>('todos');
@@ -166,7 +181,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
   const [recarga, setRecarga] = useState(0);
 
   // Carga de datos de Supabase
-  const claveCarga = `${ambito}|${empresasSel.sort().join(',')}|${desde}|${hasta}`;
+  const claveCarga = `${ambito}|${[...empresasSel].sort().join(',')}|${desde}|${hasta}`;
   const ultimaCarga = useRef('');
 
   useEffect(() => {
@@ -197,7 +212,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
           ultimaCarga.current = claveCarga;
         }
       } catch (err) {
-        if (!cancelado) toast(mensajeError(err, 'No se pudieron cargar los datos de RRHH'), 'error');
+        if (!cancelado) { setPersonal([]); toast(mensajeError(err, 'No se pudieron cargar los datos de RRHH'), 'error'); }
       } finally {
         if (!cancelado) setCargando(false);
       }
@@ -468,7 +483,7 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
             </button>
             {ambito === 'personal' && (
               <button type="button" className="btn btn-ghost" onClick={() => setVerAbonos(true)}
-                disabled={cargando || !!generando || !filasFiltradas.length}>
+                disabled={cargando || ultimaCarga.current !== claveCarga || !!generando || !filasFiltradas.length}>
                 CSV bancario
               </button>
             )}
@@ -1043,8 +1058,10 @@ export function ReporteRrhhModal({ empresaInicial, ambitoInicial = 'personal', p
       </div>
     </Modal>
     {verAbonos && <SeleccionarNominaAbonos
+      empresaBase="MGG"
+      empresasSeleccionadas={empresasSel}
       cargarPeriodos={cargarPeriodosAbonos}
-      personas={personal.filter(persona => filasFiltradas.some(fila => fila.id === persona.id))}
+      personas={personal.filter(persona => filasFiltradas.some(fila => fila.id === persona.id)).map(p => p.empresa ? p : { ...p, empresa: 'MGG' })}
       cuentaNomina={persona => leerFichaBancaria(persona.datos_pago).cuenta_nomina}
       sueldos100Bs={new Map(filasFiltradas.map(fila => [fila.id, fila.sueldoBs]))}
       onClose={() => setVerAbonos(false)}
